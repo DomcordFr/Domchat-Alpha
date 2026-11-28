@@ -230,6 +230,7 @@ fun AssistantMemorySettings(
                     value = memory.content,
                     onValueChange = { update(memory.copy(content = it)) },
                     label = { Text(stringResource(R.string.assistant_page_manage_memory_title)) },
+                    keyboardOptions = me.lucid.domchat.ui.components.ui.SentenceCapitalizationKeyboardOptions,
                     minLines = 1,
                     maxLines = 8
                 )

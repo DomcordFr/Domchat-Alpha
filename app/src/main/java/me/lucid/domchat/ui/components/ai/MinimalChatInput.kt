@@ -1151,6 +1151,7 @@ fun MinimalChatInput(
                                     }
                                 },
                                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
+                                keyboardOptions = me.lucid.domchat.ui.components.ui.SentenceCapitalizationKeyboardOptions,
                                 contentPadding = PaddingValues(
                                     start = 16.dp,
                                     top = 12.dp,
@@ -1523,6 +1524,7 @@ fun MinimalChatInput(
                                     )
                                 },
                                 lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 5),
+                                keyboardOptions = me.lucid.domchat.ui.components.ui.SentenceCapitalizationKeyboardOptions,
                                 contentPadding = PaddingValues(
                                     start = 16.dp,
                                     top = 16.dp,
@@ -2495,6 +2497,7 @@ fun MinimalChatInput(
                         onValueChange = { noteDraft = it },
                         label = { Text("Author's Note Directive", color = Color.White.copy(alpha = 0.7f)) },
                         placeholder = { Text("[Writing style: vivid, slow-burn, emotional]", color = Color.White.copy(alpha = 0.5f)) },
+                        keyboardOptions = me.lucid.domchat.ui.components.ui.SentenceCapitalizationKeyboardOptions,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 100.dp, max = 220.dp)

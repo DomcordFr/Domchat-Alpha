@@ -171,6 +171,7 @@ fun AssistantProfileSubPage(
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = false,
                         maxLines = 5,
+                        keyboardOptions = me.lucid.domchat.ui.components.ui.SentenceCapitalizationKeyboardOptions,
                         placeholder = stringResource(R.string.assistant_page_name_placeholder)
                     )
                 }
@@ -186,6 +187,7 @@ fun AssistantProfileSubPage(
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = false,
                         maxLines = 5,
+                        keyboardOptions = me.lucid.domchat.ui.components.ui.SentenceCapitalizationKeyboardOptions,
                         placeholder = stringResource(R.string.assistant_page_name_placeholder)
                     )
                 }
@@ -201,6 +203,7 @@ fun AssistantProfileSubPage(
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = false,
                         maxLines = 5,
+                        keyboardOptions = me.lucid.domchat.ui.components.ui.SentenceCapitalizationKeyboardOptions,
                         placeholder = stringResource(R.string.assistant_page_chat_name_placeholder)
                     )
                 }

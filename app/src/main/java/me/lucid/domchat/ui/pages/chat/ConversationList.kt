@@ -482,6 +482,7 @@ fun ConversationList(
                                 value = editedTitle,
                                 onValueChange = { editedTitle = it },
                                 singleLine = true,
+                                keyboardOptions = me.lucid.domchat.ui.components.ui.SentenceCapitalizationKeyboardOptions,
                                 shape = inputShape,
                                 modifier = Modifier
                                     .fillMaxWidth()

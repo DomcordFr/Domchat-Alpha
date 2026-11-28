@@ -444,6 +444,7 @@ fun AssistantGreetingsSubPage(
                                     fillColor = Color.Transparent,
                                 ),
                             singleLine = true,
+                            keyboardOptions = me.lucid.domchat.ui.components.ui.SentenceCapitalizationKeyboardOptions,
                             placeholder = { Text("Greeting name", color = Color.White.copy(alpha = 0.5f)) },
                             shape = inputShape,
                             colors = OutlinedTextFieldDefaults.colors(
@@ -592,6 +593,7 @@ fun AssistantGreetingsSubPage(
                                             fillColor = Color.Transparent,
                                         ),
                                     singleLine = true,
+                                    keyboardOptions = me.lucid.domchat.ui.components.ui.SentenceCapitalizationKeyboardOptions,
                                     placeholder = { Text("Initial message name", color = Color.White.copy(alpha = 0.5f)) },
                                     shape = inputShape,
                                     colors = OutlinedTextFieldDefaults.colors(

@@ -3243,6 +3243,7 @@ private fun CustomGreetingDialog(
                             ),
                         maxLines = Int.MAX_VALUE,
                         minLines = 6,
+                        keyboardOptions = me.lucid.domchat.ui.components.ui.SentenceCapitalizationKeyboardOptions,
                         textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = Color.Transparent,

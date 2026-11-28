@@ -616,6 +616,7 @@ fun ChatDrawerContent(
                     onValueChange = onUpdate,
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
+                    keyboardOptions = me.lucid.domchat.ui.components.ui.SentenceCapitalizationKeyboardOptions,
                     placeholder = { Text(stringResource(R.string.chat_page_nickname_placeholder)) },
                     shape = me.lucid.domchat.ui.theme.AppShapes.InputField
                 )

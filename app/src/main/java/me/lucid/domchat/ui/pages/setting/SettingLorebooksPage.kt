@@ -712,6 +712,7 @@ internal fun LorebookCreatorSheet(
                         onValueChange = { name = it },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
+                        keyboardOptions = me.lucid.domchat.ui.components.ui.SentenceCapitalizationKeyboardOptions,
                         placeholder = { Text(stringResource(R.string.lorebooks_page_name_placeholder)) },
                         shape = me.lucid.domchat.ui.theme.AppShapes.InputField,
                         colors = appFieldColors(),
@@ -728,6 +729,7 @@ internal fun LorebookCreatorSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(100.dp),
+                    keyboardOptions = me.lucid.domchat.ui.components.ui.SentenceCapitalizationKeyboardOptions,
                     placeholder = { Text(stringResource(R.string.lorebooks_page_description_placeholder)) },
                     shape = me.lucid.domchat.ui.theme.AppShapes.InputField,
                     colors = appFieldColors(),

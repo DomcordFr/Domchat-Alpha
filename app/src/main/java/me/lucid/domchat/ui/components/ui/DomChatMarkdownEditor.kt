@@ -614,6 +614,7 @@ fun DomChatMarkdownEditor(
                             fillColor = Color(0xFF000000).copy(alpha = 0.45f)
                         ),
                     lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = minLines),
+                    keyboardOptions = SentenceCapitalizationKeyboardOptions,
                     colors = appFieldColors(),
                     placeholder = {
                         Text(

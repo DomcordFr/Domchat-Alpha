@@ -960,6 +960,7 @@ private fun EntryEditorSheet(
                     stateKey = "entry_name_${entry?.id ?: "new"}",
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
+                    keyboardOptions = me.lucid.domchat.ui.components.ui.SentenceCapitalizationKeyboardOptions,
                     placeholder = stringResource(R.string.lorebook_entry_name_placeholder),
                     onPendingChange = { namePending = it },
                 )
@@ -980,6 +981,7 @@ private fun EntryEditorSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(120.dp),
+                    keyboardOptions = me.lucid.domchat.ui.components.ui.SentenceCapitalizationKeyboardOptions,
                     placeholder = stringResource(R.string.lorebook_entry_prompt_placeholder),
                     onPendingChange = { promptPending = it },
                 )
@@ -1418,6 +1420,7 @@ private fun LorebookEditorSheet(
                         stateKey = "lorebook_name_${lorebook.id}",
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
+                        keyboardOptions = me.lucid.domchat.ui.components.ui.SentenceCapitalizationKeyboardOptions,
                         placeholder = stringResource(R.string.lorebooks_page_name_placeholder),
                         onPendingChange = { namePending = it },
                     )
@@ -1441,6 +1444,7 @@ private fun LorebookEditorSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(100.dp),
+                    keyboardOptions = me.lucid.domchat.ui.components.ui.SentenceCapitalizationKeyboardOptions,
                     placeholder = stringResource(R.string.lorebooks_page_description_placeholder),
                     onPendingChange = { descriptionPending = it },
                 )

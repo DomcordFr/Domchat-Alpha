@@ -909,6 +909,7 @@ fun SkillEditorSheet(
                         },
                         stateKey = "skill_desc_${skill?.id ?: "new"}",
                         modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = me.lucid.domchat.ui.components.ui.SentenceCapitalizationKeyboardOptions,
                         placeholder = stringResource(R.string.skills_page_description_placeholder),
                         minLines = 2,
                         maxLines = 4,
@@ -942,6 +943,7 @@ fun SkillEditorSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(200.dp),
+                        keyboardOptions = me.lucid.domchat.ui.components.ui.SentenceCapitalizationKeyboardOptions,
                         placeholder = stringResource(R.string.skills_page_instructions_placeholder),
                         onPendingChange = { instructionsPending = it },
                         textStyle = MaterialTheme.typography.bodyMedium.copy(

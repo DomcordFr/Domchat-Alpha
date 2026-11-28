@@ -630,6 +630,7 @@ fun PromptPresetsBottomSheet(
                             onValueChange = { formName = it },
                             label = { Text("Preset Title") },
                             singleLine = true,
+                            keyboardOptions = me.lucid.domchat.ui.components.ui.SentenceCapitalizationKeyboardOptions,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp),
                             colors = OutlinedTextFieldDefaults.colors(
@@ -652,6 +653,7 @@ fun PromptPresetsBottomSheet(
                             onValueChange = { formDescription = it },
                             label = { Text("Short Description / Tagline") },
                             singleLine = true,
+                            keyboardOptions = me.lucid.domchat.ui.components.ui.SentenceCapitalizationKeyboardOptions,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp),
                             colors = OutlinedTextFieldDefaults.colors(
@@ -675,6 +677,7 @@ fun PromptPresetsBottomSheet(
                             label = { Text("Instructions (supports {{char}}, {{user}})") },
                             minLines = 4,
                             maxLines = 8,
+                            keyboardOptions = me.lucid.domchat.ui.components.ui.SentenceCapitalizationKeyboardOptions,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp),
                             colors = OutlinedTextFieldDefaults.colors(
