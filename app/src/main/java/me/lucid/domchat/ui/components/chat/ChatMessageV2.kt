@@ -163,6 +163,7 @@ import me.lucid.domchat.utils.openAttachmentUri
 import me.lucid.domchat.data.datastore.withAssistantOverrides
 import me.lucid.domchat.data.datastore.getEffectiveTTSProvider
 import me.lucid.domchat.data.datastore.getActivePersona
+import me.lucid.domchat.data.datastore.getActiveRegexRules
 import me.lucid.ai.core.MessageRole as AIMessageRole
 
 private val rpFormattedTextCache = object : android.util.LruCache<String, String>(2 * 1024 * 1024) {
@@ -256,31 +257,53 @@ private fun rememberFormattedMessageText(
     scope: me.lucid.domchat.data.model.AssistantAffectScope,
     isStreaming: Boolean
 ): String {
+    val displaySetting = LocalDisplaySetting.current
+    val activeRegexRules = remember(displaySetting.globalRegexes, displaySetting.chatPresets, displaySetting.activeChatPresetId) {
+        displaySetting.getActiveRegexRules()
+    }
+    val placementCode = if (scope == me.lucid.domchat.data.model.AssistantAffectScope.USER) {
+        me.lucid.domchat.data.model.PresetRegexRule.PLACEMENT_USER_INPUT
+    } else {
+        me.lucid.domchat.data.model.PresetRegexRule.PLACEMENT_AI_OUTPUT
+    }
+
     if (!isStreaming) {
-        val assistantKey = remember(assistant, scope) {
+        val assistantKey = remember(assistant, scope, activeRegexRules) {
+            val globalSig = activeRegexRules.hashCode()
             if (assistant == null) {
-                "null"
+                "null:$globalSig"
             } else {
                 val regexSig = assistant.regexes.hashCode()
-                "${assistant.id}:${assistant.effectiveChatName}:$regexSig"
+                "${assistant.id}:${assistant.effectiveChatName}:$regexSig:$globalSig"
             }
         }
         return remember(rawText, assistantKey, userNickname, scope) {
             val cacheKey = "${scope.ordinal}:${userNickname.hashCode()}:${assistantKey.hashCode()}:${rawText.length}:${rawText.hashCode()}:$rawText"
-            rpFormattedTextCache.get(cacheKey) ?: formatRoleplayTextWithCdnImages(
-                cleanHtmlImgToMarkdown(
-                    rawText.trimStart()
-                        .replacePersonaPlaceholders(
-                            assistant = assistant,
-                            userNickname = userNickname,
-                        )
-                        .replaceRegexes(
-                            assistant = assistant,
-                            scope = scope,
-                            visual = true,
-                        )
+            rpFormattedTextCache.get(cacheKey) ?: run {
+                val baseFormatted = formatRoleplayTextWithCdnImages(
+                    cleanHtmlImgToMarkdown(
+                        rawText.trimStart()
+                            .replacePersonaPlaceholders(
+                                assistant = assistant,
+                                userNickname = userNickname,
+                            )
+                            .replaceRegexes(
+                                assistant = assistant,
+                                scope = scope,
+                                visual = true,
+                                userNickname = userNickname,
+                            )
+                    )
                 )
-            ).also { formatted ->
+                me.lucid.domchat.utils.SillyTavernRegexCodec.applyRegexRules(
+                    text = baseFormatted,
+                    rules = activeRegexRules,
+                    targetPlacement = placementCode,
+                    stage = me.lucid.domchat.utils.RegexApplyStage.DISPLAY,
+                    charName = assistant?.effectiveChatName.orEmpty(),
+                    userName = userNickname,
+                )
+            }.also { formatted ->
                 if (cacheKey.length <= 16_384) {
                     rpFormattedTextCache.put(cacheKey, formatted)
                 }
@@ -288,8 +311,9 @@ private fun rememberFormattedMessageText(
         }
     }
 
-    val needsFormatting = remember(assistant, rawText) {
+    val needsFormatting = remember(assistant, rawText, activeRegexRules) {
         !assistant?.regexes.isNullOrEmpty() ||
+            activeRegexRules.any { it.enabled && it.markdownOnly } ||
             rawText.contains("<img", ignoreCase = true) ||
             rawText.contains("{{") ||
             rawText.contains("{user", ignoreCase = true) ||
@@ -312,9 +336,10 @@ private fun rememberFormattedMessageText(
         assistant,
         userNickname,
         scope,
+        activeRegexRules,
     ) {
         val formatted = withContext(Dispatchers.Default) {
-            formatRoleplayTextWithCdnImages(
+            val baseFormatted = formatRoleplayTextWithCdnImages(
                 cleanHtmlImgToMarkdown(
                     rawText.trimStart()
                         .replacePersonaPlaceholders(
@@ -325,8 +350,17 @@ private fun rememberFormattedMessageText(
                             assistant = assistant,
                             scope = scope,
                             visual = true,
+                            userNickname = userNickname,
                         )
                 )
+            )
+            me.lucid.domchat.utils.SillyTavernRegexCodec.applyRegexRules(
+                text = baseFormatted,
+                rules = activeRegexRules,
+                targetPlacement = placementCode,
+                stage = me.lucid.domchat.utils.RegexApplyStage.DISPLAY,
+                charName = assistant?.effectiveChatName.orEmpty(),
+                userName = userNickname,
             )
         }
         value = formatted

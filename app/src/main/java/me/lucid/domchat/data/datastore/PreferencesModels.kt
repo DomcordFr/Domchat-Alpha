@@ -283,9 +283,10 @@ data class DisplaySetting(
     // Global & Per-Chat Prompt Presets (legacy snippets kept for backwards compatibility)
     val promptPresets: List<PromptPreset> = emptyList(),
     val globalEnabledPromptPresetIds: Set<String> = emptySet(),
-    // Full SillyTavern-compatible Chat Completion Presets
+    // Full SillyTavern-compatible Chat Completion Presets & Global Regex Scripts
     val chatPresets: List<ChatPreset> = emptyList(),
     val activeChatPresetId: String? = null,
+    val globalRegexes: List<me.lucid.domchat.data.model.PresetRegexRule> = emptyList(),
     // Context Window & Token Budget Allocation Sliders
     val contextBudgetConfig: me.lucid.domchat.data.model.ContextBudgetConfig = me.lucid.domchat.data.model.ContextBudgetConfig(),
     // Chat Message Bubble & Immersive Roleplay Styles
@@ -1014,4 +1015,15 @@ fun DisplaySetting.getActiveChatPreset(conversationOverrideId: String? = null): 
     val normalized = normalizeChatPresets()
     val targetId = conversationOverrideId ?: normalized.activeChatPresetId ?: return null
     return normalized.chatPresets.firstOrNull { it.id == targetId }
+}
+
+/**
+ * Returns all enabled global + active preset SillyTavern regex scripts in execution order.
+ */
+fun DisplaySetting.getActiveRegexRules(
+    conversationOverrideId: String? = null,
+): List<me.lucid.domchat.data.model.PresetRegexRule> {
+    val presetRules = getActiveChatPreset(conversationOverrideId)?.regexes.orEmpty()
+    if (globalRegexes.isEmpty() && presetRules.isEmpty()) return emptyList()
+    return globalRegexes + presetRules
 }

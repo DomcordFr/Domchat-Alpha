@@ -163,6 +163,33 @@ data class PresetFormattingConfig(
 )
 
 @Serializable
+data class PresetRegexRule(
+    val id: String = UUID.randomUUID().toString(),
+    val scriptName: String = "",
+    val enabled: Boolean = true,
+    val findRegex: String = "",
+    val replaceString: String = "",
+    val trimStrings: List<String> = emptyList(),
+    /** SillyTavern placement codes: 1 (or legacy 0) = User Input, 2 = AI Output, 5 = World Info, 6 = Reasoning */
+    val placement: List<Int> = listOf(2),
+    val markdownOnly: Boolean = true,
+    val promptOnly: Boolean = false,
+    val runOnEdit: Boolean = false,
+    /** 0 = don't substitute macros in findRegex, 1 = raw substitute, 2 = regex-escaped substitute */
+    val substituteRegex: Int = 0,
+    val minDepth: Int? = null,
+    val maxDepth: Int? = null,
+) {
+    companion object {
+        const val PLACEMENT_USER_INPUT = 1
+        const val PLACEMENT_AI_OUTPUT = 2
+        const val PLACEMENT_SLASH_COMMAND = 3
+        const val PLACEMENT_WORLD_INFO = 5
+        const val PLACEMENT_REASONING = 6
+    }
+}
+
+@Serializable
 data class ChatPreset(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
@@ -171,6 +198,8 @@ data class ChatPreset(
     val prompts: List<PresetPromptBlock> = defaultChatPresetBlocks(),
     val samplers: PresetSamplers = PresetSamplers(),
     val formatting: PresetFormattingConfig = PresetFormattingConfig(),
+    /** Optional regex scripts bundled directly with this preset (e.g. Vexa, Sola, FF). */
+    val regexes: List<PresetRegexRule> = emptyList(),
     /** Preserves unknown root SillyTavern JSON fields for lossless round-trip export. */
     val preservedExtraJson: Map<String, JsonElement> = emptyMap(),
     val updatedAt: Long = System.currentTimeMillis(),

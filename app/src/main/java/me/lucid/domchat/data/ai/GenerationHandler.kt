@@ -72,6 +72,7 @@ import me.lucid.domchat.data.datastore.findModelById
 import me.lucid.domchat.data.datastore.findProvider
 import me.lucid.domchat.data.datastore.getActiveChatPreset
 import me.lucid.domchat.data.datastore.getActivePersona
+import me.lucid.domchat.data.datastore.getActiveRegexRules
 import me.lucid.domchat.data.model.Assistant
 import me.lucid.domchat.data.model.AssistantMemory
 import me.lucid.domchat.data.model.InjectionPosition
@@ -1637,13 +1638,52 @@ class GenerationHandler(
         // Combine all context attachments
         val allContextAttachments = skillAttachmentParts + lorebookAttachmentParts
         
-        val orderedSelectedMessages = if (smartEnabled) {
+        val baseOrderedMessages = if (smartEnabled) {
             // Smart preparation creates message copies (OCR/media/tool compaction), so looking
             // them up in the original list can return -1 and reverse history. They are already
             // chronological here.
             selectedMessages.toList()
         } else {
             selectedMessages.sortedBy { messages.indexOf(it) }
+        }
+        val activePromptRegexRules = settings.displaySetting
+            .getActiveRegexRules(conversationActiveChatPresetId)
+            .filter { it.enabled && it.promptOnly }
+        val orderedSelectedMessages = if (activePromptRegexRules.isEmpty()) {
+            baseOrderedMessages
+        } else {
+            val totalMsgs = baseOrderedMessages.size
+            baseOrderedMessages.mapIndexed { idx, msg ->
+                val targetPlacement = when (msg.role) {
+                    MessageRole.USER -> me.lucid.domchat.data.model.PresetRegexRule.PLACEMENT_USER_INPUT
+                    MessageRole.ASSISTANT -> me.lucid.domchat.data.model.PresetRegexRule.PLACEMENT_AI_OUTPUT
+                    else -> null
+                }
+                if (targetPlacement == null) {
+                    msg
+                } else {
+                    val depth = (totalMsgs - 1 - idx).coerceAtLeast(0)
+                    msg.copy(
+                        parts = msg.parts.map { part ->
+                            if (part is UIMessagePart.Text) {
+                                part.copy(
+                                    text = me.lucid.domchat.utils.SillyTavernRegexCodec.applyRegexRules(
+                                        text = part.text,
+                                        rules = activePromptRegexRules,
+                                        targetPlacement = targetPlacement,
+                                        stage = me.lucid.domchat.utils.RegexApplyStage.PROMPT,
+                                        depth = depth,
+                                        charName = charName,
+                                        userName = userName,
+                                    )
+                                )
+                            } else {
+                                part
+                            }
+                        }
+                    )
+                }
+            }
         }
         val timeAwarenessPrompt = buildTimeAwarenessBlock(
             enabled = assistant.enableTimeAwareness,

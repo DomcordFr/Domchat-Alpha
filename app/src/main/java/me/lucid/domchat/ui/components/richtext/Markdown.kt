@@ -555,11 +555,14 @@ private fun ensureReadableContrast(color: Color): Color {
     }
 }
 
+private val CLASS_ATTR_REGEX = Regex("""class\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+
 internal fun resolveInlineHtmlStyle(
     tagName: String,
     attrsString: String,
     colorScheme: ColorScheme,
-    rpStyleRules: List<RpStyleRule>
+    rpStyleRules: List<RpStyleRule>,
+    cssClassStyles: Map<String, Map<String, String>> = emptyMap(),
 ): SpanStyle? {
     return when (tagName) {
         "mark" -> {
@@ -639,7 +642,25 @@ internal fun resolveInlineHtmlStyle(
         }
 
         "span" -> {
-            val css = parseInlineCssStyles(attrsString)
+            val classCss = if (cssClassStyles.isNotEmpty()) {
+                val classNames = CLASS_ATTR_REGEX.find(attrsString)?.groupValues?.get(1)
+                    ?.split(Regex("\\s+"))
+                    ?.map { it.trim().lowercase() }
+                    ?.filter { it.isNotEmpty() }
+                    .orEmpty()
+                buildMap<String, String> {
+                    classNames.forEach { cls ->
+                        cssClassStyles[cls]?.let { putAll(it) }
+                    }
+                }
+            } else {
+                emptyMap()
+            }
+            val css = if (classCss.isEmpty()) {
+                parseInlineCssStyles(attrsString)
+            } else {
+                classCss + parseInlineCssStyles(attrsString)
+            }
             val color = css["color"]?.let { parseColorSafe(it) }
             val bg = css["background-color"]?.let { parseColorSafe(it) } ?: css["background"]?.let { parseColorSafe(it) }
             val fontWeight = when (css["font-weight"]?.lowercase()) {
@@ -2423,10 +2444,14 @@ private fun Paragraph(
     val paragraphStart = node.startOffset.coerceIn(0, content.length)
     val paragraphEnd = node.endOffset.coerceIn(paragraphStart, content.length)
     val paragraphSlice = content.substring(paragraphStart, paragraphEnd)
+    val cssClassStyles = remember(content) {
+        RichHtmlDetector.extractCssClassRules(content)
+    }
     val baseAnnotatedString = remember(
         paragraphSlice,
         node.startOffset,
         rpStyleRules,
+        cssClassStyles,
         textStyle,
         colorScheme,
         trim,
@@ -2446,6 +2471,7 @@ private fun Paragraph(
                     rpStyleRules = rpStyleRules,
                     streamingReveal = null,
                     htmlContext = htmlContext,
+                    cssClassStyles = cssClassStyles,
                 )
             }
             htmlContext.closeAllRemaining(length) { spanStyle, start, end ->
@@ -2612,6 +2638,7 @@ private fun AnnotatedString.Builder.appendMarkdownNodeContent(
     rpStyleRules: List<RpStyleRule> = emptyList(),
     streamingReveal: StreamingRevealState? = null,
     htmlContext: InlineHtmlStyleContext? = null,
+    cssClassStyles: Map<String, Map<String, String>> = emptyMap(),
 ) {
     val outputStart = length
     when {
@@ -2659,7 +2686,7 @@ private fun AnnotatedString.Builder.appendMarkdownNodeContent(
                     val attrsString = tagMatch?.groupValues?.get(2)?.trim() ?: ""
 
                     val spanStyle = if (tagName != null) {
-                        resolveInlineHtmlStyle(tagName, attrsString, colorScheme, rpStyleRules)
+                        resolveInlineHtmlStyle(tagName, attrsString, colorScheme, rpStyleRules, cssClassStyles)
                     } else null
 
                     if (spanStyle != null && tagName != null) {
@@ -2704,6 +2731,7 @@ private fun AnnotatedString.Builder.appendMarkdownNodeContent(
                         rpStyleRules = rpStyleRules,
                         streamingReveal = streamingReveal,
                         htmlContext = htmlContext,
+                        cssClassStyles = cssClassStyles,
                     )
                 }
             }
@@ -2726,6 +2754,7 @@ private fun AnnotatedString.Builder.appendMarkdownNodeContent(
                         rpStyleRules = rpStyleRules,
                         streamingReveal = streamingReveal,
                         htmlContext = htmlContext,
+                        cssClassStyles = cssClassStyles,
                     )
                 }
             }
@@ -2748,6 +2777,7 @@ private fun AnnotatedString.Builder.appendMarkdownNodeContent(
                         rpStyleRules = rpStyleRules,
                         streamingReveal = streamingReveal,
                         htmlContext = htmlContext,
+                        cssClassStyles = cssClassStyles,
                     )
                 }
             }
@@ -2913,6 +2943,7 @@ private fun AnnotatedString.Builder.appendMarkdownNodeContent(
                     rpStyleRules = rpStyleRules,
                     streamingReveal = streamingReveal,
                     htmlContext = htmlContext,
+                    cssClassStyles = cssClassStyles,
                 )
             }
         }

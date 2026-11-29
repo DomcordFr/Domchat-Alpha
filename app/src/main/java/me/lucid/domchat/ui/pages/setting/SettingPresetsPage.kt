@@ -91,6 +91,7 @@ import me.lucid.domchat.data.model.ChatPreset
 import me.lucid.domchat.data.model.PresetBlockPosition
 import me.lucid.domchat.data.model.PresetBlockRole
 import me.lucid.domchat.data.model.PresetPromptBlock
+import me.lucid.domchat.data.model.PresetRegexRule
 import me.lucid.domchat.data.model.PresetSamplers
 import me.lucid.domchat.data.model.PromptPostProcessingMode
 import me.lucid.domchat.data.model.StandardPresetMarkers
@@ -114,6 +115,7 @@ import me.lucid.domchat.ui.theme.LiquidGlassTokens
 import me.lucid.domchat.ui.theme.appFieldColors
 import me.lucid.domchat.utils.PresetImportPreview
 import me.lucid.domchat.utils.SillyTavernPresetCodec
+import me.lucid.domchat.utils.SillyTavernRegexCodec
 import org.koin.androidx.compose.koinViewModel
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -161,7 +163,7 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
         }
     }
 
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Prompt Stack, 1 = Samplers, 2 = Export
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Prompts, 1 = Regexes, 2 = Samplers, 3 = Export
     var showAdvancedSamplers by remember { mutableStateOf(false) }
 
     // Popups & dialogs state
@@ -174,6 +176,22 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
     var importPreview by remember { mutableStateOf<PresetImportPreview?>(null) }
     var editingBlock by remember { mutableStateOf<PresetPromptBlock?>(null) }
     var showAddBlockDialog by remember { mutableStateOf(false) }
+    var regexImportTarget by remember { mutableStateOf("global") } // "global" or "preset"
+    var editingRegexTarget by remember { mutableStateOf<Pair<String, PresetRegexRule>?>(null) }
+    var creatingRegexScope by remember { mutableStateOf<String?>(null) }
+    var pendingRegexExportJson by remember { mutableStateOf<String?>(null) }
+
+    val globalRegexes = normalizedDisplay.globalRegexes
+
+    fun persistGlobalRegexes(updatedGlobalRegexes: List<PresetRegexRule>) {
+        vm.updateSettings(
+            settings.copy(
+                displaySetting = normalizedDisplay.copy(
+                    globalRegexes = updatedGlobalRegexes,
+                )
+            )
+        )
+    }
 
     fun persistPresets(
         updatedList: List<ChatPreset>,
@@ -290,6 +308,62 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
             res.onSuccess {
                 haptics.perform(HapticPattern.Success)
                 toaster.show("Exported SillyTavern preset", type = ToastType.Success)
+            }.onFailure { err ->
+                toaster.show(err.message ?: "Export failed", type = ToastType.Error)
+            }
+        }
+    }
+
+    // SAF Import launcher (SillyTavern Regex .json)
+    val importRegexLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val fileName = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                        val nameIdx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                        if (nameIdx >= 0 && cursor.moveToFirst()) cursor.getString(nameIdx) else null
+                    } ?: uri.lastPathSegment
+                    val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        ?: error("Could not read selected file.")
+                    SillyTavernRegexCodec.parseSillyTavernRegexes(raw, fileName).getOrThrow()
+                }
+            }
+            result.onSuccess { imported ->
+                val targetDraft = draftPreset
+                if (regexImportTarget == "preset" && targetDraft != null) {
+                    draftPreset = targetDraft.copy(regexes = targetDraft.regexes + imported)
+                    haptics.perform(HapticPattern.Success)
+                    toaster.show("Added ${imported.size} regex script(s) to preset", type = ToastType.Success)
+                } else {
+                    persistGlobalRegexes(globalRegexes + imported)
+                    haptics.perform(HapticPattern.Success)
+                    toaster.show("Imported ${imported.size} global regex script(s)", type = ToastType.Success)
+                }
+            }.onFailure { err ->
+                toaster.show(err.message ?: "Failed to parse regex JSON", type = ToastType.Error)
+            }
+        }
+    }
+
+    // SAF Export launcher (SillyTavern Regex .json)
+    val exportRegexLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val payload = pendingRegexExportJson ?: return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(payload) }
+                        ?: error("Unable to open output stream.")
+                }
+            }
+            res.onSuccess {
+                haptics.perform(HapticPattern.Success)
+                toaster.show("Exported SillyTavern regex JSON", type = ToastType.Success)
             }.onFailure { err ->
                 toaster.show(err.message ?: "Export failed", type = ToastType.Error)
             }
@@ -631,11 +705,57 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                         }
                     }
                 }
+
+                // Global Regex Scripts section even when on Default
+                item(key = "default_global_regex_header") {
+                    RegexSectionHeaderRow(
+                        title = "GLOBAL REGEX SCRIPTS",
+                        count = globalRegexes.size,
+                        onImport = {
+                            haptics.perform(HapticPattern.Pop)
+                            regexImportTarget = "global"
+                            importRegexLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                        },
+                        onAdd = {
+                            haptics.perform(HapticPattern.Pop)
+                            creatingRegexScope = "global"
+                        },
+                        onExportAll = if (globalRegexes.isNotEmpty()) {
+                            {
+                                haptics.perform(HapticPattern.Pop)
+                                pendingRegexExportJson = SillyTavernRegexCodec.exportRegexArrayJson(globalRegexes)
+                                exportRegexLauncher.launch("domchat_global_regexes.json")
+                            }
+                        } else null,
+                    )
+                }
+
+                if (globalRegexes.isEmpty()) {
+                    item(key = "default_global_regex_empty") {
+                        RegexEmptyCard("Import SillyTavern regex scripts (like Vexa, Sola V5, or FF) to style dialogue, hide thoughts, or render pop-down cards across all chats.")
+                    }
+                } else {
+                    items(
+                        items = globalRegexes,
+                        key = { "def_grx:${it.id}" },
+                    ) { rule ->
+                        PresetRegexRuleCard(
+                            rule = rule,
+                            scopeBadge = "Global",
+                            onToggle = { enabled ->
+                                persistGlobalRegexes(globalRegexes.map { if (it.id == rule.id) it.copy(enabled = enabled) else it })
+                            },
+                            onClick = {
+                                haptics.perform(HapticPattern.Pop)
+                                editingRegexTarget = "global" to rule
+                            },
+                        )
+                    }
+                }
             } else {
-                // Three-tab segmented control
+                // Four-tab segmented control
                 item(key = "tabs") {
-                    val promptCount = currentDraft.prompts.size
-                    val tabs = listOf("Prompt Stack ($promptCount)", "Samplers", "Export")
+                    val tabs = listOf("Prompts", "Regexes", "Samplers", "Export")
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -813,8 +933,109 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                         }
                     }
 
-                    // TAB 1: SAMPLERS & FORMATTING
+                    // TAB 1: REGEX SCRIPTS (PRESET + GLOBAL)
                     1 -> {
+                        item(key = "preset_regex_header") {
+                            RegexSectionHeaderRow(
+                                title = "PRESET REGEX SCRIPTS",
+                                count = currentDraft.regexes.size,
+                                onImport = {
+                                    haptics.perform(HapticPattern.Pop)
+                                    regexImportTarget = "preset"
+                                    importRegexLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                },
+                                onAdd = {
+                                    haptics.perform(HapticPattern.Pop)
+                                    creatingRegexScope = "preset"
+                                },
+                                onExportAll = if (currentDraft.regexes.isNotEmpty()) {
+                                    {
+                                        haptics.perform(HapticPattern.Pop)
+                                        pendingRegexExportJson = SillyTavernRegexCodec.exportRegexArrayJson(currentDraft.regexes)
+                                        val safeName = currentDraft.name.replace(Regex("[^a-zA-Z0-9._-]+"), "_")
+                                        exportRegexLauncher.launch("${safeName}_regexes.json")
+                                    }
+                                } else null,
+                            )
+                        }
+
+                        if (currentDraft.regexes.isEmpty()) {
+                            item(key = "preset_regex_empty") {
+                                RegexEmptyCard("No regex scripts attached to this preset. Import a SillyTavern Regex .json or tap + Add.")
+                            }
+                        } else {
+                            items(
+                                items = currentDraft.regexes,
+                                key = { "prx:${it.id}" },
+                            ) { rule ->
+                                PresetRegexRuleCard(
+                                    rule = rule,
+                                    scopeBadge = "Preset",
+                                    onToggle = { enabled ->
+                                        draftPreset = currentDraft.copy(
+                                            regexes = currentDraft.regexes.map {
+                                                if (it.id == rule.id) it.copy(enabled = enabled) else it
+                                            }
+                                        )
+                                    },
+                                    onClick = {
+                                        haptics.perform(HapticPattern.Pop)
+                                        editingRegexTarget = "preset" to rule
+                                    },
+                                )
+                            }
+                        }
+
+                        item(key = "global_regex_header") {
+                            Spacer(Modifier.height(4.dp))
+                            RegexSectionHeaderRow(
+                                title = "GLOBAL REGEX SCRIPTS",
+                                count = globalRegexes.size,
+                                onImport = {
+                                    haptics.perform(HapticPattern.Pop)
+                                    regexImportTarget = "global"
+                                    importRegexLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                },
+                                onAdd = {
+                                    haptics.perform(HapticPattern.Pop)
+                                    creatingRegexScope = "global"
+                                },
+                                onExportAll = if (globalRegexes.isNotEmpty()) {
+                                    {
+                                        haptics.perform(HapticPattern.Pop)
+                                        pendingRegexExportJson = SillyTavernRegexCodec.exportRegexArrayJson(globalRegexes)
+                                        exportRegexLauncher.launch("domchat_global_regexes.json")
+                                    }
+                                } else null,
+                            )
+                        }
+
+                        if (globalRegexes.isEmpty()) {
+                            item(key = "global_regex_empty") {
+                                RegexEmptyCard("Global regex scripts run across every character and preset (ideal for colored dialogue, hidden thoughts, or status cards).")
+                            }
+                        } else {
+                            items(
+                                items = globalRegexes,
+                                key = { "grx:${it.id}" },
+                            ) { rule ->
+                                PresetRegexRuleCard(
+                                    rule = rule,
+                                    scopeBadge = "Global",
+                                    onToggle = { enabled ->
+                                        persistGlobalRegexes(globalRegexes.map { if (it.id == rule.id) it.copy(enabled = enabled) else it })
+                                    },
+                                    onClick = {
+                                        haptics.perform(HapticPattern.Pop)
+                                        editingRegexTarget = "global" to rule
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    // TAB 2: SAMPLERS & FORMATTING
+                    2 -> {
                         item(key = "samplers_main") {
                             val samplers = currentDraft.samplers
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1136,8 +1357,8 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                         }
                     }
 
-                    // TAB 2: EXPORT & BACKUP
-                    2 -> {
+                    // TAB 3: EXPORT & BACKUP
+                    3 -> {
                         item(key = "export_card") {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 SectionLabel("EXPORT & BACKUP")
@@ -1322,6 +1543,9 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                     SummaryStatRow("Prompt Blocks", "${preview.totalBlockCount} (${preview.enabledBlockCount} enabled)")
                     SummaryStatRow("Prompt Order", if (preview.matchedPromptOrder) "Matched" else "Default order")
                     SummaryStatRow("Depth Injections", "${preview.depthInjectionCount}")
+                    if (preview.preset.regexes.isNotEmpty()) {
+                        SummaryStatRow("Regex Scripts", "${preview.preset.regexes.size}")
+                    }
                     SummaryStatRow(
                         "Samplers",
                         buildList {
@@ -1614,6 +1838,70 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
         onConfirm = { deleteCurrent() },
         onDismiss = { showDeleteConfirm = false },
     )
+
+    // POPUP 6: Create / Edit SillyTavern Regex Script Dialog
+    val activeRegexEdit = editingRegexTarget
+    val activeRegexCreateScope = creatingRegexScope
+    if (activeRegexEdit != null || activeRegexCreateScope != null) {
+        val scopeKey = activeRegexEdit?.first ?: activeRegexCreateScope ?: "global"
+        val isCreating = activeRegexEdit == null
+        val initialRule = activeRegexEdit?.second ?: PresetRegexRule(
+            id = UUID.randomUUID().toString(),
+            scriptName = "",
+            enabled = true,
+            findRegex = "",
+            replaceString = "",
+            placement = listOf(PresetRegexRule.PLACEMENT_AI_OUTPUT),
+            markdownOnly = true,
+            promptOnly = false,
+        )
+        RegexRuleEditorDialog(
+            rule = initialRule,
+            isCreating = isCreating,
+            scopeLabel = if (scopeKey == "preset") "Preset Regex" else "Global Regex",
+            onDismiss = {
+                editingRegexTarget = null
+                creatingRegexScope = null
+            },
+            onSave = { savedRule ->
+                if (scopeKey == "preset") {
+                    val cur = draftPreset
+                    if (cur != null) {
+                        val updated = if (isCreating) cur.regexes + savedRule else cur.regexes.map { if (it.id == savedRule.id) savedRule else it }
+                        draftPreset = cur.copy(regexes = updated)
+                    }
+                } else {
+                    val updated = if (isCreating) globalRegexes + savedRule else globalRegexes.map { if (it.id == savedRule.id) savedRule else it }
+                    persistGlobalRegexes(updated)
+                }
+                editingRegexTarget = null
+                creatingRegexScope = null
+                haptics.perform(HapticPattern.Pop)
+            },
+            onExportSingle = if (!isCreating) {
+                { ruleToExport ->
+                    haptics.perform(HapticPattern.Pop)
+                    pendingRegexExportJson = SillyTavernRegexCodec.exportSingleRegexJson(ruleToExport)
+                    val safe = ruleToExport.scriptName.ifBlank { "regex_script" }.replace(Regex("[^a-zA-Z0-9._-]+"), "_")
+                    exportRegexLauncher.launch("regex-$safe.json")
+                }
+            } else null,
+            onDelete = if (!isCreating) {
+                {
+                    if (scopeKey == "preset") {
+                        val cur = draftPreset
+                        if (cur != null) {
+                            draftPreset = cur.copy(regexes = cur.regexes.filterNot { it.id == initialRule.id })
+                        }
+                    } else {
+                        persistGlobalRegexes(globalRegexes.filterNot { it.id == initialRule.id })
+                    }
+                    editingRegexTarget = null
+                    haptics.perform(HapticPattern.Pop)
+                }
+            } else null,
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -2117,4 +2405,451 @@ private fun postProcessingDescription(mode: PromptPostProcessingMode): String = 
     PromptPostProcessingMode.SEMI_STRICT -> "Recommended: keeps leading system prompts together and converts mid-chat system injections to user messages."
     PromptPostProcessingMode.STRICT -> "Semi-Strict plus guarantees a user turn starts the chat before any assistant greeting."
     PromptPostProcessingMode.SINGLE_USER -> "Flattens all messages into one combined user message."
+}
+
+@Composable
+private fun RegexSectionHeaderRow(
+    title: String,
+    count: Int,
+    onImport: () -> Unit,
+    onAdd: () -> Unit,
+    onExportAll: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            SectionLabel(title)
+            if (count > 0) {
+                PresetMiniTag("$count")
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (onExportAll != null) {
+                IconButton(
+                    onClick = onExportAll,
+                    modifier = Modifier.size(30.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FileUpload,
+                        contentDescription = "Export regex scripts",
+                        tint = Color.White.copy(alpha = 0.78f),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+            PresetPillButton(text = "Import ST", primary = false, onClick = onImport)
+            PresetPillButton(text = "+ Add", primary = true, onClick = onAdd)
+        }
+    }
+}
+
+@Composable
+private fun RegexEmptyCard(message: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = 0.03f))
+            .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(14.dp))
+            .padding(14.dp),
+    ) {
+        Text(
+            text = message,
+            fontSize = 12.sp,
+            color = Color.White.copy(alpha = 0.54f),
+            lineHeight = 17.sp,
+        )
+    }
+}
+
+@Composable
+private fun PresetRegexRuleCard(
+    rule: PresetRegexRule,
+    scopeBadge: String,
+    onToggle: (Boolean) -> Unit,
+    onClick: () -> Unit,
+) {
+    val patternError = remember(rule.findRegex) {
+        SillyTavernRegexCodec.validateFindRegex(rule.findRegex)
+    }
+    val rowShape = RoundedCornerShape(14.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(rowShape)
+            .background(Color(0xFF000000))
+            .border(
+                width = 0.5.dp,
+                brush = LiquidGlassTokens.SpecularBorderSubtle,
+                shape = rowShape,
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = rule.scriptName.ifBlank { "Untitled Regex" },
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (rule.enabled) Color.White else Color.White.copy(alpha = 0.45f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                PresetMiniTag(
+                    when {
+                        rule.markdownOnly && !rule.promptOnly -> "Display"
+                        rule.promptOnly && !rule.markdownOnly -> "Prompt"
+                        rule.markdownOnly && rule.promptOnly -> "Both"
+                        else -> scopeBadge
+                    }
+                )
+            }
+            Text(
+                text = rule.findRegex.ifBlank { "Tap to set pattern" },
+                fontSize = 11.5.sp,
+                fontFamily = if (rule.findRegex.isNotBlank()) FontFamily.Monospace else FontFamily.Default,
+                color = if (patternError != null) DestructiveRed else Color.White.copy(alpha = 0.52f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        HapticSwitch(
+            checked = rule.enabled,
+            onCheckedChange = onToggle,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RegexRuleEditorDialog(
+    rule: PresetRegexRule,
+    isCreating: Boolean,
+    scopeLabel: String,
+    onDismiss: () -> Unit,
+    onSave: (PresetRegexRule) -> Unit,
+    onExportSingle: ((PresetRegexRule) -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
+) {
+    val haptics = rememberPremiumHaptics()
+    var scriptName by remember(rule.id) { mutableStateOf(rule.scriptName) }
+    var findRegex by remember(rule.id) { mutableStateOf(rule.findRegex) }
+    var replaceString by remember(rule.id) { mutableStateOf(rule.replaceString) }
+    var placements by remember(rule.id) { mutableStateOf(rule.placement.toSet()) }
+    var markdownOnly by remember(rule.id) { mutableStateOf(rule.markdownOnly) }
+    var promptOnly by remember(rule.id) { mutableStateOf(rule.promptOnly) }
+    var runOnEdit by remember(rule.id) { mutableStateOf(rule.runOnEdit) }
+    var minDepthText by remember(rule.id) { mutableStateOf(rule.minDepth?.toString().orEmpty()) }
+    var maxDepthText by remember(rule.id) { mutableStateOf(rule.maxDepth?.toString().orEmpty()) }
+    var trimStringsText by remember(rule.id) { mutableStateOf(rule.trimStrings.joinToString("\n")) }
+    var showAdvanced by remember(rule.id) { mutableStateOf(rule.minDepth != null || rule.maxDepth != null || rule.trimStrings.isNotEmpty()) }
+
+    val regexError = remember(findRegex) {
+        SillyTavernRegexCodec.validateFindRegex(findRegex)
+    }
+
+    fun buildCurrentRule(): PresetRegexRule = rule.copy(
+        scriptName = scriptName.trim().ifBlank { "Untitled Regex" },
+        findRegex = findRegex,
+        replaceString = replaceString,
+        placement = placements.toList().ifEmpty { listOf(PresetRegexRule.PLACEMENT_AI_OUTPUT) },
+        markdownOnly = markdownOnly,
+        promptOnly = promptOnly,
+        runOnEdit = runOnEdit,
+        minDepth = minDepthText.trim().toIntOrNull(),
+        maxDepth = maxDepthText.trim().toIntOrNull(),
+        trimStrings = trimStringsText.lines().filter { it.isNotEmpty() },
+    )
+
+    PresetGlassDialog(
+        title = if (isCreating) "Add $scopeLabel" else "Edit $scopeLabel",
+        subtitle = "SillyTavern compatible (/pattern/gi, {{match}}, \$1, HTML/CSS)",
+        onDismiss = onDismiss,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 480.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(11.dp),
+        ) {
+            OutlinedTextField(
+                value = scriptName,
+                onValueChange = { scriptName = it },
+                label = { Text("Script Name") },
+                placeholder = { Text("e.g. Colored Dialogue, Status Dropdown") },
+                singleLine = true,
+                keyboardOptions = SentenceCapitalizationKeyboardOptions,
+                modifier = Modifier.fillMaxWidth(),
+                shape = AppShapes.InputField,
+                colors = appFieldColors(),
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                OutlinedTextField(
+                    value = findRegex,
+                    onValueChange = { findRegex = it },
+                    label = { Text("Find Regex") },
+                    placeholder = { Text("""e.g. /"([^"]+)"/g""") },
+                    isError = regexError != null,
+                    minLines = 2,
+                    maxLines = 4,
+                    textStyle = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        color = Color.White,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = AppShapes.InputField,
+                    colors = appFieldColors(),
+                )
+                if (regexError != null) {
+                    Text(
+                        text = "Invalid regex: $regexError",
+                        fontSize = 11.sp,
+                        color = DestructiveRed,
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = replaceString,
+                onValueChange = { replaceString = it },
+                label = { Text("Replace With") },
+                placeholder = { Text("HTML, CSS, or replacement text (empty = strip match)") },
+                minLines = 3,
+                maxLines = 7,
+                textStyle = MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    lineHeight = 18.sp,
+                    color = Color.White,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+                shape = AppShapes.InputField,
+                colors = appFieldColors(),
+            )
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf("{{match}}", "\$1", "\$2", "<details><summary>...</summary>{{match}}</details>").forEach { snippet ->
+                    val label = if (snippet.startsWith("<details>")) "<details>" else snippet
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color.White.copy(alpha = 0.07f))
+                            .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(8.dp))
+                            .clickable {
+                                haptics.perform(HapticPattern.Pop)
+                                replaceString += snippet
+                            }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.88f))
+                    }
+                }
+            }
+
+            // Applies To (ST placement)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Applies To", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.6f))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(
+                        PresetRegexRule.PLACEMENT_AI_OUTPUT to "AI Output",
+                        PresetRegexRule.PLACEMENT_USER_INPUT to "User Input",
+                        PresetRegexRule.PLACEMENT_REASONING to "Reasoning",
+                    ).forEach { (code, label) ->
+                        val selected = code in placements || (code == PresetRegexRule.PLACEMENT_USER_INPUT && 0 in placements)
+                        PresetPillButton(
+                            text = label,
+                            primary = selected,
+                            onClick = {
+                                haptics.perform(HapticPattern.Pop)
+                                placements = if (selected) placements - code - (if (code == 1) 0 else -1) else placements + code
+                            },
+                        )
+                    }
+                }
+            }
+
+            // Mode toggles
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Mode", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.6f))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    PresetPillButton(
+                        text = "Display Only",
+                        primary = markdownOnly,
+                        onClick = {
+                            haptics.perform(HapticPattern.Pop)
+                            markdownOnly = !markdownOnly
+                        },
+                    )
+                    PresetPillButton(
+                        text = "Prompt Only",
+                        primary = promptOnly,
+                        onClick = {
+                            haptics.perform(HapticPattern.Pop)
+                            promptOnly = !promptOnly
+                        },
+                    )
+                    PresetPillButton(
+                        text = "Run on Edit",
+                        primary = runOnEdit,
+                        onClick = {
+                            haptics.perform(HapticPattern.Pop)
+                            runOnEdit = !runOnEdit
+                        },
+                    )
+                }
+            }
+
+            // Collapsible Advanced (Depth & Trim Strings)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.White.copy(alpha = 0.04f))
+                    .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(10.dp))
+                    .clickable {
+                        haptics.perform(HapticPattern.Pop)
+                        showAdvanced = !showAdvanced
+                    }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("Advanced (Depth & Trim Strings)", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.78f))
+                Icon(
+                    imageVector = if (showAdvanced) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.65f),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            AnimatedVisibility(visible = showAdvanced) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = minDepthText,
+                            onValueChange = { raw -> minDepthText = raw.filter { it.isDigit() }.take(4) },
+                            label = { Text("Min Depth") },
+                            placeholder = { Text("None") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                            shape = AppShapes.InputField,
+                            colors = appFieldColors(),
+                        )
+                        OutlinedTextField(
+                            value = maxDepthText,
+                            onValueChange = { raw -> maxDepthText = raw.filter { it.isDigit() }.take(4) },
+                            label = { Text("Max Depth") },
+                            placeholder = { Text("None") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                            shape = AppShapes.InputField,
+                            colors = appFieldColors(),
+                        )
+                    }
+                    OutlinedTextField(
+                        value = trimStringsText,
+                        onValueChange = { trimStringsText = it },
+                        label = { Text("Trim Out (one per line)") },
+                        placeholder = { Text("Optional substrings to strip from {{match}}") },
+                        minLines = 2,
+                        maxLines = 4,
+                        textStyle = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            color = Color.White,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = AppShapes.InputField,
+                        colors = appFieldColors(),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(2.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (onDelete != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(DestructiveRed.copy(alpha = 0.14f))
+                                .border(0.5.dp, DestructiveRed.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                                .clickable { onDelete() }
+                                .padding(horizontal = 11.dp, vertical = 7.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.Rounded.Delete, null, tint = DestructiveRed, modifier = Modifier.size(14.dp))
+                                Text("Delete", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = DestructiveRed)
+                            }
+                        }
+                    }
+                    if (onExportSingle != null) {
+                        IconButton(
+                            onClick = { onExportSingle(buildCurrentRule()) },
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FileUpload,
+                                contentDescription = "Export ST Regex JSON",
+                                tint = Color.White.copy(alpha = 0.8f),
+                                modifier = Modifier.size(17.dp),
+                            )
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PresetPillButton("Cancel", primary = false, onClick = onDismiss)
+                    PresetPillButton(
+                        text = if (isCreating) "Add Rule" else "Save",
+                        primary = true,
+                        onClick = { onSave(buildCurrentRule()) },
+                    )
+                }
+            }
+        }
+    }
 }

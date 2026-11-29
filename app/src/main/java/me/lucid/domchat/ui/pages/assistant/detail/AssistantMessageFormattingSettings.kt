@@ -1,5 +1,7 @@
 package me.lucid.domchat.ui.pages.assistant.detail
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.HorizontalDivider
@@ -33,11 +36,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -48,18 +53,25 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastForEachIndexed
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.uuid.Uuid
 import me.lucid.domchat.R
 import me.lucid.domchat.data.model.Assistant
 import me.lucid.domchat.data.model.AssistantAffectScope
 import me.lucid.domchat.data.model.AssistantRegex
+import me.lucid.domchat.data.model.PresetRegexRule
 import me.lucid.domchat.ui.components.ui.DebouncedTextField
 import me.lucid.domchat.ui.components.ui.HapticSwitch
 import me.lucid.domchat.ui.components.ui.SentenceCapitalizationKeyboardOptions
+import me.lucid.domchat.ui.components.ui.ToastType
+import me.lucid.domchat.ui.context.LocalToaster
 import me.lucid.domchat.ui.hooks.HapticPattern
 import me.lucid.domchat.ui.hooks.rememberPremiumHaptics
 import me.lucid.domchat.ui.motion.ExpandableContent
 import me.lucid.domchat.ui.theme.LiquidGlassTokens
+import me.lucid.domchat.utils.SillyTavernRegexCodec
 
 private val DestructiveRed = Color(0xFFFF453A)
 
@@ -124,7 +136,56 @@ fun MessageRegexSettingsCard(
     onUpdate: (Assistant) -> Unit
 ) {
     val haptics = rememberPremiumHaptics()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val toaster = LocalToaster.current
     var lastAddedRegexId by remember { mutableStateOf<Uuid?>(null) }
+
+    val importStRegexLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val fileName = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                        val nameIdx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                        if (nameIdx >= 0 && cursor.moveToFirst()) cursor.getString(nameIdx) else null
+                    } ?: uri.lastPathSegment
+                    val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        ?: error("Could not read selected file.")
+                    SillyTavernRegexCodec.parseSillyTavernRegexes(raw, fileName).getOrThrow()
+                }
+            }
+            result.onSuccess { importedRules ->
+                val converted = importedRules.map { rule ->
+                    val scopes = buildSet {
+                        if (PresetRegexRule.PLACEMENT_USER_INPUT in rule.placement || 0 in rule.placement) {
+                            add(AssistantAffectScope.USER)
+                        }
+                        if (PresetRegexRule.PLACEMENT_AI_OUTPUT in rule.placement || rule.placement.isEmpty()) {
+                            add(AssistantAffectScope.ASSISTANT)
+                        }
+                    }.ifEmpty { setOf(AssistantAffectScope.ASSISTANT) }
+                    AssistantRegex(
+                        id = Uuid.random(),
+                        name = rule.scriptName,
+                        enabled = rule.enabled,
+                        findRegex = rule.findRegex,
+                        replaceString = rule.replaceString,
+                        affectingScope = scopes,
+                        visualOnly = rule.markdownOnly,
+                    )
+                }
+                lastAddedRegexId = converted.firstOrNull()?.id
+                onUpdate(assistant.copy(regexes = assistant.regexes + converted))
+                haptics.perform(HapticPattern.Success)
+                toaster.show("Imported ${converted.size} SillyTavern regex rule(s)", type = ToastType.Success)
+            }.onFailure { err ->
+                toaster.show(err.message ?: "Failed to import regex JSON", type = ToastType.Error)
+            }
+        }
+    }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -174,41 +235,72 @@ fun MessageRegexSettingsCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(8.dp))
                 Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color.White.copy(alpha = 0.14f))
-                        .border(0.5.dp, LiquidGlassTokens.SpecularBorderBrush, RoundedCornerShape(999.dp))
-                        .clickable {
-                            haptics.perform(HapticPattern.Pop)
-                            val newId = Uuid.random()
-                            lastAddedRegexId = newId
-                            onUpdate(
-                                assistant.copy(
-                                    regexes = assistant.regexes + AssistantRegex(
-                                        id = newId,
-                                        affectingScope = setOf(AssistantAffectScope.ASSISTANT),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(999.dp))
+                            .clickable {
+                                haptics.perform(HapticPattern.Pop)
+                                importStRegexLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            }
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FileDownload,
+                            contentDescription = "Import SillyTavern Regex JSON",
+                            tint = Color.White.copy(alpha = 0.9f),
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = "ST",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.White.copy(alpha = 0.14f))
+                            .border(0.5.dp, LiquidGlassTokens.SpecularBorderBrush, RoundedCornerShape(999.dp))
+                            .clickable {
+                                haptics.perform(HapticPattern.Pop)
+                                val newId = Uuid.random()
+                                lastAddedRegexId = newId
+                                onUpdate(
+                                    assistant.copy(
+                                        regexes = assistant.regexes + AssistantRegex(
+                                            id = newId,
+                                            affectingScope = setOf(AssistantAffectScope.ASSISTANT),
+                                        )
                                     )
                                 )
-                            )
-                        }
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = "Add Rule",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
-                    )
+                            }
+                            .padding(horizontal = 11.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "Add",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                        )
+                    }
                 }
             }
 
@@ -255,11 +347,7 @@ private fun RegexEditorCard(
     val haptics = rememberPremiumHaptics()
     var expanded by remember(regex.id) { mutableStateOf(initiallyExpanded) }
     val regexPatternError = remember(regex.findRegex) {
-        if (regex.findRegex.isBlank()) {
-            null
-        } else {
-            runCatching { Regex(regex.findRegex) }.exceptionOrNull()?.message?.lineSequence()?.firstOrNull()
-        }
+        SillyTavernRegexCodec.validateFindRegex(regex.findRegex)
     }
 
     val shape = RoundedCornerShape(16.dp)

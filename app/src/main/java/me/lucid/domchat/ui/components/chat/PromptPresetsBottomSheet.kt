@@ -88,7 +88,9 @@ fun PromptPresetsBottomSheet(
     val allPresets = normalizedDisplay.chatPresets
     val activePreset = normalizedDisplay.getActiveChatPreset(conversation.activeChatPresetId)
     val activeBlocks = activePreset?.prompts.orEmpty()
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Presets, 1 = Prompts
+    val presetRegexes = activePreset?.regexes.orEmpty()
+    val globalRegexes = normalizedDisplay.globalRegexes
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Presets, 1 = Prompts & Regexes
 
     fun activatePreset(presetId: String?) {
         haptics.perform(HapticPattern.Pop)
@@ -118,6 +120,43 @@ fun PromptPresetsBottomSheet(
                 cur.copy(
                     displaySetting = disp.copy(
                         chatPresets = disp.chatPresets.map { if (it.id == updatedPreset.id) updatedPreset else it }
+                    )
+                )
+            }
+        }
+    }
+
+    fun togglePresetRegex(ruleId: String, enabled: Boolean) {
+        val current = activePreset ?: return
+        haptics.perform(HapticPattern.Pop)
+        val updatedPreset = current.copy(
+            regexes = current.regexes.map { rule ->
+                if (rule.id == ruleId) rule.copy(enabled = enabled) else rule
+            },
+            updatedAt = System.currentTimeMillis(),
+        )
+        scope.launch {
+            settingsStore.update { cur ->
+                val disp = cur.displaySetting.normalizeChatPresets()
+                cur.copy(
+                    displaySetting = disp.copy(
+                        chatPresets = disp.chatPresets.map { if (it.id == updatedPreset.id) updatedPreset else it }
+                    )
+                )
+            }
+        }
+    }
+
+    fun toggleGlobalRegex(ruleId: String, enabled: Boolean) {
+        haptics.perform(HapticPattern.Pop)
+        scope.launch {
+            settingsStore.update { cur ->
+                val disp = cur.displaySetting.normalizeChatPresets()
+                cur.copy(
+                    displaySetting = disp.copy(
+                        globalRegexes = disp.globalRegexes.map { rule ->
+                            if (rule.id == ruleId) rule.copy(enabled = enabled) else rule
+                        }
                     )
                 )
             }
@@ -258,7 +297,8 @@ fun PromptPresetsBottomSheet(
                         }
                     }
                 } else {
-                    if (activePreset == null) {
+                    val hasAnyToggles = activeBlocks.isNotEmpty() || presetRegexes.isNotEmpty() || globalRegexes.isNotEmpty()
+                    if (!hasAnyToggles) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -268,7 +308,7 @@ fun PromptPresetsBottomSheet(
                                 .padding(16.dp),
                         ) {
                             Text(
-                                text = "Using Default layout. Switch to a preset or tap + to create or import one so you can toggle individual prompt blocks here.",
+                                text = "Using Default layout. Switch to a preset or tap + to create or import presets and SillyTavern regex scripts.",
                                 fontSize = 12.5.sp,
                                 color = Color.White.copy(alpha = 0.65f),
                                 lineHeight = 18.sp,
@@ -282,11 +322,41 @@ fun PromptPresetsBottomSheet(
                             verticalArrangement = Arrangement.spacedBy(7.dp),
                             contentPadding = PaddingValues(bottom = 4.dp),
                         ) {
-                            items(items = activeBlocks, key = { it.identifier }) { block ->
+                            items(items = activeBlocks, key = { "blk:${it.identifier}" }) { block ->
                                 PopoverPromptToggleRow(
                                     block = block,
                                     onToggle = { enabled -> toggleBlock(block.identifier, enabled) },
                                 )
+                            }
+                            if (presetRegexes.isNotEmpty() || globalRegexes.isNotEmpty()) {
+                                item(key = "__regex_header__") {
+                                    Text(
+                                        text = "REGEX SCRIPTS",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = 0.6.sp,
+                                        color = Color.White.copy(alpha = 0.54f),
+                                        modifier = Modifier.padding(start = 4.dp, top = if (activeBlocks.isNotEmpty()) 6.dp else 0.dp),
+                                    )
+                                }
+                                items(items = presetRegexes, key = { "prx:${it.id}" }) { rule ->
+                                    PopoverRegexToggleRow(
+                                        title = rule.scriptName.ifBlank { "Preset Regex" },
+                                        badge = "Preset",
+                                        subtitle = rule.findRegex.ifBlank { "Empty pattern" },
+                                        checked = rule.enabled,
+                                        onToggle = { enabled -> togglePresetRegex(rule.id, enabled) },
+                                    )
+                                }
+                                items(items = globalRegexes, key = { "grx:${it.id}" }) { rule ->
+                                    PopoverRegexToggleRow(
+                                        title = rule.scriptName.ifBlank { "Global Regex" },
+                                        badge = "Global",
+                                        subtitle = rule.findRegex.ifBlank { "Empty pattern" },
+                                        checked = rule.enabled,
+                                        onToggle = { enabled -> toggleGlobalRegex(rule.id, enabled) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -434,6 +504,57 @@ internal fun PresetMiniTag(text: String) {
     }
 }
 
+@Composable
+private fun PopoverRegexToggleRow(
+    title: String,
+    badge: String,
+    subtitle: String,
+    checked: Boolean,
+    onToggle: (Boolean) -> Unit,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Color.White.copy(alpha = 0.04f))
+            .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, shape)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PresetMiniTag(badge)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (checked) Color.White else Color.White.copy(alpha = 0.5f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    fontSize = 11.sp,
+                    color = Color.White.copy(alpha = 0.48f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        HapticSwitch(
+            checked = checked,
+            onCheckedChange = onToggle,
+        )
+    }
+}
+
 internal fun presetBlockTagLabel(block: PresetPromptBlock): String = when {
     block.marker -> when (block.identifier) {
         StandardPresetMarkers.WORLD_INFO_BEFORE, StandardPresetMarkers.WORLD_INFO_AFTER -> "WI"
@@ -460,5 +581,8 @@ internal fun formatPresetCompactMeta(preset: ChatPreset): String {
     val customCount = preset.prompts.count { !it.marker && it.content.isNotBlank() }
     val enabledCount = preset.prompts.count { it.enabled && !it.marker && it.content.isNotBlank() }
     parts += if (customCount > 0) "$enabledCount/$customCount prompts" else "${preset.prompts.size} slots"
+    if (preset.regexes.isNotEmpty()) {
+        parts += "${preset.regexes.size} regex"
+    }
     return parts.joinToString(" · ")
 }

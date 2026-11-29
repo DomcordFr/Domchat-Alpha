@@ -236,7 +236,10 @@ object SillyTavernPresetCodec {
             squashSystemMessages = squashSystem,
         )
 
-        // 6. Preserve unrecognized root keys for lossless round-trip export
+        // 6. Extract any embedded SillyTavern regex scripts (`extensions.regex_scripts` or `regex_scripts`)
+        val embeddedRegexes = SillyTavernRegexCodec.extractEmbeddedRegexes(root)
+
+        // 7. Preserve unrecognized root keys for lossless round-trip export
         val preservedExtras = buildMap<String, JsonElement> {
             root.forEach { (key, value) ->
                 if (key !in KNOWN_ROOT_KEYS) {
@@ -253,6 +256,7 @@ object SillyTavernPresetCodec {
             prompts = finalBlocks,
             samplers = samplers,
             formatting = formatting,
+            regexes = embeddedRegexes,
             preservedExtraJson = preservedExtras,
             updatedAt = System.currentTimeMillis(),
         )
@@ -273,9 +277,22 @@ object SillyTavernPresetCodec {
         val rootObject = buildJsonObject {
             // Preserve unknown keys from original ST import first
             preset.preservedExtraJson.forEach { (key, value) ->
-                if (key !in KNOWN_ROOT_KEYS) {
+                if (key !in KNOWN_ROOT_KEYS && !(key == "extensions" && preset.regexes.isNotEmpty())) {
                     put(key, value)
                 }
+            }
+            if (preset.regexes.isNotEmpty()) {
+                val existingExtensions = preset.preservedExtraJson["extensions"] as? JsonObject
+                put("extensions", buildJsonObject {
+                    existingExtensions?.forEach { (k, v) ->
+                        if (k != "regex_scripts") put(k, v)
+                    }
+                    put("regex_scripts", buildJsonArray {
+                        preset.regexes.forEach { rule ->
+                            add(SillyTavernRegexCodec.toJsonObject(rule))
+                        }
+                    })
+                })
             }
 
             // Samplers (write ST-compatible sentinel defaults when unset)
