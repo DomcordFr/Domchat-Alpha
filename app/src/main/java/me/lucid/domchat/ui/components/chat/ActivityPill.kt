@@ -569,7 +569,7 @@ private fun AnimatedSinglePill(
     }
 
     val pillSpecularBorder = remember(isTransparentStyle, isGlassyPill, isGlassy, bubbleBlur, effectiveAlpha) {
-        if (isTransparentStyle || isGlassyPill || (!isGlassy && bubbleBlur <= 0f)) null
+        if (isTransparentStyle || !isGlassyPill || (!isGlassy && bubbleBlur <= 0f)) null
         else androidx.compose.foundation.BorderStroke(
             if (effectiveAlpha <= 0.05f) 0.75.dp else 0.5.dp,
             androidx.compose.ui.graphics.Brush.verticalGradient(

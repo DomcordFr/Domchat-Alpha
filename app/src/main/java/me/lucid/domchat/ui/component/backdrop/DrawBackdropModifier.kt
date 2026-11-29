@@ -306,7 +306,7 @@ private class DrawBackdropNode(
 
     private var graphicsLayer: GraphicsLayer? = null
 
-    private var layoutCoordinates: LayoutCoordinates? = null
+    private var layoutCoordinates: LayoutCoordinates? by mutableStateOf(null, neverEqualPolicy())
 
     private var padding by mutableFloatStateOf(0f)
 
@@ -541,7 +541,7 @@ private class DrawBackdropNode(
 
             if (sizeChanged || recordedBackdropSize == IntSize.Zero) {
                 surfaceDirty = true
-                // draw() will run effectScope.update() -> updateEffects() once with the exact new size
+                invalidateDrawCache() // ONLY rebuild RenderEffect/shaders when size changes!
                 invalidateDraw()
             } else if (positionChanged) {
                 surfaceDirty = true   // Fast RenderNode re-record only; DO NOT rebuild shaders!

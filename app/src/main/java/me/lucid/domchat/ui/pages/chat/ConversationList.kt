@@ -1063,27 +1063,18 @@ fun ConversationListPage() {
 
     val current = remember { Conversation.ofId(Uuid.random()) }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // Sibling backdrop source avoids self-sampling draw feedback loops from child glass search fields
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .layerBackdrop(homeBackdrop)
-        )
-        Scaffold(
-            containerColor = Color.Transparent,
-            topBar = {
-                OneUITopAppBar(
-                    title = "Conversations",
-                    scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(),
-                    navigationIcon = { BackButton() },
-                )
-            },
-            modifier = Modifier.fillMaxSize(),
-        ) { padding ->
-            CompositionLocalProvider(LocalAppBackdrop provides homeBackdrop) {
-                ConversationList(
+    Scaffold(
+        topBar = {
+            OneUITopAppBar(
+                title = "Conversations",
+                scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(),
+                navigationIcon = { BackButton() },
+            )
+        },
+        modifier = Modifier.fillMaxSize().layerBackdrop(homeBackdrop),
+    ) { padding ->
+        CompositionLocalProvider(LocalAppBackdrop provides homeBackdrop) {
+            ConversationList(
             current = current,
             conversations = conversations,
             conversationJobs = conversationJobs,
@@ -1113,7 +1104,6 @@ fun ConversationListPage() {
             },
             getAssistant = { assistantMap[it] },
         )
-        }
         }
     }
 

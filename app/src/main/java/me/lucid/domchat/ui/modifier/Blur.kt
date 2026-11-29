@@ -157,6 +157,9 @@ fun Modifier.domChatBlurEffect(
         return if (shape != null) this.clip(shape) else this
     }
 
+    val style = HazeMaterials.ultraThin(containerColor = if (isEffectivelyTransparent) Color.Transparent else containerColor)
+    val hostAttached = rememberHazeHostAttached()
+    
     val view = LocalView.current
     val isAttachedToSeparateWindow = remember(view) {
         val activity = view.context as? android.app.Activity
@@ -174,25 +177,9 @@ fun Modifier.domChatBlurEffect(
         }
     }
 
-    // Fast path: skip HazeMaterials & DisposableEffect allocation on screens without Haze or blur
-    if (!blur.enabled || hazeState == null || isEffectivelyNoBlur) {
-        return if (shape != null && containerColor != Color.Unspecified && containerColor != Color.Transparent) {
-            this.clip(shape).background(containerColor, shape)
-        } else if (containerColor != Color.Unspecified && containerColor != Color.Transparent) {
-            this.background(containerColor)
-        } else {
-            this
-        }
-    }
-
-    val style = HazeMaterials.ultraThin(
-        containerColor = if (isEffectivelyTransparent) Color.Transparent else containerColor
-    )
-    val hostAttached = rememberHazeHostAttached()
-
-    return if (hostAttached) {
+    return if (blur.enabled && hazeState != null && hostAttached) {
         val clippedModifier = if (shape != null) this.clip(shape) else this
-        clippedModifier.hazeEffect(state = hazeState) {
+        val effectModifier = clippedModifier.hazeEffect(state = hazeState) {
             clipToAreasBounds = true
             expandLayerBounds = false
             forceInvalidateOnPreDraw = false
@@ -202,6 +189,11 @@ fun Modifier.domChatBlurEffect(
                 }
                 this.blurRadius = effectiveRadius
             }
+        }
+        if (shape != null) {
+            effectModifier.clip(shape)
+        } else {
+            effectModifier
         }
     } else {
         if (shape != null && containerColor != Color.Unspecified && containerColor != Color.Transparent) {

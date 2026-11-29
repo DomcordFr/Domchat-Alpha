@@ -122,9 +122,19 @@ fun SettingPage(
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     var visitEpoch by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        var wasPaused = false
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                visitEpoch++
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> {
+                    wasPaused = true
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
+                    if (wasPaused) {
+                        wasPaused = false
+                        visitEpoch++
+                    }
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

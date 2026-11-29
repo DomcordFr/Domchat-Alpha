@@ -74,68 +74,68 @@ fun SplashRevealOverlay() {
         SplashShown.once = true
 
         // Wait briefly so Android's system splash hands off cleanly before our ignition begins
-        delay(motionPolicy.duration(160).toLong())
+        delay(motionPolicy.duration(180).toLong())
 
-        // Phase 1: Deliberate emblem spring settle + slow diagonal specular sweep + radial halo bloom
+        // Phase 1: Slow, deliberate emblem spring settle + extended diagonal specular shimmer + halo bloom
         launch {
             logoAlpha.animateTo(
                 1f,
-                animationSpec = tween(durationMillis = motionPolicy.duration(440), easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = motionPolicy.duration(580), easing = FastOutSlowInEasing)
             )
         }
         launch {
             logoScale.animateTo(
                 1f,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = motionPolicy.pressStiffness(200f))
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = motionPolicy.pressStiffness(140f))
             )
         }
         launch {
-            delay(motionPolicy.duration(140).toLong())
+            delay(motionPolicy.duration(220).toLong())
             sheenProgress.animateTo(
                 1.85f,
-                animationSpec = tween(durationMillis = motionPolicy.duration(820), easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = motionPolicy.duration(1250), easing = FastOutSlowInEasing)
             )
         }
         launch {
-            delay(motionPolicy.duration(120).toLong())
-            ringAlpha.animateTo(0.48f, tween(motionPolicy.duration(320), easing = FastOutSlowInEasing))
-            ringAlpha.animateTo(0f, tween(motionPolicy.duration(620), easing = FastOutSlowInEasing))
+            delay(motionPolicy.duration(180).toLong())
+            ringAlpha.animateTo(0.52f, tween(motionPolicy.duration(440), easing = FastOutSlowInEasing))
+            ringAlpha.animateTo(0f, tween(motionPolicy.duration(920), easing = FastOutSlowInEasing))
         }
         launch {
-            delay(motionPolicy.duration(120).toLong())
+            delay(motionPolicy.duration(180).toLong())
             ringScale.animateTo(
-                1.62f,
-                animationSpec = tween(durationMillis = motionPolicy.duration(920), easing = FastOutSlowInEasing)
+                1.66f,
+                animationSpec = tween(durationMillis = motionPolicy.duration(1350), easing = FastOutSlowInEasing)
             )
         }
         launch {
-            delay(motionPolicy.duration(260).toLong())
-            launch { wordmarkAlpha.animateTo(0.84f, tween(motionPolicy.duration(460), easing = FastOutSlowInEasing)) }
+            delay(motionPolicy.duration(420).toLong())
+            launch { wordmarkAlpha.animateTo(0.88f, tween(motionPolicy.duration(560), easing = FastOutSlowInEasing)) }
             wordmarkOffsetY.animateTo(
                 0f,
-                animationSpec = spring(dampingRatio = 0.86f, stiffness = 190f)
+                animationSpec = spring(dampingRatio = 0.86f, stiffness = 150f)
             )
         }
 
-        // Hold cleanly so the full specular sweep & wordmark read clearly before dissolving
-        delay(motionPolicy.duration(1080).toLong())
+        // Hold generously after the slow specular shimmer finishes so the logo & wordmark linger clearly
+        delay(motionPolicy.duration(2150).toLong())
 
         // Phase 2: Slow, silky depth release directly into the real UI
         launch {
             logoScale.animateTo(
                 1.06f,
-                animationSpec = tween(durationMillis = motionPolicy.duration(520), easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = motionPolicy.duration(680), easing = FastOutSlowInEasing)
             )
         }
         launch {
             logoDriftY.animateTo(
                 -22f,
-                animationSpec = tween(durationMillis = motionPolicy.duration(520), easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = motionPolicy.duration(680), easing = FastOutSlowInEasing)
             )
         }
         overlayAlpha.animateTo(
             0f,
-            animationSpec = tween(durationMillis = motionPolicy.duration(520), easing = FastOutSlowInEasing)
+            animationSpec = tween(durationMillis = motionPolicy.duration(680), easing = FastOutSlowInEasing)
         )
         visible = false
     }

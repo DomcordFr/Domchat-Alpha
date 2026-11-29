@@ -192,7 +192,7 @@ fun AssistantBackground(
                             .fillMaxSize()
                             .graphicsLayer {
                                 renderEffect = cachedBlurRenderEffect
-                                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                                alpha = 0.99f
                             }
                             .drawWithContent {
                                 drawContent()

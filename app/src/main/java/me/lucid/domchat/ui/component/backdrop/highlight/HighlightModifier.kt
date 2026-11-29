@@ -104,76 +104,60 @@ internal class HighlightNode(
 
         drawContent()
 
-        val size = size
-        val density: Density = this
-        val layoutDirection = layoutDirection
-        val safeSize = IntSize(ceil(size.width).toInt() + 2, ceil(size.height).toInt() + 2)
-        val prev = recordedHighlight
-        val outlineChanged = safeSize != recordedSize || density.density != recordedDensity || recordedOutline == null
-        val outline = if (outlineChanged) {
-            shapeProvider.shape.createOutline(size, layoutDirection, density)
-        } else {
-            recordedOutline!!
-        }
-        val clipPath =
-            if (outline is Outline.Rounded) {
-                clipPath ?: Path().also { clipPath = it }
-            } else {
-                null
-            }
-        val paintDirty = prev == null || prev.width != highlight.width ||
-            prev.blurRadius != highlight.blurRadius || prev.style != highlight.style ||
-            outlineChanged
+        val highlightLayer = highlightLayer
+        if (highlightLayer != null) {
+            val size = size
+            val density: Density = this
+            val layoutDirection = layoutDirection
 
-        // Fast path: when blurRadius <= 0dp (all 0.5dp Liquid Glass rims), draw the single
-        // clipped stroke directly with BlendMode.Plus instead of allocating a full-size FBO per surface.
-        if (highlight.blurRadius.value <= 0f) {
-            if (paintDirty) {
+            val safeSize =
+                IntSize(
+                    ceil(size.width).toInt() + 2,
+                    ceil(size.height).toInt() + 2
+                )
+
+            val outline = shapeProvider.shape.createOutline(size, layoutDirection, density)
+            val clipPath =
+                if (outline is Outline.Rounded) {
+                    clipPath ?: Path().also { clipPath = it }
+                } else {
+                    null
+                }
+
+            highlightLayer.alpha = highlight.alpha
+            highlightLayer.blendMode = highlight.style.blendMode
+            // Re-record the offscreen rim only when its inputs change; alpha is composited separately.
+            val prev = recordedHighlight
+            if (prev == null || prev.width != highlight.width ||
+                prev.blurRadius != highlight.blurRadius || prev.style != highlight.style ||
+                safeSize != recordedSize ||
+                outline != recordedOutline || density.density != recordedDensity
+            ) {
                 configurePaint(highlight)
+                highlightLayer.record(safeSize) {
+                    translate(1f, 1f) {
+                        val canvas = drawContext.canvas
+                        canvas.save()
+                        canvas.clipOutline(outline, clipPath)
+                        canvas.drawOutline(outline, paint)
+                        canvas.restore()
+                    }
+                }
                 recordedHighlight = highlight
                 recordedSize = safeSize
                 recordedOutline = outline
                 recordedDensity = density.density
             }
-            paint.blendMode = highlight.style.blendMode
-            paint.alpha = (highlight.style.color.alpha * highlight.alpha).coerceIn(0f, 1f)
-            val canvas = drawContext.canvas
-            canvas.save()
-            canvas.clipOutline(outline, clipPath)
-            canvas.drawOutline(outline, paint)
-            canvas.restore()
-            return
-        }
 
-        // Blurred highlight path: lazily allocate offscreen layer only when blurRadius > 0dp
-        val layer = highlightLayer ?: requireGraphicsContext().createGraphicsLayer().also { highlightLayer = it }
-        layer.alpha = highlight.alpha
-        layer.blendMode = highlight.style.blendMode
-        if (paintDirty) {
-            paint.blendMode = androidx.compose.ui.graphics.BlendMode.SrcOver
-            configurePaint(highlight)
-            layer.record(safeSize) {
-                translate(1f, 1f) {
-                    val canvas = drawContext.canvas
-                    canvas.save()
-                    canvas.clipOutline(outline, clipPath)
-                    canvas.drawOutline(outline, paint)
-                    canvas.restore()
-                }
+            translate(-1f, -1f) {
+                drawLayer(highlightLayer)
             }
-            recordedHighlight = highlight
-            recordedSize = safeSize
-            recordedOutline = outline
-            recordedDensity = density.density
-        }
-
-        translate(-1f, -1f) {
-            drawLayer(layer)
         }
     }
 
     override fun onAttach() {
-        // Offscreen GraphicsLayer is allocated lazily only when blurRadius > 0dp.
+        val graphicsContext = requireGraphicsContext()
+        highlightLayer = graphicsContext.createGraphicsLayer()
     }
 
     override fun onDetach() {

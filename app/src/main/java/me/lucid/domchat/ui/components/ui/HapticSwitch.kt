@@ -80,7 +80,7 @@ fun HapticSwitch(
         if (fractionAnim.targetValue != target) {
             fractionAnim.animateTo(
                 targetValue = target,
-                animationSpec = spring(dampingRatio = 0.84f, stiffness = 210f),
+                animationSpec = spring(dampingRatio = 0.52f, stiffness = 240f),
             )
         }
     }
@@ -105,13 +105,13 @@ fun HapticSwitch(
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false)
                             scope.launch {
-                                pressAnim.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = 600f))
+                                pressAnim.animateTo(1f, spring(dampingRatio = 0.58f, stiffness = 460f))
                             }
                             val up = try {
                                 waitForUpOrCancellation()
                             } finally {
                                 scope.launch {
-                                    pressAnim.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 600f))
+                                    pressAnim.animateTo(0f, spring(dampingRatio = 0.56f, stiffness = 360f))
                                 }
                             }
                             if (up != null) {
@@ -125,9 +125,16 @@ fun HapticSwitch(
             ),
         contentAlignment = Alignment.CenterStart,
     ) {
-        // Pure-black glassy track both OFF and ON (zero grey fill)
+        // Pure-black glassy track both OFF and ON with subtle elastic recoil
         Box(
             modifier = Modifier
+                .graphicsLayer {
+                    val fClamped = fractionAnim.value.coerceIn(0f, 1f)
+                    val press = pressAnim.value.coerceIn(0f, 1f)
+                    val midTravel = kotlin.math.sin(fClamped * kotlin.math.PI).toFloat()
+                    scaleX = 1f + 0.045f * press + 0.03f * midTravel
+                    scaleY = 1f - 0.025f * midTravel + 0.02f * press
+                }
                 .size(trackWidthDp, trackHeightDp)
                 .clip(CircleShape)
                 .background(Color(0xFF000000))
@@ -138,19 +145,20 @@ fun HapticSwitch(
                 )
         )
 
-        // Wide pure-white thumb with mid-travel liquid stretch
+        // Wide pure-white thumb with enhanced Cupertino liquid stretch, spring overshoot & landing squash
         Box(
             modifier = Modifier
                 .graphicsLayer {
-                    val f = fractionAnim.value.coerceIn(0f, 1f)
+                    val rawF = fractionAnim.value
+                    val fClamped = rawF.coerceIn(0f, 1f)
+                    val overshoot = kotlin.math.abs(rawF - fClamped)
                     val press = pressAnim.value.coerceIn(0f, 1f)
-                    val midTravel = kotlin.math.sin(f * kotlin.math.PI).toFloat()
-                    val stretch = maxOf(press, midTravel)
+                    val midTravel = kotlin.math.sin(fClamped * kotlin.math.PI).toFloat()
                     val dir = if (isLtr) 1f else -1f
-                    translationX = dir * (padPx + travelPx * f)
-                    scaleX = 1f + 0.20f * stretch
-                    scaleY = 1f - 0.06f * midTravel + 0.03f * press
-                    alpha = if (enabled) (0.76f + 0.24f * f) else 0.35f
+                    translationX = dir * (padPx + travelPx * rawF.coerceIn(-0.08f, 1.08f))
+                    scaleX = (1f + 0.38f * midTravel + 0.24f * press - 0.22f * overshoot).coerceIn(0.88f, 1.48f)
+                    scaleY = (1f - 0.14f * midTravel + 0.08f * press + 0.18f * overshoot).coerceIn(0.82f, 1.18f)
+                    alpha = if (enabled) (0.76f + 0.24f * fClamped) else 0.35f
                 }
                 .size(thumbWidthDp, thumbHeightDp)
                 .shadow(elevation = 2.dp, shape = CircleShape)

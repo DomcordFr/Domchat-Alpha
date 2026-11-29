@@ -84,7 +84,7 @@ fun DomChatGlassSwitch(
     LaunchedEffect(checked) {
         val target = if (checked) 1f else 0f
         if (fractionAnim.targetValue != target) {
-            fractionAnim.animateTo(target, spring(dampingRatio = 0.84f, stiffness = 210f))
+            fractionAnim.animateTo(target, spring(dampingRatio = 0.52f, stiffness = 240f))
         }
     }
 
@@ -115,13 +115,13 @@ fun DomChatGlassSwitch(
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false)
                             scope.launch {
-                                pressProgressAnim.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = 600f))
+                                pressProgressAnim.animateTo(1f, spring(dampingRatio = 0.58f, stiffness = 460f))
                             }
                             val up = try {
                                 waitForUpOrCancellation()
                             } finally {
                                 scope.launch {
-                                    pressProgressAnim.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 600f))
+                                    pressProgressAnim.animateTo(0f, spring(dampingRatio = 0.56f, stiffness = 360f))
                                 }
                             }
                             if (up != null) {
@@ -135,12 +135,19 @@ fun DomChatGlassSwitch(
             ),
         contentAlignment = Alignment.CenterStart
     ) {
-        // Track
+        // Track with subtle elastic recoil
         Box(
             modifier = Modifier
+                .graphicsLayer {
+                    val fClamped = fractionAnim.value.coerceIn(0f, 1f)
+                    val press = pressProgressAnim.value.coerceIn(0f, 1f)
+                    val midTravel = kotlin.math.sin(fClamped * kotlin.math.PI).toFloat()
+                    scaleX = 1f + 0.045f * press + 0.03f * midTravel
+                    scaleY = 1f - 0.025f * midTravel + 0.02f * press
+                }
                 .clip(CircleShape)
                 .drawBehind {
-                    val currentFraction = fractionAnim.value
+                    val currentFraction = fractionAnim.value.coerceIn(0f, 1f)
                     val currentTrackColor = lerp(uncheckedTrackColor, checkedTrackColor, currentFraction)
                     val effectiveTrackColor = if (enabled) {
                         currentTrackColor
@@ -157,14 +164,16 @@ fun DomChatGlassSwitch(
                 .size(trackWidthDp, trackHeightDp)
         )
 
-        // Crisp Cupertino White Thumb with mid-travel liquid pill stretch & press expansion
+        // Crisp Cupertino White Thumb with enhanced liquid pill stretch, spring overshoot & landing squash
         val thumbModifier = Modifier
             .graphicsLayer {
+                val rawF = fractionAnim.value
+                val fClamped = rawF.coerceIn(0f, 1f)
+                val overshoot = kotlin.math.abs(rawF - fClamped)
                 val press = pressProgressAnim.value.coerceIn(0f, 1f)
-                val midTravel = kotlin.math.sin(fractionAnim.value.coerceIn(0f, 1f) * kotlin.math.PI).toFloat()
-                val stretch = maxOf(press, midTravel)
-                scaleX = 1f + 0.18f * stretch
-                scaleY = 1f - 0.05f * midTravel + 0.04f * press
+                val midTravel = kotlin.math.sin(fClamped * kotlin.math.PI).toFloat()
+                scaleX = (1f + 0.36f * midTravel + 0.24f * press - 0.20f * overshoot).coerceIn(0.88f, 1.46f)
+                scaleY = (1f - 0.14f * midTravel + 0.08f * press + 0.16f * overshoot).coerceIn(0.82f, 1.18f)
                 if (!enabled) {
                     alpha = 0.38f
                 }
@@ -185,7 +194,7 @@ fun DomChatGlassSwitch(
             modifier = Modifier
                 .graphicsLayer {
                     val paddingPx = paddingDp.toPx()
-                    val fraction = fractionAnim.value
+                    val fraction = fractionAnim.value.coerceIn(-0.08f, 1.08f)
                     translationX = if (isLtr) {
                         lerp(paddingPx, paddingPx + dragWidthPx, fraction)
                     } else {

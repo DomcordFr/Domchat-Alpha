@@ -683,12 +683,22 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                                     .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(20.dp))
                                     .padding(horizontal = 12.dp, vertical = 8.dp)
                             ) {
-                                Text(
-                                    text = "${filteredAssistants.size} Characters",
-                                    fontSize = 12.sp,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Medium
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    me.lucid.domchat.ui.motion.RollingCounterText(
+                                        count = filteredAssistants.size,
+                                        style = androidx.compose.ui.text.TextStyle(
+                                            fontSize = 12.sp,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Medium,
+                                        ),
+                                    )
+                                    Text(
+                                        text = if (filteredAssistants.size == 1) " Character" else " Characters",
+                                        fontSize = 12.sp,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
                             }
 
                             Spacer(modifier = Modifier.weight(1f))
@@ -1078,12 +1088,22 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                                     .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(20.dp))
                                     .padding(horizontal = 12.dp, vertical = 8.dp)
                             ) {
-                                Text(
-                                    text = "${filteredAssistants.size} Characters",
-                                    fontSize = 12.sp,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Medium
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    me.lucid.domchat.ui.motion.RollingCounterText(
+                                        count = filteredAssistants.size,
+                                        style = androidx.compose.ui.text.TextStyle(
+                                            fontSize = 12.sp,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Medium,
+                                        ),
+                                    )
+                                    Text(
+                                        text = if (filteredAssistants.size == 1) " Character" else " Characters",
+                                        fontSize = 12.sp,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
                             }
 
                             Spacer(modifier = Modifier.weight(1f))
