@@ -962,7 +962,7 @@ internal fun JanitorCreatorsTab(
                     ) {
                         val subTabs = listOf(
                             "Browse",
-                            if (blockedCreators.isNotEmpty()) "Blocked (${blockedCreators.size})" else "Blocked",
+                            "Blocked",
                         )
                         subTabs.forEachIndexed { idx, label ->
                             val selected = subTab == idx

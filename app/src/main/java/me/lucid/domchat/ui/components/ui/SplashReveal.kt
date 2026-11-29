@@ -149,38 +149,38 @@ fun SplashRevealOverlay() {
             .background(Color(0xFF000000)),
         contentAlignment = Alignment.Center
     ) {
-        // Subtle expanding dark-glass specular halo ring
-        Canvas(
-            modifier = Modifier
-                .size(164.dp)
-                .graphicsLayer {
-                    scaleX = ringScale.value
-                    scaleY = ringScale.value
-                    alpha = ringAlpha.value
-                }
-        ) {
-            drawCircle(
-                brush = Brush.sweepGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.85f),
-                        Color.White.copy(alpha = 0.15f),
-                        Color.White.copy(alpha = 0.65f),
-                        Color.White.copy(alpha = 0.10f),
-                        Color.White.copy(alpha = 0.85f),
-                    )
-                ),
-                style = Stroke(width = 1.25.dp.toPx()),
-            )
-        }
-
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+        // Perfectly concentric center anchor for both the expanding ripple ring and circular emblem
+        Box(
             modifier = Modifier.graphicsLayer {
                 translationY = logoDriftY.value
-            }
+            },
+            contentAlignment = Alignment.Center,
         ) {
-            // Circular dark-glass aperture with diagonal specular beam
+            // Subtle expanding dark-glass specular halo ring (dead-center on logo)
+            Canvas(
+                modifier = Modifier
+                    .size(164.dp)
+                    .graphicsLayer {
+                        scaleX = ringScale.value
+                        scaleY = ringScale.value
+                        alpha = ringAlpha.value
+                    }
+            ) {
+                drawCircle(
+                    brush = Brush.sweepGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.85f),
+                            Color.White.copy(alpha = 0.15f),
+                            Color.White.copy(alpha = 0.65f),
+                            Color.White.copy(alpha = 0.10f),
+                            Color.White.copy(alpha = 0.85f),
+                        )
+                    ),
+                    style = Stroke(width = 1.25.dp.toPx()),
+                )
+            }
+
+            // Circular dark-glass aperture with diagonal specular beam (exact same center as ring)
             Box(
                 modifier = Modifier
                     .size(124.dp)
@@ -221,21 +221,20 @@ fun SplashRevealOverlay() {
                     modifier = Modifier.size(94.dp)
                 )
             }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            Text(
-                text = "DOMCHAT",
-                fontSize = 12.5.sp,
-                letterSpacing = 5.sp,
-                fontWeight = FontWeight.Medium,
-                color = Color.White,
-                modifier = Modifier.graphicsLayer {
-                    alpha = wordmarkAlpha.value
-                    translationY = wordmarkOffsetY.value
-                }
-            )
         }
+
+        // Wordmark centered horizontally below the emblem without shifting the emblem off-center
+        Text(
+            text = "DOMCHAT",
+            fontSize = 12.5.sp,
+            letterSpacing = 5.sp,
+            fontWeight = FontWeight.Medium,
+            color = Color.White,
+            modifier = Modifier.graphicsLayer {
+                alpha = wordmarkAlpha.value
+                translationY = 88.dp.toPx() + logoDriftY.value + wordmarkOffsetY.value
+            }
+        )
     }
 }
 
