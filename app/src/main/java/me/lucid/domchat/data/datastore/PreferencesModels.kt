@@ -26,8 +26,10 @@ import me.lucid.domchat.data.model.Tag
 import me.lucid.domchat.data.model.TextSelectionAction
 import me.lucid.domchat.data.model.AssistantOverlayConfig
 import me.lucid.domchat.data.model.TextSelectionConfig
+import me.lucid.domchat.data.model.ChatPreset
 import me.lucid.domchat.data.model.PromptPreset
 import me.lucid.domchat.data.model.PresetInjectionPosition
+import me.lucid.domchat.data.model.migrateLegacyPromptPresetsToChatPreset
 import me.lucid.domchat.data.model.UserPersona
 import me.lucid.domchat.data.sync.BackupCleanupResult
 import me.lucid.domchat.ui.theme.PresetThemes
@@ -278,9 +280,12 @@ data class DisplaySetting(
     // User Persona Management
     val personas: List<UserPersona> = emptyList(),
     val activePersonaId: String? = null,
-    // Global & Per-Chat Prompt Presets
+    // Global & Per-Chat Prompt Presets (legacy snippets kept for backwards compatibility)
     val promptPresets: List<PromptPreset> = emptyList(),
     val globalEnabledPromptPresetIds: Set<String> = emptySet(),
+    // Full SillyTavern-compatible Chat Completion Presets
+    val chatPresets: List<ChatPreset> = emptyList(),
+    val activeChatPresetId: String? = null,
     // Context Window & Token Budget Allocation Sliders
     val contextBudgetConfig: me.lucid.domchat.data.model.ContextBudgetConfig = me.lucid.domchat.data.model.ContextBudgetConfig(),
     // Chat Message Bubble & Immersive Roleplay Styles
@@ -960,6 +965,7 @@ fun Settings.sanitize(): Pair<Settings, BackupCleanupResult> {
         favoriteModels = cleanedFavorites,
         searchServiceSelected = clampedSearchSelected,
         textSelectionConfig = textSelectionConfig.copy(actions = cleanedTextSelectionActions),
+        displaySetting = displaySetting.normalizeChatPresets(),
     ).migrateLegacyModesToSkills()
 
     val result = BackupCleanupResult(
@@ -969,4 +975,43 @@ fun Settings.sanitize(): Pair<Settings, BackupCleanupResult> {
     )
 
     return cleanedSettings to result
+}
+
+/**
+ * Ensures legacy [DisplaySetting.promptPresets] are migrated into a full [ChatPreset]
+ * once without losing existing user data, and validates [DisplaySetting.activeChatPresetId].
+ */
+fun DisplaySetting.normalizeChatPresets(): DisplaySetting {
+    val resolvedPresets = if (chatPresets.isEmpty() && promptPresets.isNotEmpty()) {
+        val migrated = migrateLegacyPromptPresetsToChatPreset(
+            legacyPresets = promptPresets,
+            enabledLegacyIds = globalEnabledPromptPresetIds,
+        )
+        if (migrated != null) listOf(migrated) else emptyList()
+    } else {
+        chatPresets
+    }
+
+    val resolvedActiveId = when {
+        activeChatPresetId != null && resolvedPresets.any { it.id == activeChatPresetId } -> activeChatPresetId
+        chatPresets.isEmpty() && resolvedPresets.isNotEmpty() && globalEnabledPromptPresetIds.isNotEmpty() -> {
+            resolvedPresets.first().id
+        }
+        else -> null
+    }
+
+    return if (resolvedPresets == chatPresets && resolvedActiveId == activeChatPresetId) {
+        this
+    } else {
+        copy(
+            chatPresets = resolvedPresets,
+            activeChatPresetId = resolvedActiveId,
+        )
+    }
+}
+
+fun DisplaySetting.getActiveChatPreset(conversationOverrideId: String? = null): ChatPreset? {
+    val normalized = normalizeChatPresets()
+    val targetId = conversationOverrideId ?: normalized.activeChatPresetId ?: return null
+    return normalized.chatPresets.firstOrNull { it.id == targetId }
 }

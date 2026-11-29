@@ -2078,6 +2078,7 @@ class ChatService(
                 enabledModeIds = conversation.enabledModeIds,
                 enabledLorebookIds = conversation.enabledLorebookIds,
                 enabledPromptPresetIds = conversation.enabledPromptPresetIds,
+                activeChatPresetId = conversation.activeChatPresetId,
                 activeConversationId = conversation.id,
                 contextSummary = conversation.contextSummary,
                 contextSummaryUpToIndex = conversation.contextSummaryUpToIndex,

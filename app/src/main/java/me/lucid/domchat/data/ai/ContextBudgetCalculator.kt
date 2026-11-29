@@ -17,6 +17,7 @@ import me.lucid.ai.ui.UIMessagePart
 import me.lucid.domchat.data.ai.prompts.DEFAULT_LEARNING_MODE_PROMPT
 import me.lucid.domchat.data.ai.tools.toDefinitionPreviews
 import me.lucid.domchat.data.datastore.Settings
+import me.lucid.domchat.data.datastore.getActiveChatPreset
 import me.lucid.domchat.data.model.Assistant
 import me.lucid.domchat.data.model.AssistantMemory
 import me.lucid.domchat.data.model.Conversation
@@ -258,8 +259,15 @@ object ContextBudgetCalculator {
         val toolDefinitionText = toolAccounting.first
         val toolDefinitionTokens = matchingRequestUsage?.toolDefinitionTokens ?: toolAccounting.second
 
+        val activeChatPreset = settings.displaySetting.getActiveChatPreset(conversation.activeChatPresetId)
         val systemPromptText = buildString {
             append(assistant.systemPrompt)
+            activeChatPreset?.prompts
+                ?.filter { it.enabled && !it.marker && it.content.isNotBlank() }
+                ?.forEach { block ->
+                    appendLine()
+                    append(block.content)
+                }
             if (assistant.learningMode) {
                 appendLine()
                 append(settings.learningModePrompt.ifEmpty { DEFAULT_LEARNING_MODE_PROMPT })

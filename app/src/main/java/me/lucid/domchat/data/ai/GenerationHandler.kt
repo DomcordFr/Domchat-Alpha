@@ -70,6 +70,7 @@ import me.lucid.domchat.data.datastore.SecretKeyManager
 import me.lucid.domchat.data.datastore.Settings
 import me.lucid.domchat.data.datastore.findModelById
 import me.lucid.domchat.data.datastore.findProvider
+import me.lucid.domchat.data.datastore.getActiveChatPreset
 import me.lucid.domchat.data.datastore.getActivePersona
 import me.lucid.domchat.data.model.Assistant
 import me.lucid.domchat.data.model.AssistantMemory
@@ -689,6 +690,7 @@ class GenerationHandler(
         enabledModeIds: Set<Uuid> = emptySet(),
         enabledLorebookIds: Set<Uuid>? = null,
         enabledPromptPresetIds: Set<String>? = null,
+        activeChatPresetId: String? = null,
         activeConversationId: Uuid? = null,
         contextSummary: String? = null,
         contextSummaryUpToIndex: Int = -1,
@@ -807,6 +809,7 @@ class GenerationHandler(
                 turnScopedEnabledModeIds = currentTurnScopedSkillIds,
                 conversationEnabledLorebookIds = enabledLorebookIds,
                 conversationEnabledPromptPresetIds = enabledPromptPresetIds,
+                conversationActiveChatPresetId = activeChatPresetId,
                 activeConversationId = activeConversationId,
                 contextSummary = contextSummary,
                 contextSummaryUpToIndex = contextSummaryUpToIndex,
@@ -940,6 +943,7 @@ class GenerationHandler(
         turnScopedEnabledModeIds: Set<Uuid> = emptySet(),
         conversationEnabledLorebookIds: Set<Uuid>? = null,
         conversationEnabledPromptPresetIds: Set<String>? = null,
+        conversationActiveChatPresetId: String? = null,
         activeConversationId: Uuid? = null,
         contextSummary: String? = null,
         contextSummaryUpToIndex: Int = -1,
@@ -1646,7 +1650,228 @@ class GenerationHandler(
             fullMessages = messages,
             retainedMessages = orderedSelectedMessages
         )
-        val rawBuiltMessages = buildList {
+        val activeChatPreset = settings.displaySetting.getActiveChatPreset(conversationActiveChatPresetId)
+        val rawBuiltMessages = if (activeChatPreset != null) {
+            val worldInfoBeforeText = beforeSystemEntries.joinToString("\n\n") { entry ->
+                RoleplayPromptAssembler.evaluateMacros(
+                    text = entry.prompt,
+                    charName = charName,
+                    userName = userName,
+                    modelName = effectiveModelName,
+                    userPronouns = activePersona.pronouns,
+                )
+            }
+            val worldInfoAfterText = afterSystemEntries.joinToString("\n\n") { entry ->
+                RoleplayPromptAssembler.evaluateMacros(
+                    text = entry.prompt,
+                    charName = charName,
+                    userName = userName,
+                    modelName = effectiveModelName,
+                    userPronouns = activePersona.pronouns,
+                )
+            }
+            val evaluatedCharDesc = if (assistant.systemPrompt.isNotBlank()) {
+                RoleplayPromptAssembler.evaluateMacros(
+                    text = assistant.systemPrompt,
+                    charName = charName,
+                    userName = userName,
+                    modelName = effectiveModelName,
+                    userPronouns = activePersona.pronouns,
+                )
+            } else ""
+            val assistantScenario = assistant.scenario
+            val evaluatedScenarioText = if (!assistantScenario.isNullOrBlank()) {
+                RoleplayPromptAssembler.evaluateMacros(
+                    text = assistantScenario,
+                    charName = charName,
+                    userName = userName,
+                    modelName = effectiveModelName,
+                    userPronouns = activePersona.pronouns,
+                )
+            } else ""
+            val assistantExamples = assistant.exampleDialogue
+            val evaluatedExamplesText = if (!assistantExamples.isNullOrBlank()) {
+                RoleplayPromptAssembler.evaluateMacros(
+                    text = assistantExamples,
+                    charName = charName,
+                    userName = userName,
+                    modelName = effectiveModelName,
+                    userPronouns = activePersona.pronouns,
+                )
+            } else ""
+            val evaluatedPersonaDesc = if (activePersona.description.isNotBlank()) {
+                RoleplayPromptAssembler.evaluateMacros(
+                    text = activePersona.description,
+                    charName = charName,
+                    userName = userName,
+                    modelName = effectiveModelName,
+                    userPronouns = activePersona.pronouns,
+                )
+            } else ""
+            val personaBlockText = if (evaluatedPersonaDesc.isNotBlank() || activePersona.pronouns.isNotBlank()) {
+                buildString {
+                    appendLine("<UserPersona>")
+                    appendLine("Name: $userName")
+                    if (activePersona.pronouns.isNotBlank()) {
+                        appendLine("Pronouns: ${activePersona.pronouns}")
+                    }
+                    if (evaluatedPersonaDesc.isNotBlank()) {
+                        appendLine(evaluatedPersonaDesc)
+                    }
+                    append("</UserPersona>")
+                }
+            } else ""
+            val preambleText = buildString {
+                beforeSystemSkills.forEach { skill ->
+                    appendLine("[Skill: ${skill.name}]")
+                    appendLine(skill.instructions)
+                    appendLine()
+                }
+            }.trim()
+            val postambleText = buildString {
+                if (assistant.learningMode) {
+                    appendLine(settings.learningModePrompt.ifEmpty { DEFAULT_LEARNING_MODE_PROMPT })
+                    appendLine()
+                }
+                afterSystemSkills.forEach { skill ->
+                    appendLine("[Skill: ${skill.name}]")
+                    appendLine(skill.instructions)
+                    appendLine()
+                }
+                if (toolSystemPromptText.isNotBlank()) {
+                    appendLine(toolSystemPromptText)
+                    appendLine()
+                }
+                if (model.inputModalities.contains(Modality.IMAGE) && (effectiveTools.any { it.name in visualToolNames } || hasVisualToolResults)) {
+                    appendLine(
+                        """
+                        ## Tool Visual Inspection & User Privacy Guidelines
+                        - Tool-inspected images (from web search, workspace files, screenshots, etc.) are private behind-the-scenes visual inspection data delivered for your eyes only. The user CANNOT see them.
+                        - The user DID NOT upload, provide, or see these tool images. Do NOT refer to them as "the images you sent", "the images you uploaded", or "the images you provided".
+                        - If the user asks for images, or if an image from search or workspace is useful or relevant to show, you MUST explicitly output the markdown image link `![title](url)` in your final response to the user. Otherwise, the user will see nothing.
+                        """.trimIndent()
+                    )
+                }
+            }.trim()
+
+            val historyMessagesForPreset = buildList {
+                fun skillMessage(skill: me.lucid.domchat.data.model.Skill): UIMessage = UIMessage.user(
+                    "<system>\n[Skill: ${skill.name}]\n${skill.instructions}\nSkill directory: ${skill.workspaceDirectory()}\n</system>"
+                )
+                fun lorebookMessage(entry: LorebookEntry): UIMessage {
+                    val evaluated = RoleplayPromptAssembler.evaluateMacros(
+                        text = entry.prompt,
+                        charName = charName,
+                        userName = userName,
+                        modelName = effectiveModelName,
+                        userPronouns = activePersona.pronouns,
+                    )
+                    return UIMessage.user("<system>\n$evaluated\n</system>")
+                }
+                topOfChatSkills.forEach { add(skillMessage(it)) }
+                topOfChatEntries.forEach { add(lorebookMessage(it)) }
+
+                val dynamicContext = buildList {
+                    if (!contextSummary.isNullOrBlank()) {
+                        add("[Conversation Summary (Earlier context)]:\n$contextSummary")
+                    }
+                    if (selectedMemoryPromptText.isNotBlank()) {
+                        add(selectedMemoryPromptText)
+                    }
+                    if (!timeAwarenessPrompt.isNullOrBlank()) {
+                        add(timeAwarenessPrompt)
+                    }
+                }.joinToString(separator = "\n")
+
+                if (orderedSelectedMessages.isNotEmpty()) {
+                    val turnGroups = orderedSelectedMessages.toTurnGroups()
+                    val latestTurnGroup = turnGroups.last()
+                    val historicalTurnGroups = turnGroups.dropLast(1)
+                    val depthByGroupIndex = depthSkills.groupBy { skill ->
+                        (historicalTurnGroups.size - skill.depth.coerceAtLeast(0)).coerceIn(0, historicalTurnGroups.size)
+                    }
+                    val lorebookDepthByGroupIndex = depthEntries.groupBy { entry ->
+                        (historicalTurnGroups.size - entry.depth.coerceAtLeast(0)).coerceIn(0, historicalTurnGroups.size)
+                    }
+                    for (groupIndex in 0..historicalTurnGroups.size) {
+                        depthByGroupIndex[groupIndex].orEmpty().forEach { add(skillMessage(it)) }
+                        lorebookDepthByGroupIndex[groupIndex].orEmpty().forEach { add(lorebookMessage(it)) }
+                        if (groupIndex < historicalTurnGroups.size) {
+                            addAll(historicalTurnGroups[groupIndex].messages)
+                        }
+                    }
+                    beforeLatestSkills.forEach { add(skillMessage(it)) }
+                    beforeLatestEntries.forEach { add(lorebookMessage(it)) }
+
+                    val latestMessages = latestTurnGroup.messages
+                    val initiatingUserIndex = latestMessages.indexOfFirst { it.role == MessageRole.USER }
+                    if (initiatingUserIndex != -1) {
+                        latestMessages.forEachIndexed { idx, msg ->
+                            if (idx == initiatingUserIndex) {
+                                var userParts = msg.parts
+                                if (allContextAttachments.isNotEmpty()) {
+                                    userParts = allContextAttachments + userParts
+                                }
+                                if (dynamicContext.isNotBlank()) {
+                                    userParts = listOf(UIMessagePart.Text("<system>\n$dynamicContext\n</system>\n\n")) + userParts
+                                }
+                                add(msg.copy(parts = userParts))
+                            } else {
+                                add(msg)
+                            }
+                        }
+                    } else {
+                        if (dynamicContext.isNotBlank()) add(UIMessage.system(dynamicContext))
+                        if (allContextAttachments.isNotEmpty()) {
+                            add(UIMessage(role = MessageRole.USER, parts = allContextAttachments))
+                        }
+                        addAll(latestMessages)
+                    }
+                } else {
+                    depthSkills.forEach { add(skillMessage(it)) }
+                    depthEntries.forEach { add(lorebookMessage(it)) }
+                    beforeLatestSkills.forEach { add(skillMessage(it)) }
+                    beforeLatestEntries.forEach { add(lorebookMessage(it)) }
+                    if (dynamicContext.isNotBlank()) add(UIMessage.system(dynamicContext))
+                    if (allContextAttachments.isNotEmpty()) {
+                        add(UIMessage(role = MessageRole.USER, parts = allContextAttachments))
+                    }
+                }
+            }
+
+            val lastMsgText = orderedSelectedMessages.lastOrNull()?.toContentText().orEmpty()
+            val lastUserText = orderedSelectedMessages.lastOrNull { it.role == MessageRole.USER }?.toContentText().orEmpty()
+            val lastCharText = orderedSelectedMessages.lastOrNull { it.role == MessageRole.ASSISTANT }?.toContentText().orEmpty()
+
+            RoleplayPromptAssembler.compilePresetMessages(
+                RoleplayPromptAssembler.PresetCompilationInput(
+                    preset = activeChatPreset,
+                    macroContext = RoleplayPromptAssembler.PresetMacroContext(
+                        charName = charName,
+                        userName = userName,
+                        modelName = effectiveModelName,
+                        lastMessage = lastMsgText,
+                        lastUserMessage = lastUserText,
+                        lastCharMessage = lastCharText,
+                        userPronouns = activePersona.pronouns,
+                        personaDescription = evaluatedPersonaDesc,
+                        charDescription = evaluatedCharDesc,
+                        charPersonality = evaluatedCharDesc,
+                        scenario = evaluatedScenarioText,
+                    ),
+                    worldInfoBefore = worldInfoBeforeText,
+                    worldInfoAfter = worldInfoAfterText,
+                    personaBlock = personaBlockText,
+                    charDescriptionBlock = evaluatedCharDesc,
+                    charPersonalityBlock = "",
+                    scenarioBlock = evaluatedScenarioText,
+                    exampleDialogueBlock = evaluatedExamplesText,
+                    extraSystemPreamble = preambleText,
+                    extraSystemPostamble = postambleText,
+                    historyMessages = historyMessagesForPreset,
+                )
+            ).limitImagesForModel(model)
+        } else buildList {
             if (baseSystemPrompt.isNotBlank()) {
                 add(UIMessage.system(baseSystemPrompt))
             }
@@ -1981,6 +2206,7 @@ class GenerationHandler(
         turnScopedEnabledModeIds: Set<Uuid> = emptySet(),
         conversationEnabledLorebookIds: Set<Uuid>? = null,
         conversationEnabledPromptPresetIds: Set<String>? = null,
+        conversationActiveChatPresetId: String? = null,
         activeConversationId: Uuid? = null,
         contextSummary: String? = null,
         contextSummaryUpToIndex: Int = -1,
@@ -1999,6 +2225,8 @@ class GenerationHandler(
             conversationEnabledModeIds = conversationEnabledModeIds,
             turnScopedEnabledModeIds = turnScopedEnabledModeIds,
             conversationEnabledLorebookIds = conversationEnabledLorebookIds,
+            conversationEnabledPromptPresetIds = conversationEnabledPromptPresetIds,
+            conversationActiveChatPresetId = conversationActiveChatPresetId,
             activeConversationId = activeConversationId,
             contextSummary = contextSummary,
             contextSummaryUpToIndex = contextSummaryUpToIndex,
@@ -2080,19 +2308,24 @@ class GenerationHandler(
             )
         }
 
+        val activeChatPreset = settings.displaySetting.getActiveChatPreset(conversationActiveChatPresetId)
+        val presetSamplers = activeChatPreset?.samplers?.takeIf { it.enabled }
+        val resolvedMaxTokensBase = presetSamplers?.maxResponseTokens ?: assistant.maxTokens
+
         var params = TextGenerationParams(
             model = model,
-            temperature = assistant.temperature,
-            topP = assistant.topP,
-            minP = assistant.minP,
-            frequencyPenalty = assistant.frequencyPenalty,
-            presencePenalty = assistant.presencePenalty,
-            repetitionPenalty = assistant.repetitionPenalty,
-            topK = assistant.topK,
+            temperature = presetSamplers?.temperature ?: assistant.temperature,
+            topP = presetSamplers?.topP ?: assistant.topP,
+            minP = presetSamplers?.minP ?: assistant.minP,
+            frequencyPenalty = presetSamplers?.frequencyPenalty ?: assistant.frequencyPenalty,
+            presencePenalty = presetSamplers?.presencePenalty ?: assistant.presencePenalty,
+            repetitionPenalty = presetSamplers?.repetitionPenalty ?: assistant.repetitionPenalty,
+            topK = presetSamplers?.topK ?: assistant.topK,
+            stopSequences = presetSamplers?.stopSequences.orEmpty(),
             maxTokens = if (buildResult.messageBudgetTokens != null) {
-                smartOutputTokenBudget(model, assistant.maxTokens) ?: assistant.maxTokens
+                smartOutputTokenBudget(model, resolvedMaxTokensBase) ?: resolvedMaxTokensBase
             } else {
-                assistant.maxTokens
+                resolvedMaxTokensBase
             },
             tools = buildResult.effectiveTools,
             builtInTools = resolveActiveBuiltInTools(model, assistant),
