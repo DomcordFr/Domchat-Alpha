@@ -524,7 +524,10 @@ fun SettingPersonaPage(vm: SettingVM = koinViewModel()) {
                             if (personas.size > 1) {
                                 Spacer(modifier = Modifier.width(8.dp))
                                 IconButton(
-                                    onClick = { personaToDelete = persona },
+                                    onClick = {
+                                        haptics.perform(HapticPattern.Pop)
+                                        personaToDelete = persona
+                                    },
                                     modifier = Modifier.size(36.dp)
                                 ) {
                                     Icon(
@@ -559,7 +562,10 @@ fun SettingPersonaPage(vm: SettingVM = koinViewModel()) {
         }
 
         androidx.compose.material3.AlertDialog(
-            onDismissRequest = { showEditor = false },
+            onDismissRequest = {
+                haptics.perform(HapticPattern.Pop)
+                showEditor = false
+            },
             properties = DialogProperties(usePlatformDefaultWidth = false),
             modifier = Modifier
                 .widthIn(max = 360.dp)

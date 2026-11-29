@@ -60,6 +60,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.compose.material.icons.Icons
@@ -137,7 +138,7 @@ fun SettingPage(
         kotlinx.coroutines.delay(45L)
         kotlinx.coroutines.coroutineScope {
             categoryCardAnims.forEachIndexed { idx, anim ->
-                kotlinx.coroutines.launch {
+                launch {
                     kotlinx.coroutines.delay(idx * 95L)
                     anim.animateTo(
                         targetValue = 1f,

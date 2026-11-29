@@ -370,67 +370,19 @@ fun PersonaPickerBottomSheet(
                                 }
                             }
 
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            AnimatedVisibility(
+                                visible = isActive,
+                                enter = fadeIn(tween(180)) + scaleIn(tween(180)),
+                                exit = fadeOut(tween(140)) + scaleOut(tween(140))
                             ) {
-                                Surface(
-                                    onClick = {
-                                        haptics.perform(HapticPattern.Pop)
-                                        onDismissRequest()
-                                        navController.navigate(Screen.SettingPersonas)
-                                    },
-                                    shape = CircleShape,
-                                    color = if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.04f),
-                                    border = BorderStroke(0.5.dp, if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)),
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Edit,
-                                            contentDescription = "Edit",
-                                            tint = if (isDark) Color(0xFFD1D1D8) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    }
-                                }
-
-                                if (currentPersonas.size > 1) {
-                                    Surface(
-                                        onClick = {
-                                            haptics.perform(HapticPattern.Pop)
-                                            personaToDelete = persona
-                                        },
-                                        shape = CircleShape,
-                                        color = Color(0xFFE53935).copy(alpha = 0.18f),
-                                        border = BorderStroke(0.5.dp, Color(0xFFE53935).copy(alpha = 0.40f)),
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Delete,
-                                                contentDescription = "Delete",
-                                                tint = Color(0xFFFF6B6B),
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                        }
-                                    }
-                                }
-
-                                AnimatedVisibility(
-                                    visible = isActive,
-                                    enter = fadeIn(tween(180)) + scaleIn(tween(180)),
-                                    exit = fadeOut(tween(140)) + scaleOut(tween(140))
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = "Selected",
-                                        tint = Color.White,
-                                        modifier = Modifier
-                                            .size(24.dp)
-                                            .padding(start = 4.dp)
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "Selected",
+                                    tint = Color.White,
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .padding(start = 4.dp)
+                                )
                             }
                         }
                     }

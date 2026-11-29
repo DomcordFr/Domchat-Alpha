@@ -46,6 +46,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import me.lucid.domchat.data.model.LiquidGlassMode
 import me.lucid.domchat.ui.context.LocalSettings
+import me.lucid.domchat.ui.hooks.HapticPattern
+import me.lucid.domchat.ui.hooks.rememberPremiumHaptics
 import me.lucid.domchat.ui.modifier.ApplyDialogWindowBlur
 import me.lucid.domchat.ui.theme.LiquidGlassTokens
 import me.lucid.domchat.ui.theme.frostedGlassSurface
@@ -169,11 +171,13 @@ fun UniversalDestructiveConfirmDialog(
     if (!visible) return
 
     val dialogShape = RoundedCornerShape(20.dp)
+    val haptics = rememberPremiumHaptics()
     var isClosing by remember { mutableStateOf(false) }
     var confirmedAction by remember { mutableStateOf(false) }
     val animState = remember { MutableTransitionState(false) }
 
     LaunchedEffect(Unit) {
+        haptics.perform(HapticPattern.Pop)
         animState.targetState = true
     }
 
@@ -188,6 +192,7 @@ fun UniversalDestructiveConfirmDialog(
 
     val triggerDismiss: () -> Unit = {
         if (!isClosing) {
+            haptics.perform(HapticPattern.Pop)
             isClosing = true
             animState.targetState = false
         }
@@ -195,6 +200,7 @@ fun UniversalDestructiveConfirmDialog(
 
     val triggerConfirm: () -> Unit = {
         if (!isClosing) {
+            haptics.perform(HapticPattern.Thud)
             confirmedAction = true
             isClosing = true
             animState.targetState = false
@@ -307,11 +313,13 @@ fun ChatDestructiveConfirmDialog(
         )
     }
 
+    val haptics = rememberPremiumHaptics()
     var isClosing by remember { mutableStateOf(false) }
     var confirmedAction by remember { mutableStateOf(false) }
     val animState = remember { MutableTransitionState(false) }
 
     LaunchedEffect(Unit) {
+        haptics.perform(HapticPattern.Pop)
         animState.targetState = true
     }
 
@@ -326,6 +334,7 @@ fun ChatDestructiveConfirmDialog(
 
     val triggerDismiss: () -> Unit = {
         if (!isClosing) {
+            haptics.perform(HapticPattern.Pop)
             isClosing = true
             animState.targetState = false
         }
@@ -333,6 +342,7 @@ fun ChatDestructiveConfirmDialog(
 
     val triggerConfirm: () -> Unit = {
         if (!isClosing) {
+            haptics.perform(HapticPattern.Thud)
             confirmedAction = true
             isClosing = true
             animState.targetState = false
@@ -427,11 +437,13 @@ fun SettingsDestructiveConfirmDialog(
     if (!visible) return
 
     val dialogShape = RoundedCornerShape(20.dp)
+    val haptics = rememberPremiumHaptics()
     var isClosing by remember { mutableStateOf(false) }
     var confirmedAction by remember { mutableStateOf(false) }
     val animState = remember { MutableTransitionState(false) }
 
     LaunchedEffect(Unit) {
+        haptics.perform(HapticPattern.Pop)
         animState.targetState = true
     }
 
@@ -446,6 +458,7 @@ fun SettingsDestructiveConfirmDialog(
 
     val triggerDismiss: () -> Unit = {
         if (!isClosing) {
+            haptics.perform(HapticPattern.Pop)
             isClosing = true
             animState.targetState = false
         }
@@ -453,6 +466,7 @@ fun SettingsDestructiveConfirmDialog(
 
     val triggerConfirm: () -> Unit = {
         if (!isClosing) {
+            haptics.perform(HapticPattern.Thud)
             confirmedAction = true
             isClosing = true
             animState.targetState = false
