@@ -50,6 +50,7 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -317,6 +318,9 @@ fun SettingPage(
         val canScrollForward by remember { derivedStateOf { lazyListState.canScrollForward } }
         val topFadeState = animateFloatAsState(if (canScrollBack) 1f else 0f, tween(200), label = "settings_top_fade")
         val bottomFadeState = animateFloatAsState(if (canScrollForward) 1f else 0f, tween(200), label = "settings_bottom_fade")
+        val groupedSettings = remember(allSettings) {
+            allSettings.groupBy { it.category }
+        }
 
         Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
@@ -447,9 +451,6 @@ fun SettingPage(
                     "System & About"
                 )
 
-                val groupedSettings = remember(allSettings) {
-                    allSettings.groupBy { it.category }
-                }
                 categories.forEachIndexed { catIdx, cat ->
                     val itemsInCat = groupedSettings[cat].orEmpty()
                     item(key = "settings_cat_$cat", contentType = "settings_category_group") {

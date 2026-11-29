@@ -1154,14 +1154,15 @@ fun MarkdownBlock(
             }
             streamingPresentation.snapTo(content)
             displayContent = streamingPresentation.displayContent
-            if (wasStreaming && settleRanges.isNotEmpty() && !oneShotReveal) {
-                finishRanges = settleRanges
+            val currentRanges = revealState.rangesState.value
+            if (wasStreaming && currentRanges.isNotEmpty() && !oneShotReveal) {
+                finishRanges = currentRanges
                 finishActive = true
             } else {
                 finishRanges = emptyList()
                 finishActive = false
             }
-            settleRanges = emptyList()
+            revealState.rangesState.value = emptyList()
             wasStreaming = false
             onRevealComplete?.invoke()
             return@LaunchedEffect
@@ -1176,7 +1177,8 @@ fun MarkdownBlock(
             streamingPresentation.acceptRawContent(content, now)
         }
         displayContent = streamingPresentation.displayContent
-        settleRanges = streamingPresentation.settleRanges
+        revealState.rangesState.value = streamingPresentation.settleRanges
+        revealState.smoothedCharsPerSecond = streamingPresentation.smoothedCharsPerSecond
         streamingFrameMillis.longValue = now
         onExpandedStreamingCodeBlockChanged?.invoke()
         onStreamingRevealTick?.invoke()

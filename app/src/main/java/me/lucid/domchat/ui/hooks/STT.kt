@@ -55,7 +55,8 @@ fun rememberCustomSttState(): CustomSttState {
             }
             .distinctUntilChanged()
     }
-    val (provider, model) by sttPairFlow.collectAsStateWithLifecycle(initialValue = initialSttPair)
+    val sttPair by sttPairFlow.collectAsStateWithLifecycle(initialValue = initialSttPair)
+    val (provider, model) = sttPair
 
     val sttState = remember {
         CustomSttStateImpl(context.applicationContext)

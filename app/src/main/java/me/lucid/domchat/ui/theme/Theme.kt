@@ -57,7 +57,8 @@ fun DomchatTheme(
             .map { it.dynamicColor to it.themeId }
             .distinctUntilChanged()
     }
-    val (dynamicColor, themeId) by themeSliceFlow.collectAsState(initial = initialThemeSlice)
+    val themeSlice by themeSliceFlow.collectAsState(initial = initialThemeSlice)
+    val (dynamicColor, themeId) = themeSlice
 
     val colorMode by rememberColorMode()
     val darkTheme = when (colorMode) {

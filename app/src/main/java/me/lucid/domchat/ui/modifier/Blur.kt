@@ -185,9 +185,9 @@ fun Modifier.domChatBlurEffect(
         }
     }
 
-    val style = remember(containerColor, isEffectivelyTransparent) {
-        HazeMaterials.ultraThin(containerColor = if (isEffectivelyTransparent) Color.Transparent else containerColor)
-    }
+    val style = HazeMaterials.ultraThin(
+        containerColor = if (isEffectivelyTransparent) Color.Transparent else containerColor
+    )
     val hostAttached = rememberHazeHostAttached()
 
     return if (hostAttached) {

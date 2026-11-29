@@ -65,7 +65,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import me.lucid.domchat.data.datastore.InterfaceStyle
 import me.lucid.domchat.data.model.LiquidGlassMode
 import me.lucid.domchat.ui.context.LocalDisplaySetting
 import me.lucid.domchat.ui.hooks.HapticPattern
@@ -147,7 +146,7 @@ fun LiquidGlassSegmentedTabs(
     val railShape = RoundedCornerShape(containerCornerRadius)
     val pillShape = RoundedCornerShape(thumbCornerRadius)
     val isFrosted = if (useRealLiquidGlass) {
-        LocalDisplaySetting.current.interfaceStyle == InterfaceStyle.FROSTED
+        LocalDisplaySetting.current.liquidGlassMode == LiquidGlassMode.SOFT_FROSTED
     } else {
         false
     }
