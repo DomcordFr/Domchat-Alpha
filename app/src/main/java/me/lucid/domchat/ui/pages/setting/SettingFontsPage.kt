@@ -1080,17 +1080,19 @@ private fun BuiltinMonoFontTile(
             width = if (selected) 1.dp else 0.5.dp,
             brush = if (selected) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
         ),
-        modifier = modifier.scale(scale),
+        modifier = modifier
+            .height(108.dp)
+            .scale(scale),
     ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
                 .then(if (sweepBrush != null) Modifier.background(sweepBrush) else Modifier)
-                .padding(horizontal = 10.dp, vertical = 11.dp)
+                .padding(horizontal = 10.dp, vertical = 10.dp)
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1127,20 +1129,23 @@ private fun BuiltinMonoFontTile(
                         }
                     }
                 }
-                Text(
-                    text = option.name,
-                    style = TextStyle(
-                        fontFamily = monoFamily,
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color.White.copy(alpha = 0.88f),
-                    ),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (option.isDefault) {
-                    MiniMetaBadge(text = "Default", highlighted = true)
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(
+                        text = option.name,
+                        style = TextStyle(
+                            fontFamily = monoFamily,
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White.copy(alpha = 0.88f),
+                        ),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    MiniMetaBadge(
+                        text = if (option.isDefault) "Default" else "Mono",
+                        highlighted = option.isDefault,
+                    )
                 }
             }
         }
