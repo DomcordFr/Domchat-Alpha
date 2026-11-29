@@ -98,7 +98,7 @@ fun MessageTemplateSettingsCard(
         ) {
             Text(
                 text = stringResource(R.string.assistant_page_message_template),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
@@ -220,7 +220,7 @@ fun MessageRegexSettingsCard(
                     ) {
                         Text(
                             text = stringResource(R.string.assistant_page_regex_title),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         if (assistant.regexes.isNotEmpty()) {
@@ -263,7 +263,7 @@ fun MessageRegexSettingsCard(
                                 text = "ST",
                                 fontSize = 12.sp,
                                 lineHeight = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Medium,
                                 color = Color.White,
                             )
                         }
@@ -301,7 +301,7 @@ fun MessageRegexSettingsCard(
                                 text = "Add",
                                 fontSize = 12.sp,
                                 lineHeight = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Medium,
                                 color = Color.White,
                             )
                         }
@@ -393,7 +393,7 @@ private fun RegexEditorCard(
                             text = regex.name.ifBlank { "Regex Rule #${index + 1}" },
                             fontSize = 13.5.sp,
                             lineHeight = 16.5.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Medium,
                             color = if (regex.enabled) Color.White else Color.White.copy(alpha = 0.48f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -492,7 +492,7 @@ private fun RegexEditorCard(
                         Text(
                             text = stringResource(R.string.assistant_page_regex_affecting_scopes),
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Medium,
                             color = Color.White.copy(alpha = 0.68f),
                         )
                         FlowRow(
@@ -526,7 +526,7 @@ private fun RegexEditorCard(
                                             text = scope.name.lowercase().replaceFirstChar { it.uppercase() },
                                             fontSize = 12.sp,
                                             lineHeight = 14.sp,
-                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            fontWeight = if (selected) FontWeight.Medium else FontWeight.Medium,
                                             color = if (selected) Color.White else Color.White.copy(alpha = 0.62f),
                                         )
                                     }
@@ -608,7 +608,7 @@ private fun RegexEditorCard(
                                     text = stringResource(R.string.delete),
                                     fontSize = 12.sp,
                                     lineHeight = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Medium,
                                     color = Color.White,
                                     textAlign = TextAlign.Center,
                                 )
@@ -632,7 +632,7 @@ private fun RegexBadgeChip(text: String) {
             text = text,
             fontSize = 10.sp,
             lineHeight = 12.sp,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.Medium,
             color = Color.White.copy(alpha = 0.88f),
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
         )

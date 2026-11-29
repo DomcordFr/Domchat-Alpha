@@ -124,7 +124,7 @@ fun CustomHeaders(headers: List<CustomHeader>, onUpdate: (List<CustomHeader>) ->
                                 text = headerName.trim().ifBlank { "Header #${index + 1}" },
                                 fontSize = 12.5.sp,
                                 lineHeight = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Medium,
                                 fontFamily = if (headerName.isNotBlank()) FontFamily.Monospace else FontFamily.Default,
                                 color = Color.White.copy(alpha = 0.88f),
                                 maxLines = 1,
@@ -240,7 +240,7 @@ fun CustomBodies(customBodies: List<CustomBody>, onUpdate: (List<CustomBody>) ->
                                 text = bodyKey.trim().ifBlank { "Parameter #${index + 1}" },
                                 fontSize = 12.5.sp,
                                 lineHeight = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Medium,
                                 fontFamily = if (bodyKey.isNotBlank()) FontFamily.Monospace else FontFamily.Default,
                                 color = Color.White.copy(alpha = 0.88f),
                                 maxLines = 1,
@@ -341,7 +341,7 @@ private fun PropertySectionHeader(
             ) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 if (count > 0) {
@@ -354,7 +354,7 @@ private fun PropertySectionHeader(
                             text = "$count",
                             fontSize = 10.sp,
                             lineHeight = 12.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Medium,
                             color = Color.White.copy(alpha = 0.88f),
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         )
@@ -390,7 +390,7 @@ private fun PropertySectionHeader(
                     text = "Add",
                     fontSize = 12.sp,
                     lineHeight = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Medium,
                     color = Color.White,
                 )
             }
@@ -442,7 +442,7 @@ private fun PropertyRedDeleteButton(
                 text = "Delete",
                 fontSize = 11.5.sp,
                 lineHeight = 14.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Medium,
                 color = Color.White,
                 textAlign = TextAlign.Center,
             )

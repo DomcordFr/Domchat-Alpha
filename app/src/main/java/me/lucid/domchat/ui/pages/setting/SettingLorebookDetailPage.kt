@@ -401,7 +401,7 @@ fun SettingLorebookDetailPage(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .fadeEdges(topProgress = topFadeProgress, fadeHeight = 44f)
+                .fadeEdges(topProgress = topFadeProgress, fadeHeight = 96f)
                 .consumeWindowInsets(contentPadding),
             state = lazyListState,
             contentPadding = contentPadding + PaddingValues(horizontal = 16.dp, vertical = 14.dp) + PaddingValues(bottom = 144.dp),
@@ -412,8 +412,8 @@ fun SettingLorebookDetailPage(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp, bottom = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                        .padding(top = 18.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     if (lorebook.description.isNotEmpty()) {
                         Surface(
@@ -792,11 +792,12 @@ private fun EntryCard(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Leading Content (Number)
+            // Leading Content (Number badge: pure black + glassy border + white text)
             Surface(
                 shape = CircleShape,
-                color = Color.White.copy(alpha = 0.65f),
-                modifier = Modifier.size(28.dp)
+                color = Color(0xFF000000),
+                border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
+                modifier = Modifier.size(30.dp)
             ) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
@@ -805,8 +806,8 @@ private fun EntryCard(
                     Text(
                         text = priority.toString(),
                         style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.Black
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
                     )
                 }
             }
@@ -1054,7 +1055,7 @@ private fun EntryEditorSheet(
                 .heightIn(max = maxSheetHeight)
                 .padding(horizontal = 16.dp),
         ) {
-            // Fixed Header
+            // Fixed Header (DomChatSheetHeader already provides its own subtle bottom separator)
             DomChatSheetHeader(
                 title = stringResource(
                     if (entry != null) R.string.lorebook_entry_edit
@@ -1064,18 +1065,22 @@ private fun EntryEditorSheet(
                 onCloseClick = { dismissEditor() },
             )
 
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.5.dp)
-
-            // Faded Scrollable Body
-            Column(
+            // Faded Scrollable Body with smooth top & bottom chin gradients
+            val topFadeAlpha by animateFloatAsState(if (canScrollUp) 1f else 0f, tween(180), label = "entry_top_fade")
+            val bottomFadeAlpha by animateFloatAsState(if (canScrollDown) 1f else 0f, tween(180), label = "entry_bottom_fade")
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .fadeEdges(fadeTop = canScrollUp, fadeBottom = canScrollDown, fadeHeight = 36f)
-                    .verticalScroll(scrollState)
-                    .padding(vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .weight(1f, fill = false),
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fadeEdges(fadeTop = canScrollUp, fadeBottom = canScrollDown, fadeHeight = 96f)
+                        .verticalScroll(scrollState)
+                        .padding(top = 16.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
                 FormItem(
                     label = { Text(stringResource(R.string.lorebook_entry_name), color = Color.White.copy(alpha = 0.72f)) }
                 ) {
@@ -1234,24 +1239,48 @@ private fun EntryEditorSheet(
                         modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        FormItem(
-                            label = { Text(stringResource(R.string.lorebook_entry_injection_position), color = Color.White.copy(alpha = 0.72f)) }
-                        ) {
-                            Select(
-                                options = InjectionPosition.entries,
-                                selectedOption = injectionPosition,
-                                onOptionSelected = { injectionPosition = it },
-                                optionToString = { position ->
-                                    when (position) {
-                                        InjectionPosition.BEFORE_SYSTEM -> stringResource(R.string.injection_position_before_system)
-                                        InjectionPosition.AFTER_SYSTEM -> stringResource(R.string.injection_position_after_system)
-                                        InjectionPosition.TOP_OF_CHAT -> stringResource(R.string.injection_position_top_of_chat)
-                                        InjectionPosition.BEFORE_LATEST -> stringResource(R.string.injection_position_before_latest)
-                                        InjectionPosition.AT_DEPTH -> stringResource(R.string.injection_position_at_depth)
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = stringResource(R.string.lorebook_entry_injection_position),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White.copy(alpha = 0.72f),
                             )
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                listOf(
+                                    InjectionPosition.BEFORE_SYSTEM to stringResource(R.string.injection_position_before_system),
+                                    InjectionPosition.AFTER_SYSTEM to stringResource(R.string.injection_position_after_system),
+                                    InjectionPosition.TOP_OF_CHAT to stringResource(R.string.injection_position_top_of_chat),
+                                    InjectionPosition.BEFORE_LATEST to stringResource(R.string.injection_position_before_latest),
+                                    InjectionPosition.AT_DEPTH to stringResource(R.string.injection_position_at_depth),
+                                ).forEach { (pos, label) ->
+                                    val selected = injectionPosition == pos
+                                    Surface(
+                                        onClick = {
+                                            haptics.perform(HapticPattern.Pop)
+                                            injectionPosition = pos
+                                        },
+                                        shape = btnShape,
+                                        color = pureBlack,
+                                        border = BorderStroke(
+                                            width = if (selected) 1.dp else 0.5.dp,
+                                            brush = if (selected) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
+                                        ),
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            color = if (selected) Color.White else Color.White.copy(alpha = 0.58f),
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         ExpandableContent(visible = injectionPosition == InjectionPosition.AT_DEPTH) {
@@ -1666,9 +1695,38 @@ private fun EntryEditorSheet(
                         }
                     }
                 }
-            }
+                }
 
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.5.dp)
+                // Smooth top fade chin
+                if (topFadeAlpha > 0.01f) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height(28.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(pureBlack.copy(alpha = topFadeAlpha), Color.Transparent)
+                                )
+                            )
+                    )
+                }
+
+                // Smooth bottom fade chin
+                if (bottomFadeAlpha > 0.01f) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(36.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.Transparent, pureBlack.copy(alpha = bottomFadeAlpha))
+                                )
+                            )
+                    )
+                }
+            }
 
             // PINNED Footer (always visible without scrolling!)
             Row(

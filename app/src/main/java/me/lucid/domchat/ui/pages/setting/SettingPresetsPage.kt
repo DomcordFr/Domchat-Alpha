@@ -166,7 +166,7 @@ private enum class NewPresetMode { SIMPLE, CLONE, BLANK }
 @Composable
 fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptics = rememberPremiumHaptics()
@@ -540,8 +540,8 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                             shape = ActionBtnShape,
                             color = PureBlack,
                             border = BorderStroke(
-                                width = if (showPresetSwitcher) 1.dp else 0.5.dp,
-                                brush = LiquidGlassTokens.SpecularBorderBrush,
+                                width = 0.5.dp,
+                                brush = LiquidGlassTokens.SpecularBorderSubtle,
                             ),
                         ) {
                             Row(
@@ -698,7 +698,7 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                         SettingActionButton(
                             text = "New",
                             icon = Icons.Rounded.Add,
-                            primary = true,
+                            primary = false,
                             onClick = {
                                 haptics.perform(HapticPattern.Pop)
                                 newPresetIsSaveAs = false
@@ -797,7 +797,7 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                         state = defaultListState,
                         modifier = Modifier
                             .fillMaxSize()
-                            .fadeEdges(topProgress = defaultTopFade, fadeHeight = 44f),
+                            .fadeEdges(topProgress = defaultTopFade, fadeHeight = 96f),
                         contentPadding = PaddingValues(top = 10.dp, bottom = 112.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
@@ -1050,7 +1050,7 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                                     state = regexListState,
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .fadeEdges(topProgress = regexTopFade, fadeHeight = 44f),
+                                        .fadeEdges(topProgress = regexTopFade, fadeHeight = 96f),
                                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
@@ -1661,21 +1661,15 @@ private fun PromptStackTabContent(
                 state = lazyListState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .fadeEdges(topProgress = topFadeProgress, fadeHeight = 44f),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 116.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                    .fadeEdges(topProgress = topFadeProgress, fadeHeight = 96f),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 116.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 itemsIndexed(
                     items = orderedPrompts,
                     key = { _, block -> block.identifier },
                 ) { index, block ->
                     val isCoreHistory = block.identifier == StandardPresetMarkers.CHAT_HISTORY
-                    val position = when {
-                        orderedPrompts.size == 1 -> ItemPosition.ONLY
-                        index == 0 -> ItemPosition.FIRST
-                        index == orderedPrompts.lastIndex -> ItemPosition.LAST
-                        else -> ItemPosition.MIDDLE
-                    }
                     val thresholdPx = with(density) { 35.dp.toPx() }
                     if (draggingIndex >= 0 && !neighborsUnlocked && kotlin.math.abs(dragOffset) >= thresholdPx) {
                         neighborsUnlocked = true
@@ -1696,8 +1690,11 @@ private fun PromptStackTabContent(
                         state = reorderableState,
                         key = block.identifier,
                     ) { isDragging ->
+                        val unifiedCardShape = RoundedCornerShape(16.dp)
                         PhysicsSwipeToDelete(
-                            position = position,
+                            position = ItemPosition.ONLY,
+                            groupCornerRadius = 16.dp,
+                            itemCornerRadius = 16.dp,
                             deleteEnabled = !isCoreHistory,
                             neighborOffset = neighborOffset,
                             onDragProgress = { offset, unlocked ->
@@ -1718,10 +1715,10 @@ private fun PromptStackTabContent(
                             modifier = Modifier
                                 .scale(if (isDragging) 0.95f else 1f)
                                 .fillMaxWidth(),
-                        ) { animatedShape ->
+                        ) { _ ->
                             Surface(
                                 onClick = { if (!isReordering) onEditBlock(block) },
-                                shape = animatedShape,
+                                shape = unifiedCardShape,
                                 color = PureBlack,
                                 border = BorderStroke(
                                     width = if (isDragging) 1.dp else 0.5.dp,
@@ -1872,7 +1869,7 @@ private fun SamplersAndFormattingTab(
             state = samplersListState,
             modifier = Modifier
                 .fillMaxSize()
-                .fadeEdges(topProgress = samplersTopFade, fadeHeight = 44f),
+                .fadeEdges(topProgress = samplersTopFade, fadeHeight = 96f),
             contentPadding = PaddingValues(top = 6.dp, bottom = 112.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -2299,7 +2296,7 @@ private fun ExportTabContent(
             state = exportListState,
             modifier = Modifier
                 .fillMaxSize()
-                .fadeEdges(topProgress = exportTopFade, fadeHeight = 44f),
+                .fadeEdges(topProgress = exportTopFade, fadeHeight = 96f),
             contentPadding = PaddingValues(top = 6.dp, bottom = 112.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
