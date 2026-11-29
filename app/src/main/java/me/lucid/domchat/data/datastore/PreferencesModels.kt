@@ -312,14 +312,14 @@ data class DisplaySetting(
     val chatMessageStyle: me.lucid.domchat.data.model.ChatMessageStyle = me.lucid.domchat.data.model.ChatMessageStyle.BUBBLES,
     // Liquid Glass Optics Level Slider
     val liquidGlassMode: me.lucid.domchat.data.model.LiquidGlassMode = me.lucid.domchat.data.model.LiquidGlassMode.BALANCED_BLEND,
-    val chatBubbleAlpha: Float = 0.55f,
-    val chatBubbleBlur: Float = 16f,
+    val chatBubbleAlpha: Float = 0.0f,
+    val chatBubbleBlur: Float = 2f,
     val chatBubbleTone: Float = 0f,
     val chatBubbleTintHue: Float = 0f,
     val chatBubbleTintAmount: Float = 0f,
-    val chatBubbleTintColor: Long = 0x00FFFFFFL,
-    val glassAlpha: Float = 0.40f,
-    val glassBlur: Float = 20f,
+    val chatBubbleTintColor: Long = 0x32000000L,
+    val glassAlpha: Float = 0.30f,
+    val glassBlur: Float = 2f,
     val glassBaseLuminance: Float = 0f,
     // When true, drawer/side-menu and chat popovers follow glassAlpha + glassBaseLuminance
     // instead of their hardcoded charcoal surfaces.
@@ -328,22 +328,22 @@ data class DisplaySetting(
     val globalBackgroundBlurHeightFraction: Float = 0.75f,
     // Bar black gradient intensity (0f = none, 1f = full black gradient on top/bottom bars)
     val barBlackGradientIntensity: Float = 0f,
-    // Bar Gradient Density: 0% (transparent) to 100% (opaque bar). Default 100%.
-    val barGradientDensity: Float = 1.0f,
-    // Bar Gradient Blur: blur radius in dp applied to the bar gradient. 0dp..60dp. Default 0dp.
-    val barGradientBlur: Float = 0f,
+    // Bar Gradient Density: 0% (transparent) to 100% (opaque bar). Default 70%.
+    val barGradientDensity: Float = 0.70f,
+    // Bar Gradient Blur: blur radius in dp applied to the bar gradient. 0dp..60dp. Default 5dp.
+    val barGradientBlur: Float = 5f,
     // When true, UI and bubble glass styles are linked (changing one changes both).
-    val linkUiAndBubbleStyle: Boolean = true,
+    val linkUiAndBubbleStyle: Boolean = false,
     // Bubble interface style: Glass (refractive) or Frosted (soft blur). Independent of UI style when unlinked.
     val bubbleInterfaceStyle: InterfaceStyle = InterfaceStyle.GLASS,
-    // Glass depth / refraction scale multiplier (0.0x..2.5x).
-    val glassDepthScale: Float = 1.0f,
+    // Glass depth / refraction scale multiplier (0.0x..3.0x).
+    val glassDepthScale: Float = 3.0f,
     // Specular highlight intensity (0.0f..1.0f).
     val glassSpecularIntensity: Float = 1.0f,
     // Glass tint color as ARGB Long (0L = Clear). Non-zero applies a tint wash to glass surfaces.
-    val glassTintColor: Long = 0x00FFFFFFL,
-    // Bubble glass depth / refraction scale multiplier (0.0x..2.5x). Independent of UI glass depth.
-    val bubbleDepthScale: Float = 1.0f,
+    val glassTintColor: Long = 0x7E000000L,
+    // Bubble glass depth / refraction scale multiplier (0.0x..3.0x). Independent of UI glass depth.
+    val bubbleDepthScale: Float = 3.0f,
     // Bubble specular highlight intensity (0.0f..1.0f). Independent of UI glass specular intensity.
     val bubbleSpecularIntensity: Float = 1.0f,
     val animationSpeed: AnimationSpeedLevel = AnimationSpeedLevel.NORMAL,
@@ -357,7 +357,7 @@ data class DisplaySetting(
     // legacy per-value sliders (glassAlpha, glassBlur, glassBaseLuminance, chatBubble*).
     val glassPreset: GlassPreset = GlassPreset.CUSTOM,
     // When true, reveals per-channel opacity/tint/tone/blur sliders in the display settings.
-    val isAdvancedGlassEnabled: Boolean = false,
+    val isAdvancedGlassEnabled: Boolean = true,
     // JanitorAI Hub followed & blocked creators
     val followedJanitorCreators: List<SavedJanitorCreator> = emptyList(),
     val blockedJanitorCreators: List<SavedJanitorCreator> = emptyList(),

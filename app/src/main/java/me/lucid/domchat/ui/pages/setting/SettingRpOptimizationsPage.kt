@@ -19,7 +19,21 @@ import me.lucid.domchat.ui.modifier.ApplyDialogWindowBlur
 import me.lucid.domchat.ui.modifier.domChatDialogContainerColor
 import me.lucid.domchat.ui.components.ui.DomChatSlider
 import me.lucid.domchat.ui.components.ui.DomChatGlassPillButton
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -89,11 +103,30 @@ fun SettingRpOptimizationsPage(vm: SettingVM = koinViewModel()) {
     var displaySetting by remember(settings) { mutableStateOf(settings.displaySetting) }
     var showAddDialog by remember { mutableStateOf(false) }
     var editingRule by remember { mutableStateOf<RpStyleRule?>(null) }
+    var removingRuleIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var recentlyAddedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val scope = rememberCoroutineScope()
 
     fun updateDisplaySetting(rules: List<RpStyleRule>) {
         val newSetting = displaySetting.copy(rpStyleRules = rules)
         displaySetting = newSetting
         vm.updateSettings(settings.copy(displaySetting = newSetting))
+    }
+
+    fun addRuleAnimated(newRule: RpStyleRule) {
+        recentlyAddedIds = recentlyAddedIds + newRule.id
+        updateDisplaySetting(displaySetting.rpStyleRules + newRule)
+    }
+
+    fun removeRuleAnimated(ruleId: String) {
+        if (ruleId in removingRuleIds) return
+        removingRuleIds = removingRuleIds + ruleId
+        scope.launch {
+            delay(230)
+            updateDisplaySetting(displaySetting.rpStyleRules.filter { it.id != ruleId })
+            removingRuleIds = removingRuleIds - ruleId
+            recentlyAddedIds = recentlyAddedIds - ruleId
+        }
     }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -252,8 +285,8 @@ fun SettingRpOptimizationsPage(vm: SettingVM = koinViewModel()) {
                                     selected = isSelected,
                                     onClick = {
                                         if (existing == null) {
-                                            updateDisplaySetting(
-                                                displaySetting.rpStyleRules + RpStyleRule(
+                                            addRuleAnimated(
+                                                RpStyleRule(
                                                     id = kotlin.uuid.Uuid.random().toString(),
                                                     pattern = pat,
                                                     colorHex = hex,
@@ -279,17 +312,22 @@ fun SettingRpOptimizationsPage(vm: SettingVM = koinViewModel()) {
                 }
             }
 
-            // Rules list
+            // Rules list with smooth enter, reorder, and slide-shrink exit animations
             if (displaySetting.rpStyleRules.isEmpty()) {
-                item {
-                    val isDark = LocalDarkMode.current
+                item(key = "rp_rules_empty") {
                     val cardBg = Color(0xFF000000)
                     val cardShape = RoundedCornerShape(20.dp)
                     val cardBorder = LiquidGlassTokens.SpecularBorderSubtle
                     Card(
                         colors = CardDefaults.cardColors(containerColor = cardBg),
                         shape = cardShape,
-                        modifier = Modifier.border(0.5.dp, cardBorder, cardShape)
+                        modifier = Modifier
+                            .animateItem(
+                                fadeInSpec = tween(220),
+                                fadeOutSpec = tween(180),
+                                placementSpec = spring(dampingRatio = 0.84f, stiffness = 340f),
+                            )
+                            .border(0.5.dp, cardBorder, cardShape)
                     ) {
                         Box(
                             modifier = Modifier
@@ -307,49 +345,73 @@ fun SettingRpOptimizationsPage(vm: SettingVM = koinViewModel()) {
                 }
             } else {
                 items(displaySetting.rpStyleRules, key = { it.id }) { rule ->
-                    RpStyleRuleItem(
-                        modifier = Modifier.animateItem(placementSpec = androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow)),
-                        rule = rule,
-                        onToggle = { enabled ->
-                            updateDisplaySetting(
-                                displaySetting.rpStyleRules.map {
-                                    if (it.id == rule.id) it.copy(enabled = enabled) else it
-                                }
-                            )
-                        },
-                        onEdit = { editingRule = rule },
-                        onDelete = {
-                            updateDisplaySetting(
-                                displaySetting.rpStyleRules.filter { it.id != rule.id }
-                            )
+                    val isBeingRemoved = rule.id in removingRuleIds
+                    val isNewlyAdded = rule.id in recentlyAddedIds
+                    var appeared by remember(rule.id) { mutableStateOf(!isNewlyAdded) }
+                    LaunchedEffect(rule.id, isNewlyAdded) {
+                        if (isNewlyAdded && !appeared) {
+                            appeared = true
                         }
-                    )
+                    }
+                    AnimatedVisibility(
+                        visible = appeared && !isBeingRemoved,
+                        enter = expandVertically(spring(dampingRatio = 0.82f, stiffness = 340f)) +
+                            slideInVertically(spring(dampingRatio = 0.82f, stiffness = 340f)) { -it / 4 } +
+                            fadeIn(tween(220)),
+                        exit = shrinkVertically(spring(dampingRatio = 0.86f, stiffness = 360f)) +
+                            slideOutHorizontally(tween(210)) { it / 3 } +
+                            fadeOut(tween(180)),
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = tween(220),
+                            fadeOutSpec = tween(180),
+                            placementSpec = spring(dampingRatio = 0.84f, stiffness = 340f),
+                        ),
+                    ) {
+                        RpStyleRuleItem(
+                            rule = rule,
+                            onToggle = { enabled ->
+                                updateDisplaySetting(
+                                    displaySetting.rpStyleRules.map {
+                                        if (it.id == rule.id) it.copy(enabled = enabled) else it
+                                    }
+                                )
+                            },
+                            onEdit = { editingRule = rule },
+                            onDelete = { removeRuleAnimated(rule.id) }
+                        )
+                    }
                 }
             }
 
             // Preview section
             if (displaySetting.rpStyleRules.isNotEmpty()) {
-                item {
+                item(key = "rp_preview_label") {
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = stringResource(R.string.setting_fonts_preview),
                         style = MaterialTheme.typography.labelMedium,
                         color = Color.White,
-                        modifier = Modifier.padding(start = 16.dp)
+                        modifier = Modifier
+                            .animateItem(placementSpec = spring(dampingRatio = 0.84f, stiffness = 340f))
+                            .padding(start = 16.dp)
                     )
                 }
-                item {
-                    val isDark = LocalDarkMode.current
+                item(key = "rp_preview_card") {
                     val cardBg = Color(0xFF000000)
                     val cardShape = RoundedCornerShape(20.dp)
                     val cardBorder = LiquidGlassTokens.SpecularBorderSubtle
                     Card(
                         colors = CardDefaults.cardColors(containerColor = cardBg),
                         shape = cardShape,
-                        modifier = Modifier.border(0.5.dp, cardBorder, cardShape)
+                        modifier = Modifier
+                            .animateItem(placementSpec = spring(dampingRatio = 0.84f, stiffness = 340f))
+                            .border(0.5.dp, cardBorder, cardShape)
                     ) {
                         Column(
-                            modifier = Modifier.padding(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateContentSize(spring(dampingRatio = 0.84f, stiffness = 320f))
+                                .padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             displaySetting.rpStyleRules.filter { it.enabled }.forEach { rule ->
@@ -404,7 +466,7 @@ fun SettingRpOptimizationsPage(vm: SettingVM = koinViewModel()) {
                     )
                 } else {
                     // Add new
-                    updateDisplaySetting(displaySetting.rpStyleRules + newRule)
+                    addRuleAnimated(newRule)
                 }
                 showAddDialog = false
                 editingRule = null

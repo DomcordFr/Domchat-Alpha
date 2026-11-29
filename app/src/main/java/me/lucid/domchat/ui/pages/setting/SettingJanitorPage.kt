@@ -483,45 +483,64 @@ fun SettingJanitorPage() {
                 val tagsPart = if (normalizedTagQuery.isNotBlank()) {
                     "&tags=${normalizedTagQuery.urlEncode()}&min_count=20"
                 } else ""
-                val response = withContext(Dispatchers.IO) {
-                    httpClient.execute(
-                        PlatformHttpRequest(
-                            method = "GET",
-                            url = "$JANITOR_BASE_URL/api/browse?tab=$tab&page=$pageNum$tagsPart",
-                        )
-                    )
-                }
-                if (response.statusCode in 200..299) {
-                    val json = String(response.body, charset = Charsets.UTF_8)
-                    val list = JsonInstant.decodeFromString<JanitorListResponse>(json)
-                    val newItems = (list.bots + list.characters + list.results).distinctBy { it.id }
-                    val resolvedNextPage = if (list.nextPage > pageNum) list.nextPage else pageNum + 1
-                    val resolvedHasMore = list.hasMore && newItems.isNotEmpty()
-                    withContext(Dispatchers.Main) {
-                        nextBrowsePage = resolvedNextPage
-                        hasMoreBrowse = resolvedHasMore
-                        if (append) {
-                            val existing = (browseState as? JanitorLoadState.Success)?.items ?: emptyList()
-                            browseState = JanitorLoadState.Success((existing + newItems).distinctBy { it.id })
-                            isLoadingMore = false
-                        } else {
-                            browseState = JanitorLoadState.Success(newItems.distinctBy { it.id })
+                var lastErr: String? = null
+                var succeeded = false
+                for (attempt in 0 until 3) {
+                    try {
+                        val response = withContext(Dispatchers.IO) {
+                            httpClient.execute(
+                                PlatformHttpRequest(
+                                    method = "GET",
+                                    url = "$JANITOR_BASE_URL/api/browse?tab=$tab&page=$pageNum$tagsPart",
+                                )
+                            )
                         }
+                        if (response.statusCode in 200..299) {
+                            val json = String(response.body, charset = Charsets.UTF_8)
+                            val list = JsonInstant.decodeFromString<JanitorListResponse>(json)
+                            val newItems = (list.bots + list.characters + list.results).distinctBy { it.id }
+                            val resolvedNextPage = if (list.nextPage > pageNum) list.nextPage else pageNum + 1
+                            val resolvedHasMore = list.hasMore && newItems.isNotEmpty()
+                            withContext(Dispatchers.Main) {
+                                nextBrowsePage = resolvedNextPage
+                                hasMoreBrowse = resolvedHasMore
+                                if (append) {
+                                    val existing = (browseState as? JanitorLoadState.Success)?.items ?: emptyList()
+                                    browseState = JanitorLoadState.Success((existing + newItems).distinctBy { it.id })
+                                    isLoadingMore = false
+                                } else {
+                                    browseState = JanitorLoadState.Success(newItems.distinctBy { it.id })
+                                }
+                            }
+                            succeeded = true
+                            break
+                        } else {
+                            lastErr = "HTTP ${response.statusCode}"
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        lastErr = e.message ?: e.toString()
                     }
-                } else {
+                    if (attempt < 2) delay(550L * (attempt + 1))
+                }
+                if (!succeeded) {
                     withContext(Dispatchers.Main) {
                         if (append) isLoadingMore = false
                         val existing = (browseState as? JanitorLoadState.Success)?.items
+                        val errMsg = lastErr ?: "Network error"
                         if (existing != null && existing.isNotEmpty()) {
                             toaster.show(
-                                message = "Failed to load more characters. Server returned HTTP ${response.statusCode}.",
+                                message = "Failed to load more characters ($errMsg).",
                                 type = ToastType.Error,
                             )
                         } else {
-                            browseState = JanitorLoadState.Error("HTTP ${response.statusCode}")
+                            browseState = JanitorLoadState.Error(errMsg)
                         }
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     if (append) isLoadingMore = false
@@ -545,83 +564,102 @@ fun SettingJanitorPage() {
                 searchState = JanitorLoadState.Loading
                 val trimmedQuery = searchQuery.trim()
                 val uuid = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}").find(trimmedQuery)?.value
+                var lastErr: String? = null
+                var succeeded = false
 
-                if (uuid != null) {
-                    // UUID present (raw UUID or pasted character URL): POST to /api/extract
-                    val body = JsonInstant.encodeToString(JanitorExtractRequest(botId = uuid, characterId = uuid)).toByteArray()
-                    val response = withContext(Dispatchers.IO) {
-                        httpClient.execute(
-                            PlatformHttpRequest(
-                                method = "POST",
-                                url = "$JANITOR_BASE_URL/api/extract",
-                                body = body,
-                                mediaType = "application/json",
-                            )
-                        )
-                    }
-                    if (response.statusCode in 200..299) {
-                        val json = String(response.body, charset = Charsets.UTF_8)
-                        val extract = JsonInstant.decodeFromString<JanitorExtractResponse>(json)
-                        withContext(Dispatchers.Main) {
-                            searchState = JanitorLoadState.Success(listOf(
-                                JanitorCharacter(
-                                    id = extract.id ?: "",
-                                    name = extract.name ?: "Imported Character",
-                                    creator = extract.creator ?: extract.creatorName,
-                                    creatorId = extract.creatorId,
-                                    creatorVerified = extract.creatorVerified,
-                                    bio = extract.bio,
-                                    description = extract.description,
-                                    characterVersion = extract.characterVersion,
-                                    tags = extract.tags,
-                                    avatarHash = extract.avatarHash ?: extract.avatarHash2,
-                                    systemPrompt = extract.systemPrompt,
-                                    firstMessage = extract.firstMessage,
-                                    alternateGreetings = extract.alternateGreetings,
-                                    chatCount = extract.chatCount,
-                                    messageCount = extract.messageCount,
-                                    totalTokens = extract.totalTokens,
-                                    isNsfw = extract.isNsfw,
+                for (attempt in 0 until 3) {
+                    // Abort stale retry if the user typed a different query
+                    if (searchQuery.trim() != trimmedQuery) return@launch
+                    try {
+                        if (uuid != null) {
+                            val body = JsonInstant.encodeToString(JanitorExtractRequest(botId = uuid, characterId = uuid)).toByteArray()
+                            val response = withContext(Dispatchers.IO) {
+                                httpClient.execute(
+                                    PlatformHttpRequest(
+                                        method = "POST",
+                                        url = "$JANITOR_BASE_URL/api/extract",
+                                        body = body,
+                                        mediaType = "application/json",
+                                    )
                                 )
-                            ))
+                            }
+                            if (response.statusCode in 200..299) {
+                                val json = String(response.body, charset = Charsets.UTF_8)
+                                val extract = JsonInstant.decodeFromString<JanitorExtractResponse>(json)
+                                withContext(Dispatchers.Main) {
+                                    searchState = JanitorLoadState.Success(listOf(
+                                        JanitorCharacter(
+                                            id = extract.id ?: "",
+                                            name = extract.name ?: "Imported Character",
+                                            creator = extract.creator ?: extract.creatorName,
+                                            creatorId = extract.creatorId,
+                                            creatorVerified = extract.creatorVerified,
+                                            bio = extract.bio,
+                                            description = extract.description,
+                                            characterVersion = extract.characterVersion,
+                                            tags = extract.tags,
+                                            avatarHash = extract.avatarHash ?: extract.avatarHash2,
+                                            systemPrompt = extract.systemPrompt,
+                                            firstMessage = extract.firstMessage,
+                                            alternateGreetings = extract.alternateGreetings,
+                                            chatCount = extract.chatCount,
+                                            messageCount = extract.messageCount,
+                                            totalTokens = extract.totalTokens,
+                                            isNsfw = extract.isNsfw,
+                                        )
+                                    ))
+                                }
+                                succeeded = true
+                                break
+                            } else {
+                                lastErr = "Failed to load character. Server returned HTTP ${response.statusCode}."
+                            }
+                        } else {
+                            val encodedQuery = trimmedQuery.urlEncode()
+                            val sortParam = when (feedMode) {
+                                "Popular" -> "popular"
+                                "Trending" -> "trending"
+                                "Trending 24h" -> "24h"
+                                else -> "latest"
+                            }
+                            val response = withContext(Dispatchers.IO) {
+                                httpClient.execute(
+                                    PlatformHttpRequest(
+                                        method = "GET",
+                                        url = "$JANITOR_BASE_URL/api/search?q=$encodedQuery&sort=$sortParam",
+                                    )
+                                )
+                            }
+                            if (response.statusCode in 200..299) {
+                                val json = String(response.body, charset = Charsets.UTF_8)
+                                val list = JsonInstant.decodeFromString<JanitorListResponse>(json)
+                                withContext(Dispatchers.Main) {
+                                    searchState = JanitorLoadState.Success((list.bots + list.characters + list.results).distinctBy { it.id })
+                                }
+                                succeeded = true
+                                break
+                            } else {
+                                lastErr = "Search failed. Server returned HTTP ${response.statusCode}."
+                            }
                         }
-                    } else {
-                        withContext(Dispatchers.Main) {
-                            searchState = JanitorLoadState.Error("Failed to load character. Server returned HTTP ${response.statusCode}. Please try again later.")
-                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        lastErr = "Search failed (${e.message ?: "network error"})."
                     }
-                } else {
-                    // Normal query: search bots and creators via /api/search
-                    val encodedQuery = trimmedQuery.urlEncode()
-                    val sortParam = when (feedMode) {
-                        "Popular" -> "popular"
-                        "Trending" -> "trending"
-                        "Trending 24h" -> "24h"
-                        else -> "latest"
-                    }
-                    val response = withContext(Dispatchers.IO) {
-                        httpClient.execute(
-                            PlatformHttpRequest(
-                                method = "GET",
-                                url = "$JANITOR_BASE_URL/api/search?q=$encodedQuery&sort=$sortParam",
-                            )
-                        )
-                    }
-                    if (response.statusCode in 200..299) {
-                        val json = String(response.body, charset = Charsets.UTF_8)
-                        val list = JsonInstant.decodeFromString<JanitorListResponse>(json)
-                        withContext(Dispatchers.Main) {
-                            searchState = JanitorLoadState.Success((list.bots + list.characters + list.results).distinctBy { it.id })
-                        }
-                    } else {
-                        withContext(Dispatchers.Main) {
-                            searchState = JanitorLoadState.Error("Search failed. Server returned HTTP ${response.statusCode}. Please try again later.")
-                        }
+                    if (attempt < 2) delay(550L * (attempt + 1))
+                }
+
+                if (!succeeded && searchQuery.trim() == trimmedQuery) {
+                    withContext(Dispatchers.Main) {
+                        searchState = JanitorLoadState.Error(lastErr ?: "Search failed. Please try again.")
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    searchState = JanitorLoadState.Error("An unexpected error occurred. Please try again later.")
+                    searchState = JanitorLoadState.Error("An unexpected error occurred. Please try again.")
                 }
             }
         }
@@ -700,7 +738,7 @@ fun SettingJanitorPage() {
                         contentPadding = PaddingValues(
                             start = 16.dp,
                             end = 16.dp,
-                            top = innerPadding.calculateTopPadding() + 12.dp,
+                            top = innerPadding.calculateTopPadding() + 28.dp,
                             bottom = 120.dp + innerPadding.calculateBottomPadding(),
                         ),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -964,15 +1002,55 @@ fun SettingJanitorPage() {
                         }
                     }
 
-                    // Load error message if any
+                    // Load error message with Retry button (only shown after automatic retries fail)
                     loadError?.let { error ->
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            Text(
-                                text = error,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFFF6B6B),
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-                            )
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "bots_load_error") {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = Color(0xFF000000),
+                                border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Text(
+                                        text = error,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFFFF6B6B),
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    )
+                                    Surface(
+                                        onClick = {
+                                            haptics.perform(HapticPattern.Pop)
+                                            if (searchQuery.isNotBlank()) {
+                                                loadSearch()
+                                            } else {
+                                                val tab = when (feedMode) {
+                                                    "Popular" -> "popular"
+                                                    "Trending" -> "trending"
+                                                    "Trending 24h" -> "24h"
+                                                    else -> "latest"
+                                                }
+                                                loadBrowse(tab, 1, append = false, activeTags = filterTags)
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = Color(0xFF000000),
+                                        border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
+                                    ) {
+                                        Text(
+                                            text = "Retry",
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -1196,13 +1274,20 @@ fun SettingJanitorPage() {
         }
     }
 
+    var pendingCreatorFromSheet by remember { mutableStateOf<JanitorProfileTarget?>(null) }
+
     selectedCharacter?.let { character ->
         JanitorCharacterInspectorSheet(
             character = character,
-            onDismiss = { selectedCharacter = null },
-            onOpenCreatorProfile = { target ->
+            onDismiss = {
                 selectedCharacter = null
-                activeCreatorProfile = target
+                pendingCreatorFromSheet?.let { target ->
+                    pendingCreatorFromSheet = null
+                    activeCreatorProfile = target
+                }
+            },
+            onOpenCreatorProfile = { target ->
+                pendingCreatorFromSheet = target
             },
             httpClient = httpClient,
             assistantVM = assistantVM,
@@ -1391,6 +1476,7 @@ private fun JanitorCharacterInspectorSheet(
                     val displayCreator = (fullExtract?.creator ?: fullExtract?.creatorName ?: character.creator ?: character.creatorName)?.trim()
                     val displayCreatorId = (fullExtract?.creatorId ?: character.resolvedCreatorId()).trim()
                     val displayCreatorVerified = fullExtract?.creatorVerified ?: character.creatorVerified
+                    val sheetDismissForCreator = LocalSheetDismiss.current
                     if (!displayCreator.isNullOrBlank()) {
                         Surface(
                             onClick = {
@@ -1402,6 +1488,7 @@ private fun JanitorCharacterInspectorSheet(
                                         isVerified = displayCreatorVerified,
                                     )
                                 )
+                                sheetDismissForCreator?.invoke() ?: onDismiss()
                             },
                             shape = RoundedCornerShape(10.dp),
                             color = cardContainerColor,
@@ -1428,38 +1515,30 @@ private fun JanitorCharacterInspectorSheet(
                         }
                     }
 
-                    // Row 1: Scenario Greetings badge + NSFW / Limited badge side-by-side
+                    // Row 1: Scenario Greetings badge
                     val introsCount = (if (!character.firstMessage.isNullOrBlank() || !fullExtract?.firstMessage.isNullOrBlank()) 1 else 0) +
                         (fullExtract?.alternateGreetings ?: character.alternateGreetings).size
-                    val resolvedNsfw = fullExtract?.isNsfw ?: character.isNsfw
                     val resolvedChats = maxOf(fullExtract?.chatCount ?: 0L, character.chatCount)
                     val resolvedMsgs = maxOf(fullExtract?.messageCount ?: 0L, character.messageCount)
 
                     Spacer(modifier = Modifier.height(2.dp))
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (introsCount > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(cardContainerColor)
-                                    .border(0.5.dp, cardBorderColor, RoundedCornerShape(8.dp))
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = "$introsCount scenario greeting${if (introsCount > 1) "s" else ""}",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = contentTextColor.copy(alpha = 0.9f)
-                                )
-                            }
-                        } else if (isExtractLoading) {
-                            JanitorGlassSweepPill(modifier = Modifier.width(128.dp).height(24.dp), cornerRadius = 8.dp)
+                    if (introsCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(cardContainerColor)
+                                .border(0.5.dp, cardBorderColor, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "$introsCount scenario greeting${if (introsCount > 1) "s" else ""}",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = contentTextColor.copy(alpha = 0.9f)
+                            )
                         }
-                        NsfwOrLimitedPill(isNsfw = resolvedNsfw)
+                    } else if (isExtractLoading) {
+                        JanitorGlassSweepPill(modifier = Modifier.width(128.dp).height(24.dp), cornerRadius = 8.dp)
                     }
 
                     // Row 2: New line below Scenario Greetings + NSFW for Chats & Messages
@@ -2326,14 +2405,6 @@ internal fun CharacterCard(
                 )
             }
         }
-
-        // Top-left NSFW / Limited pill directly on the card
-        NsfwOrLimitedPill(
-            isNsfw = character.isNsfw,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(8.dp),
-        )
 
         // Bottom vertical gradient scrim: transparent -> pure black
         Box(

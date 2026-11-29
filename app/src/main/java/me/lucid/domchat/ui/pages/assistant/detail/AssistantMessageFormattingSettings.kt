@@ -284,7 +284,7 @@ fun MessageRegexSettingsCard(
                         },
                         shape = ActionButtonShape,
                         color = PureBlackBg,
-                        border = BorderStroke(1.dp, LiquidGlassTokens.SpecularBorderBrush),
+                        border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),

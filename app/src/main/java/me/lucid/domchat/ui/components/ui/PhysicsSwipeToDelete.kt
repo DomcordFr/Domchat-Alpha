@@ -262,13 +262,13 @@ fun PhysicsSwipeToDelete(
                         haptics.perform(HapticPattern.Error)
                         onDelete()
                     },
-                    containerColor = Color(0xFFE53935),
+                    containerColor = Color(0xFF000000),
                     alpha = (offsetX.value.absoluteValue / unlockThresholdPx).coerceIn(0f, 1f)
                 ) {
                     Icon(
                         Icons.Rounded.Delete,
                         contentDescription = stringResource(R.string.delete),
-                        tint = Color.White,
+                        tint = Color(0xFFFF3B30),
                         modifier = Modifier.size(22.dp)
                     )
                 }

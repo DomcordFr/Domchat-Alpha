@@ -373,7 +373,7 @@ private fun PropertySectionHeader(
             onClick = onAdd,
             shape = PropertyBtnShape,
             color = PropertyPureBlack,
-            border = BorderStroke(1.dp, LiquidGlassTokens.SpecularBorderBrush),
+            border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),

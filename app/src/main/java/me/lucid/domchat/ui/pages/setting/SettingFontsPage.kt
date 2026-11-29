@@ -179,7 +179,7 @@ fun SettingFontsPage(vm: SettingVM = koinViewModel()) {
         }
     }
 
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     Scaffold(
         containerColor = FontsPureBlack,
@@ -264,10 +264,16 @@ internal fun FontSettingsContent(
     val normalizedFontSettings = fontSettings.normalize()
     val lazyListState = rememberLazyListState()
     val canScrollBack by remember { derivedStateOf { lazyListState.canScrollBackward } }
+    val canScrollForward by remember { derivedStateOf { lazyListState.canScrollForward } }
     val topFade by animateFloatAsState(
         targetValue = if (canScrollBack) 1f else 0f,
         animationSpec = tween(200),
         label = "fonts_top_fade",
+    )
+    val bottomFade by animateFloatAsState(
+        targetValue = if (canScrollForward) 1f else 0f,
+        animationSpec = tween(200),
+        label = "fonts_bottom_fade",
     )
 
     Box(
@@ -279,9 +285,9 @@ internal fun FontSettingsContent(
             modifier = Modifier
                 .fillMaxSize()
                 .consumeWindowInsets(contentPadding)
-                .fadeEdges(topProgress = topFade, fadeHeight = 96f),
+                .fadeEdges(topProgress = topFade, bottomProgress = bottomFade, fadeHeight = 96f),
             state = lazyListState,
-            contentPadding = contentPadding + PaddingValues(top = 6.dp, bottom = 112.dp),
+            contentPadding = contentPadding + PaddingValues(top = 6.dp, bottom = 72.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // 1. Live Animated Preview at the top so every font switch animates right in view
@@ -369,12 +375,12 @@ internal fun FontSettingsContent(
             }
         }
 
-        // Smooth bottom AMOLED fade chin
+        // Compact smooth bottom AMOLED fade chin
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(92.dp)
+                .height(48.dp)
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(Color.Transparent, FontsPureBlack)

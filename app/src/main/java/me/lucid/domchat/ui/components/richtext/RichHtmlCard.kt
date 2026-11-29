@@ -290,16 +290,22 @@ fun RichHtmlCard(
                     Text(
                         text = "Long custom CSS note · scroll or open full view",
                         fontSize = 11.sp,
+                        lineHeight = 14.sp,
                         color = Color.White.copy(alpha = 0.56f),
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp),
                     )
                 } else {
-                    Spacer(Modifier.width(1.dp))
+                    Spacer(Modifier.weight(1f))
                 }
                 Surface(
                     onClick = { showFullScreenReader = true },
                     shape = RoundedCornerShape(10.dp),
                     color = Color(0xFF000000),
-                    border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderBrush),
+                    border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -317,6 +323,7 @@ fun RichHtmlCard(
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White,
+                            maxLines = 1,
                         )
                     }
                 }
@@ -346,7 +353,13 @@ fun RichHtmlCard(
                 },
             )
 
-            Box(modifier = Modifier.fillMaxWidth()) {
+            val cornerShape = RoundedCornerShape(16.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF000000), cornerShape)
+                    .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, cornerShape)
+            ) {
                 WebView(
                     state = webViewState,
                     showLoadingIndicator = false,
@@ -357,6 +370,13 @@ fun RichHtmlCard(
                         webView.setBackgroundColor(AndroidColor.TRANSPARENT)
                         webView.isHorizontalScrollBarEnabled = false
                         webView.overScrollMode = android.view.View.OVER_SCROLL_NEVER
+                        val radiusPx = 16f * webView.resources.displayMetrics.density
+                        webView.outlineProvider = object : android.view.ViewOutlineProvider() {
+                            override fun getOutline(view: android.view.View, outline: android.graphics.Outline) {
+                                outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
+                            }
+                        }
+                        webView.clipToOutline = true
                     },
                     onUpdated = { webView ->
                         webView.setBackgroundColor(AndroidColor.TRANSPARENT)
@@ -455,62 +475,110 @@ private fun FullScreenRichHtmlDialog(
                     }
                 }
             }
-            WebView(
-                state = fullState,
-                showLoadingIndicator = false,
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
-                    .padding(horizontal = 14.dp),
-                onCreated = { webView ->
-                    webView.setBackgroundColor(AndroidColor.BLACK)
-                    webView.isVerticalScrollBarEnabled = true
-                    webView.isHorizontalScrollBarEnabled = false
-                },
-            )
+                    .weight(1f),
+            ) {
+                WebView(
+                    state = fullState,
+                    showLoadingIndicator = false,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 14.dp),
+                    onCreated = { webView ->
+                        webView.setBackgroundColor(AndroidColor.BLACK)
+                        webView.isVerticalScrollBarEnabled = true
+                        webView.isHorizontalScrollBarEnabled = false
+                    },
+                )
+                // Smooth top edge fade directly below the header bar
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(30.dp)
+                        .background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                colors = listOf(Color(0xFF000000), Color.Transparent)
+                            )
+                        )
+                )
+                // Subtle bottom edge fade
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(26.dp)
+                        .background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, Color(0xFF000000))
+                            )
+                        )
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun RichHtmlShimmerPlaceholder() {
-    val transition = rememberInfiniteTransition(label = "rich_html_shimmer")
-    val alpha by transition.animateFloat(
-        initialValue = 0.06f,
-        targetValue = 0.16f,
+    val transition = rememberInfiniteTransition(label = "rich_html_black_sweep")
+    val sweep by transition.animateFloat(
+        initialValue = -0.5f,
+        targetValue = 1.7f,
         animationSpec = infiniteRepeatable(
-            animation = tween(850, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
+            animation = tween(1500, easing = androidx.compose.animation.core.LinearEasing),
+            repeatMode = RepeatMode.Restart,
         ),
-        label = "rich_html_shimmer_alpha",
+        label = "rich_html_sweep_offset",
     )
-    Column(
+    val sweepBrush = androidx.compose.ui.graphics.Brush.linearGradient(
+        colors = listOf(
+            Color.Transparent,
+            Color.White.copy(alpha = 0.03f),
+            Color.White.copy(alpha = 0.14f),
+            Color.White.copy(alpha = 0.03f),
+            Color.Transparent,
+        ),
+        start = androidx.compose.ui.geometry.Offset(sweep * 460f - 140f, 0f),
+        end = androidx.compose.ui.geometry.Offset(sweep * 460f + 140f, 180f),
+    )
+    val shape = RoundedCornerShape(16.dp)
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .height(136.dp)
+            .clip(shape)
+            .background(Color(0xFF000000))
+            .background(sweepBrush)
+            .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, shape)
+            .padding(16.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(0.55f)
-                .height(14.dp)
-                .clip(RoundedCornerShape(7.dp))
-                .background(Color.White.copy(alpha = alpha))
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(74.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color.White.copy(alpha = alpha * 0.85f))
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(0.82f)
-                .height(12.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(Color.White.copy(alpha = alpha))
-        )
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            listOf(0.55f, 1f, 0.82f, 0.68f).forEachIndexed { idx, frac ->
+                val phase = sweep - idx * 0.12f
+                val lineBrush = androidx.compose.ui.graphics.Brush.horizontalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.04f),
+                        Color.White.copy(alpha = 0.22f),
+                        Color.White.copy(alpha = 0.04f),
+                    ),
+                    startX = phase * 480f - 120f,
+                    endX = phase * 480f + 120f,
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(frac)
+                        .height(if (idx == 0) 6.dp else 4.dp)
+                        .clip(CircleShape)
+                        .background(lineBrush)
+                )
+            }
+        }
     }
 }
 

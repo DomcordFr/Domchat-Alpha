@@ -407,7 +407,7 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                                             localDepthScale = rounded
                                             updateDisplaySetting(vm.settings.value.displaySetting.copy(glassDepthScale = localDepthScale))
                                         },
-                                        valueRange = 0f..2.5f,
+                                        valueRange = 0f..3.0f,
                                     )
                                 }
 
@@ -734,7 +734,7 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                                             localBubbleDepth = rounded
                                             updateDisplaySetting(vm.settings.value.displaySetting.copy(bubbleDepthScale = localBubbleDepth))
                                         },
-                                        valueRange = 0f..2.5f,
+                                        valueRange = 0f..3.0f,
                                     )
                                 }
 

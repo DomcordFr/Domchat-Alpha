@@ -4161,11 +4161,16 @@ private fun MinimalPickerContent(
         }
     }
 
+        val targetPagerHeight by androidx.compose.animation.core.animateDpAsState(
+            targetValue = if (pagerState.targetPage == 0) 232.dp else 400.dp,
+            animationSpec = spring(dampingRatio = 0.84f, stiffness = 340f),
+            label = "add_to_chat_pager_height",
+        )
         HorizontalPager(
             state = pagerState,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(400.dp),
+                .height(targetPagerHeight),
         ) { pageIndex ->
             val pageScrollState = rememberScrollState()
             val canScrollUp by remember { derivedStateOf { pageScrollState.canScrollBackward } }
@@ -4176,7 +4181,7 @@ private fun MinimalPickerContent(
                     .padding(horizontal = 16.dp)
                     .fadeEdges(fadeTop = canScrollUp, fadeBottom = canScrollDown, fadeHeight = 36f)
                     .verticalScroll(pageScrollState)
-                    .padding(top = 10.dp, bottom = 48.dp),
+                    .padding(top = 10.dp, bottom = if (pageIndex == 0) 14.dp else 48.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 when (pageIndex) {

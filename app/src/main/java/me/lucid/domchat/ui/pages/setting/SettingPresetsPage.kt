@@ -36,6 +36,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -166,7 +173,7 @@ private enum class NewPresetMode { SIMPLE, CLONE, BLANK }
 @Composable
 fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptics = rememberPremiumHaptics()
@@ -421,14 +428,86 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                 title = "Prompt Presets",
                 navigationIcon = { BackButton() },
                 scrollBehavior = scrollBehavior,
+                showBottomFade = false,
             )
         },
     ) { innerPadding ->
+        val density = LocalDensity.current
+        var measuredHeaderHeightPx by remember { mutableIntStateOf(0) }
+        var headerOffsetPx by remember { mutableFloatStateOf(0f) }
+        LaunchedEffect(measuredHeaderHeightPx) {
+            if (measuredHeaderHeightPx > 0) {
+                headerOffsetPx = headerOffsetPx.coerceIn(-measuredHeaderHeightPx.toFloat(), 0f)
+            }
+        }
+        val headerCollapseConnection = remember {
+            object : NestedScrollConnection {
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    val maxCollapse = measuredHeaderHeightPx.toFloat()
+                    if (maxCollapse <= 0f) return Offset.Zero
+                    if (available.y < 0f && headerOffsetPx > -maxCollapse) {
+                        val old = headerOffsetPx
+                        val next = (old + available.y).coerceIn(-maxCollapse, 0f)
+                        headerOffsetPx = next
+                        return Offset(0f, next - old)
+                    }
+                    return Offset.Zero
+                }
+
+                override fun onPostScroll(
+                    consumed: Offset,
+                    available: Offset,
+                    source: NestedScrollSource,
+                ): Offset {
+                    val maxCollapse = measuredHeaderHeightPx.toFloat()
+                    if (maxCollapse <= 0f) return Offset.Zero
+                    if (available.y > 0f && headerOffsetPx < 0f) {
+                        val old = headerOffsetPx
+                        val next = (old + available.y).coerceIn(-maxCollapse, 0f)
+                        headerOffsetPx = next
+                        return Offset(0f, next - old)
+                    }
+                    return Offset.Zero
+                }
+            }
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = innerPadding.calculateTopPadding()),
+                .padding(top = innerPadding.calculateTopPadding())
+                .nestedScroll(headerCollapseConnection),
         ) {
+            // Collapsible header (Dirty save bar + Active Preset card) — scrolls away on scroll down
+            // so ONLY the 4 tabs below stay sticky at the top without fading!
+            val headerVisibleHeightDp = with(density) {
+                (measuredHeaderHeightPx + headerOffsetPx).coerceAtLeast(0f).toDp()
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (measuredHeaderHeightPx > 0) {
+                            Modifier.height(headerVisibleHeightDp)
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .clipToBounds(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .wrapContentHeight(align = Alignment.Top, unbounded = true)
+                        .onSizeChanged { size ->
+                            if (size.height > 0) {
+                                measuredHeaderHeightPx = size.height
+                            }
+                        }
+                        .graphicsLayer {
+                            translationY = headerOffsetPx
+                        },
+                ) {
             // Dirty-state save bar
             AnimatedVisibility(
                 visible = isDirty,
@@ -777,6 +856,8 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                     }
                 }
             }
+                }
+            }
 
             val currentDraft = draftPreset
             if (currentDraft == null) {
@@ -911,56 +992,60 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                     BottomFadeChin(modifier = Modifier.align(Alignment.BottomCenter))
                 }
             } else {
-                // Four-tab segmented bar (pure black + bright specular border on active, zero grey)
-                Spacer(Modifier.height(14.dp))
+                // Sticky 4-tab bar: stays pinned on pure black right below top bar, never faded out!
                 val tabs = listOf("Prompts", "Regexes", "Samplers", "Export")
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = PureBlack,
-                    border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .background(PureBlack)
                         .padding(horizontal = 16.dp)
-                        .padding(bottom = 12.dp),
+                        .padding(top = 10.dp, bottom = 10.dp),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = PureBlack,
+                        border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        tabs.forEachIndexed { idx, label ->
-                            val isSelected = selectedTab == idx
-                            val tabShape = RoundedCornerShape(11.dp)
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(tabShape)
-                                    .background(if (isSelected) PureBlack else Color.Transparent)
-                                    .then(
-                                        if (isSelected) {
-                                            Modifier.border(1.dp, LiquidGlassTokens.SpecularBorderBrush, tabShape)
-                                        } else {
-                                            Modifier
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            tabs.forEachIndexed { idx, label ->
+                                val isSelected = selectedTab == idx
+                                val tabShape = RoundedCornerShape(11.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(tabShape)
+                                        .background(if (isSelected) PureBlack else Color.Transparent)
+                                        .then(
+                                            if (isSelected) {
+                                                Modifier.border(1.dp, LiquidGlassTokens.SpecularBorderBrush, tabShape)
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .clickable {
+                                            haptics.perform(HapticPattern.Pop)
+                                            selectedTab = idx
                                         }
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = label,
+                                        fontSize = 12.sp,
+                                        lineHeight = 14.sp,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (isSelected) Color.White else Color.White.copy(alpha = 0.56f),
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
-                                    .clickable {
-                                        haptics.perform(HapticPattern.Pop)
-                                        selectedTab = idx
-                                    }
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontSize = 12.sp,
-                                    lineHeight = 14.sp,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (isSelected) Color.White else Color.White.copy(alpha = 0.56f),
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                }
                             }
                         }
                     }

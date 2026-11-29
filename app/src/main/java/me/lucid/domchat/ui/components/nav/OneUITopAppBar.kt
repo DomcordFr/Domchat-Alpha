@@ -63,6 +63,7 @@ fun OneUITopAppBar(
     title: String,
     scrollBehavior: TopAppBarScrollBehavior,
     modifier: Modifier = Modifier,
+    showBottomFade: Boolean = true,
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
 ) {
@@ -202,35 +203,37 @@ fun OneUITopAppBar(
         }
 
         // Bottom fading gradient overlay: seamless smooth transition into content with subtle blur
-        val gradientAlpha = if (collapseProgress > 0.02f) {
-            ((collapseProgress - 0.02f) / 0.35f).coerceIn(0f, 1f)
-        } else {
-            0.15f
-        }
-        val fadeHeight = 64.dp
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-                .offset(y = fadeHeight)
-                .height(fadeHeight)
-                .domChatBlurEffect(
-                    containerColor = Color.Transparent,
-                    blurRadius = 12.dp
-                )
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color(0xFF000000).copy(alpha = gradientAlpha),
-                            Color(0xFF000000).copy(alpha = gradientAlpha * 0.85f),
-                            Color(0xFF000000).copy(alpha = gradientAlpha * 0.60f),
-                            Color(0xFF000000).copy(alpha = gradientAlpha * 0.35f),
-                            Color(0xFF000000).copy(alpha = gradientAlpha * 0.12f),
-                            Color.Transparent
+        if (showBottomFade) {
+            val gradientAlpha = if (collapseProgress > 0.02f) {
+                ((collapseProgress - 0.02f) / 0.35f).coerceIn(0f, 1f)
+            } else {
+                0.15f
+            }
+            val fadeHeight = 64.dp
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .offset(y = fadeHeight)
+                    .height(fadeHeight)
+                    .domChatBlurEffect(
+                        containerColor = Color.Transparent,
+                        blurRadius = 12.dp
+                    )
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color(0xFF000000).copy(alpha = gradientAlpha),
+                                Color(0xFF000000).copy(alpha = gradientAlpha * 0.85f),
+                                Color(0xFF000000).copy(alpha = gradientAlpha * 0.60f),
+                                Color(0xFF000000).copy(alpha = gradientAlpha * 0.35f),
+                                Color(0xFF000000).copy(alpha = gradientAlpha * 0.12f),
+                                Color.Transparent
+                            )
                         )
                     )
-                )
-        )
+            )
+        }
     }
 }
 
