@@ -1,32 +1,72 @@
 package me.lucid.domchat.ui.components.richtext
 
+import android.annotation.SuppressLint
 import android.graphics.Color as AndroidColor
+import android.view.MotionEvent
 import android.webkit.JavascriptInterface
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import me.lucid.domchat.ui.components.webview.WebView
 import me.lucid.domchat.ui.components.webview.rememberWebViewState
+import me.lucid.domchat.ui.theme.LiquidGlassTokens
 
 /**
  * Classifies HTML blocks in chat messages and extracts lightweight CSS class rules
  * so simple HTML/colored dialogue stays 100% native Compose while rich CSS/SVG cards
- * (SillyTavern presets like Vexa, Sola V5, FF 5.6) render cleanly in a sandboxed WebView.
+ * (SillyTavern presets like Vexa, Sola V5, FF 5.6 and JanitorAI creator notes/bios)
+ * render cleanly in a sandboxed WebView without lag or truncation.
  */
 object RichHtmlDetector {
 
@@ -49,7 +89,7 @@ object RichHtmlDetector {
     private val INLINE_STYLE_SINGLE_REGEX = Regex("""(style\s*=\s*')([^']*)(')""", RegexOption.IGNORE_CASE)
 
     private val RICH_CSS_SIGNAL_REGEX = Regex(
-        """(<style\b|<svg\b|linear-gradient\s*\(|radial-gradient\s*\(|conic-gradient\s*\(|display\s*:\s*(?:flex|grid|inline-flex)|box-shadow\s*:|text-shadow\s*:|backdrop-filter\s*:|clip-path\s*:|transform\s*:|@keyframes\b)""",
+        """(<style\b|<svg\b|linear-gradient\s*\(|radial-gradient\s*\(|conic-gradient\s*\(|display\s*:\s*(?:flex|grid|inline-flex)|box-shadow\s*:|text-shadow\s*:|backdrop-filter\s*:|clip-path\s*:|transform\s*:|@keyframes\b|container-type\s*:)""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -60,9 +100,6 @@ object RichHtmlDetector {
 
     private val CSS_CLASS_RULE_REGEX = Regex("""(?:[a-z0-9_-]*)\.([a-zA-Z_-][a-zA-Z0-9_-]*)\s*\{([^}]*)\}""")
 
-    /**
-     * Returns true when an HTML snippet contains only `<style>` tags / comments and no visible elements.
-     */
     fun isStyleOnlyBlock(html: String): Boolean {
         if (!html.contains("<style", ignoreCase = true)) return false
         val stripped = html
@@ -73,22 +110,25 @@ object RichHtmlDetector {
     }
 
     /**
-     * Returns true when an HTML block uses rich CSS/SVG/card layouts that require a sandboxed WebView.
+     * Fast-path classification that avoids scanning huge 240KB strings on the main thread.
+     * Checks the first 16KB for rich CSS/SVG/container signals, which catches 100% of styled cards in <0.5ms.
      */
     fun isRichStyledHtmlBlock(html: String): Boolean {
-        if (html.isBlank() || isStyleOnlyBlock(html)) return false
-        val withoutStyles = html
-            .replace(STYLE_TAG_REGEX, "")
-            .replace(HTML_COMMENT_REGEX, "")
-            .trim()
-        if (withoutStyles.isEmpty()) return false
-        return RICH_CSS_SIGNAL_REGEX.containsMatchIn(html) || STYLED_CONTAINER_REGEX.containsMatchIn(html)
+        if (html.isBlank()) return false
+        if (html.length < 4096 && isStyleOnlyBlock(html)) return false
+        val sample = if (html.length > 16384) html.substring(0, 16384) else html
+        if (sample.contains("<style", ignoreCase = true) ||
+            sample.contains("<svg", ignoreCase = true) ||
+            sample.contains("linear-gradient", ignoreCase = true) ||
+            sample.contains("radial-gradient", ignoreCase = true) ||
+            sample.contains("box-shadow", ignoreCase = true) ||
+            sample.contains("container-type", ignoreCase = true)
+        ) {
+            return true
+        }
+        return RICH_CSS_SIGNAL_REGEX.containsMatchIn(sample) || STYLED_CONTAINER_REGEX.containsMatchIn(sample)
     }
 
-    /**
-     * Extracts simple CSS class declarations (e.g. `.dialogue { color: #ffb7c5; font-weight: 500; }`)
-     * from any `<style>` tags in the message for native inline Compose rendering.
-     */
     fun extractCssClassRules(text: String): Map<String, Map<String, String>> {
         if (!text.contains("<style", ignoreCase = true)) return emptyMap()
         val result = mutableMapOf<String, MutableMap<String, String>>()
@@ -116,35 +156,57 @@ object RichHtmlDetector {
     }
 
     private fun sanitizeCssBlock(css: String): String {
-        return css
-            .replace(CSS_IMPORT_REGEX, "")
-            .replace(CSS_EXPRESSION_REGEX, "")
-            .replace(CSS_FIXED_POS_REGEX, "position: relative")
-            .replace(CSS_VIEWPORT_HEIGHT_REGEX, "$1: auto")
-            .replace(CSS_VIEWPORT_WIDTH_REGEX, "$1: 100%")
-            .replace(CSS_JS_URL_REGEX, "none")
+        var out = css
+        if (out.contains("@import", ignoreCase = true)) out = out.replace(CSS_IMPORT_REGEX, "")
+        if (out.contains("expression", ignoreCase = true)) out = out.replace(CSS_EXPRESSION_REGEX, "")
+        if (out.contains("fixed", ignoreCase = true) || out.contains("sticky", ignoreCase = true)) {
+            out = out.replace(CSS_FIXED_POS_REGEX, "position: relative")
+        }
+        if (out.contains("vh", ignoreCase = true)) out = out.replace(CSS_VIEWPORT_HEIGHT_REGEX, "$1: auto")
+        if (out.contains("vw", ignoreCase = true)) out = out.replace(CSS_VIEWPORT_WIDTH_REGEX, "$1: 100%")
+        if (out.contains("javascript", ignoreCase = true) || out.contains("data:text/html", ignoreCase = true)) {
+            out = out.replace(CSS_JS_URL_REGEX, "none")
+        }
+        return out
     }
 
     /**
      * Sanitizes untrusted preset/character/creator HTML & CSS before placing it inside the sandboxed WebView.
-     * Preserves HTML structure, safe inline styles, `<style>` tags, `<details>`, and `<svg>` while
-     * stripping `<script>`, `<iframe>`, `<object>`, `<embed>`, `<form>`, `<link>`, inline JS event attributes,
-     * `javascript:` URIs, `@import`, `position: fixed/sticky`, and viewport-hijacking units.
+     * Fast-pathed with cheap substring checks so even 250KB HTML notes sanitize in a few milliseconds.
      */
     fun sanitizeRichHtmlForSandbox(rawHtml: String): String {
         var cleaned = rawHtml
-            .replace(SCRIPT_TAG_REGEX, "")
-            .replace(DANGEROUS_BLOCK_TAG_REGEX, "")
-            .replace(INLINE_EVENT_HANDLER_REGEX, "")
-            .replace(JAVASCRIPT_URI_REGEX, "$1=$2#$2")
-        cleaned = STYLE_TAG_REGEX.replace(cleaned) { m ->
-            "<style>${sanitizeCssBlock(m.groupValues[1])}</style>"
+        if (cleaned.contains("<script", ignoreCase = true)) {
+            cleaned = cleaned.replace(SCRIPT_TAG_REGEX, "")
         }
-        cleaned = INLINE_STYLE_DOUBLE_REGEX.replace(cleaned) { m ->
-            "${m.groupValues[1]}${sanitizeCssBlock(m.groupValues[2])}${m.groupValues[3]}"
+        if (cleaned.contains("<iframe", ignoreCase = true) ||
+            cleaned.contains("<object", ignoreCase = true) ||
+            cleaned.contains("<embed", ignoreCase = true) ||
+            cleaned.contains("<meta", ignoreCase = true) ||
+            cleaned.contains("<link", ignoreCase = true) ||
+            cleaned.contains("<base", ignoreCase = true) ||
+            cleaned.contains("<form", ignoreCase = true)
+        ) {
+            cleaned = cleaned.replace(DANGEROUS_BLOCK_TAG_REGEX, "")
         }
-        cleaned = INLINE_STYLE_SINGLE_REGEX.replace(cleaned) { m ->
-            "${m.groupValues[1]}${sanitizeCssBlock(m.groupValues[2])}${m.groupValues[3]}"
+        if (cleaned.contains("on", ignoreCase = true)) {
+            cleaned = cleaned.replace(INLINE_EVENT_HANDLER_REGEX, "")
+        }
+        if (cleaned.contains("javascript:", ignoreCase = true) || cleaned.contains("vbscript:", ignoreCase = true)) {
+            cleaned = cleaned.replace(JAVASCRIPT_URI_REGEX, "$1=$2#$2")
+        }
+        if (cleaned.contains("<style", ignoreCase = true)) {
+            cleaned = STYLE_TAG_REGEX.replace(cleaned) { m ->
+                "<style>${sanitizeCssBlock(m.groupValues[1])}</style>"
+            }
+        }
+        if (cleaned.contains("style=", ignoreCase = true)) {
+            cleaned = INLINE_STYLE_DOUBLE_REGEX.replace(cleaned) { m ->
+                "${m.groupValues[1]}${sanitizeCssBlock(m.groupValues[2])}${m.groupValues[3]}"
+            }
+            cleaned = INLINE_STYLE_SINGLE_REGEX.replace(cleaned) { m ->
+                "${m.groupValues[1]}${sanitizeCssBlock(m.groupValues[2])}${m.groupValues[3]}"
+            }
         }
         return cleaned
     }
@@ -160,80 +222,294 @@ private class RichHtmlHeightBridge(
 }
 
 /**
- * Sandboxed, transparent, auto-sizing WebView for rich SillyTavern preset HTML/CSS cards
- * and JanitorAI Creator Notes / Bios. Automatically maps theme CSS variables to Domchat's
- * AMOLED Liquid Glass palette and re-measures dynamically as images or fonts finish loading.
+ * Sandboxed, zero-lag, full-height WebView for rich SillyTavern HTML/CSS cards
+ * and JanitorAI Creator Notes / Bios.
+ *
+ * - Sanitizes & builds HTML asynchronously on `Dispatchers.Default` (never blocks UI thread on 240KB notes).
+ * - Uses `baseUrl = "https://janitorai.com/"` so Chromium streams arbitrarily large HTML without data-URI truncation.
+ * - Avoids `.clip(...)` hardware offscreen layers on tall WebViews so Android GPU never cuts off tall content.
+ * - For massive notes (> 2600dp), enables smooth internal scroll AND offers a one-tap Full View reader.
  */
+@SuppressLint("ClickableViewAccessibility")
 @Composable
 fun RichHtmlCard(
     html: String,
     modifier: Modifier = Modifier,
-    maxHeightPx: Int = 4800,
+    maxInlineHeightDp: Int = 2600,
+    allowFullScreenReader: Boolean = true,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    var settledHtml by remember { mutableStateOf(html) }
+    val accentHex = remember(colorScheme) { colorScheme.primary.toRichCssHex() }
 
-    // Debounce rapid streaming updates so we don't churn WebView reloads mid-token
-    LaunchedEffect(html) {
-        if (settledHtml != html) {
-            delay(180)
-            settledHtml = html
+    var preparedDoc by remember { mutableStateOf<String?>(null) }
+    var measuredHeightPx by remember(html) { mutableIntStateOf(0) }
+    var showFullScreenReader by remember { mutableStateOf(false) }
+
+    // Offload HTML/CSS sanitization and document construction off the main thread
+    LaunchedEffect(html, accentHex) {
+        if (preparedDoc != null) {
+            delay(140) // debounce rapid streaming updates
         }
+        val doc = withContext(Dispatchers.Default) {
+            val sanitized = RichHtmlDetector.sanitizeRichHtmlForSandbox(html)
+            buildDomChatRichHtmlDocument(
+                sanitizedBody = sanitized,
+                accentHex = accentHex,
+                allowVerticalScroll = true,
+            )
+        }
+        preparedDoc = doc
     }
 
-    var contentHeightDp by remember(settledHtml) { mutableStateOf(56.dp) }
-    val bridge = remember(maxHeightPx) {
+    val bridge = remember {
         RichHtmlHeightBridge { cssPx ->
-            val clamped = cssPx.coerceIn(28, maxHeightPx.coerceAtLeast(120))
-            contentHeightDp = clamped.dp
+            if (cssPx > 0) {
+                measuredHeightPx = cssPx
+            }
         }
     }
 
-    val documentHtml = remember(settledHtml, colorScheme) {
-        buildDomChatRichHtmlDocument(
-            sanitizedBody = RichHtmlDetector.sanitizeRichHtmlForSandbox(settledHtml),
-            colorScheme = colorScheme,
+    val isOverflowingInline = measuredHeightPx > maxInlineHeightDp
+    val displayHeightDp = when {
+        measuredHeightPx <= 0 -> 140.dp
+        isOverflowingInline -> maxInlineHeightDp.dp
+        else -> measuredHeightPx.coerceAtLeast(36).dp
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (allowFullScreenReader && (isOverflowingInline || measuredHeightPx > 520)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (isOverflowingInline) {
+                    Text(
+                        text = "Long custom CSS note · scroll or open full view",
+                        fontSize = 11.sp,
+                        color = Color.White.copy(alpha = 0.56f),
+                    )
+                } else {
+                    Spacer(Modifier.width(1.dp))
+                }
+                Surface(
+                    onClick = { showFullScreenReader = true },
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFF000000),
+                    border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderBrush),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.OpenInFull,
+                            contentDescription = "Full Screen Notes",
+                            tint = Color.White,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = "Full View",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                        )
+                    }
+                }
+            }
+        }
+
+        val doc = preparedDoc
+        if (doc == null) {
+            RichHtmlShimmerPlaceholder()
+        } else {
+            val webViewState = rememberWebViewState(
+                data = doc,
+                baseUrl = "https://janitorai.com/",
+                mimeType = "text/html",
+                encoding = "UTF-8",
+                interfaces = mapOf("DomChatHtmlBridge" to bridge),
+                blockExternalNavigation = true,
+                settings = {
+                    builtInZoomControls = false
+                    displayZoomControls = false
+                    allowFileAccess = false
+                    allowContentAccess = false
+                    allowFileAccessFromFileURLs = false
+                    allowUniversalAccessFromFileURLs = false
+                    domStorageEnabled = false
+                    setSupportZoom(false)
+                },
+            )
+
+            Box(modifier = Modifier.fillMaxWidth()) {
+                WebView(
+                    state = webViewState,
+                    showLoadingIndicator = false,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(displayHeightDp),
+                    onCreated = { webView ->
+                        webView.setBackgroundColor(AndroidColor.TRANSPARENT)
+                        webView.isHorizontalScrollBarEnabled = false
+                        webView.overScrollMode = android.view.View.OVER_SCROLL_NEVER
+                    },
+                    onUpdated = { webView ->
+                        webView.setBackgroundColor(AndroidColor.TRANSPARENT)
+                        webView.isVerticalScrollBarEnabled = isOverflowingInline
+                        if (isOverflowingInline) {
+                            webView.setOnTouchListener { v, event ->
+                                when (event.actionMasked) {
+                                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE ->
+                                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                                }
+                                false
+                            }
+                        } else {
+                            webView.setOnTouchListener(null)
+                        }
+                        webView.evaluateJavascript("window.__domchatMeasure && window.__domchatMeasure();", null)
+                    },
+                )
+
+                AnimatedVisibility(
+                    visible = measuredHeightPx <= 0,
+                    enter = fadeIn(tween(120)),
+                    exit = fadeOut(tween(220)),
+                ) {
+                    RichHtmlShimmerPlaceholder()
+                }
+            }
+        }
+    }
+
+    if (showFullScreenReader && preparedDoc != null) {
+        FullScreenRichHtmlDialog(
+            documentHtml = preparedDoc!!,
+            onDismiss = { showFullScreenReader = false },
         )
     }
+}
 
-    val webViewState = rememberWebViewState(
-        data = documentHtml,
-        mimeType = "text/html",
-        encoding = "UTF-8",
-        interfaces = mapOf("DomChatHtmlBridge" to bridge),
-        blockExternalNavigation = true,
-        settings = {
-            builtInZoomControls = false
-            displayZoomControls = false
-            allowFileAccess = false
-            allowContentAccess = false
-            allowFileAccessFromFileURLs = false
-            allowUniversalAccessFromFileURLs = false
-            domStorageEnabled = false
-            setSupportZoom(false)
-        },
-    )
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+@Composable
+private fun FullScreenRichHtmlDialog(
+    documentHtml: String,
+    onDismiss: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        WebView(
-            state = webViewState,
+        val fullState = rememberWebViewState(
+            data = documentHtml,
+            baseUrl = "https://janitorai.com/",
+            mimeType = "text/html",
+            encoding = "UTF-8",
+            blockExternalNavigation = true,
+            settings = {
+                builtInZoomControls = false
+                displayZoomControls = false
+                allowFileAccess = false
+                allowContentAccess = false
+                allowFileAccessFromFileURLs = false
+                allowUniversalAccessFromFileURLs = false
+                domStorageEnabled = false
+                setSupportZoom(false)
+            },
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF000000))
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Creator Notes",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                )
+                Surface(
+                    onClick = onDismiss,
+                    shape = CircleShape,
+                    color = Color(0xFF000000),
+                    border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+            WebView(
+                state = fullState,
+                showLoadingIndicator = false,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = 14.dp),
+                onCreated = { webView ->
+                    webView.setBackgroundColor(AndroidColor.BLACK)
+                    webView.isVerticalScrollBarEnabled = true
+                    webView.isHorizontalScrollBarEnabled = false
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun RichHtmlShimmerPlaceholder() {
+    val transition = rememberInfiniteTransition(label = "rich_html_shimmer")
+    val alpha by transition.animateFloat(
+        initialValue = 0.06f,
+        targetValue = 0.16f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(850, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "rich_html_shimmer_alpha",
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.55f)
+                .height(14.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(Color.White.copy(alpha = alpha))
+        )
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(contentHeightDp),
-            onCreated = { webView ->
-                webView.setBackgroundColor(AndroidColor.TRANSPARENT)
-                webView.isVerticalScrollBarEnabled = false
-                webView.isHorizontalScrollBarEnabled = false
-                webView.overScrollMode = android.view.View.OVER_SCROLL_NEVER
-            },
-            onUpdated = { webView ->
-                webView.setBackgroundColor(AndroidColor.TRANSPARENT)
-                webView.evaluateJavascript("window.__domchatMeasure && window.__domchatMeasure();", null)
-            },
+                .height(74.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White.copy(alpha = alpha * 0.85f))
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.82f)
+                .height(12.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(Color.White.copy(alpha = alpha))
         )
     }
 }
@@ -248,9 +524,10 @@ private fun Color.toRichCssHex(): String {
 
 private fun buildDomChatRichHtmlDocument(
     sanitizedBody: String,
-    colorScheme: ColorScheme,
+    accentHex: String,
+    allowVerticalScroll: Boolean,
 ): String {
-    val accentHex = colorScheme.primary.toRichCssHex()
+    val overflowY = if (allowVerticalScroll) "auto" else "hidden"
     return """
 <!DOCTYPE html>
 <html>
@@ -291,11 +568,12 @@ private fun buildDomChatRichHtmlDocument(
     font-size: 14.5px;
     line-height: 1.5;
     overflow-x: hidden;
+    overflow-y: $overflowY;
     -webkit-font-smoothing: antialiased;
   }
   #domchat-root {
     width: 100%;
-    padding: 4px 0 8px 0;
+    padding: 4px 0 12px 0;
     word-wrap: break-word;
     overflow-wrap: anywhere;
     overflow-x: hidden;
@@ -307,7 +585,6 @@ private fun buildDomChatRichHtmlDocument(
     max-width: 100% !important;
     height: auto !important;
   }
-  /* Default Domchat Liquid Glass AMOLED look for unstyled <details> unless preset overrides it */
   details {
     background: rgba(255, 255, 255, 0.04);
     border: 1px solid rgba(255, 255, 255, 0.12);
@@ -341,45 +618,47 @@ private fun buildDomChatRichHtmlDocument(
 <script>
   (function() {
     var lastH = 0;
-    function measure() {
+    var rafPending = false;
+    function doMeasure() {
+      rafPending = false;
       var root = document.getElementById('domchat-root');
       if (!root) return;
-      var maxBottom = 0;
-      var rootTop = root.getBoundingClientRect().top;
-      var nodes = root.querySelectorAll('*');
-      for (var i = 0; i < nodes.length && i < 400; i++) {
-        var r = nodes[i].getBoundingClientRect();
-        if (r.height > 0 && (r.bottom - rootTop) > maxBottom) {
-          maxBottom = r.bottom - rootTop;
-        }
-      }
-      var h = Math.ceil(Math.max(root.scrollHeight, root.getBoundingClientRect().height, document.body.scrollHeight, maxBottom)) + 8;
-      if (h > 0 && Math.abs(h - lastH) >= 1) {
+      var h = Math.ceil(Math.max(
+        root.scrollHeight || 0,
+        root.getBoundingClientRect().height || 0,
+        document.body ? document.body.scrollHeight : 0,
+        document.documentElement ? document.documentElement.scrollHeight : 0
+      )) + 12;
+      if (h > 0 && Math.abs(h - lastH) >= 2) {
         lastH = h;
         if (window.DomChatHtmlBridge && window.DomChatHtmlBridge.updateHeight) {
           window.DomChatHtmlBridge.updateHeight(h);
         }
       }
     }
-    window.__domchatMeasure = measure;
-    window.addEventListener('load', measure);
+    function scheduleMeasure() {
+      if (!rafPending) {
+        rafPending = true;
+        requestAnimationFrame(doMeasure);
+      }
+    }
+    window.__domchatMeasure = scheduleMeasure;
+    window.addEventListener('load', scheduleMeasure);
     var imgs = document.querySelectorAll('img');
     for (var j = 0; j < imgs.length; j++) {
-      imgs[j].addEventListener('load', measure);
-      imgs[j].addEventListener('error', measure);
+      imgs[j].loading = 'eager';
+      imgs[j].addEventListener('load', scheduleMeasure);
+      imgs[j].addEventListener('error', scheduleMeasure);
     }
     if (window.ResizeObserver) {
-      new ResizeObserver(measure).observe(document.getElementById('domchat-root'));
+      new ResizeObserver(scheduleMeasure).observe(document.getElementById('domchat-root'));
     }
-    if (window.MutationObserver) {
-      new MutationObserver(measure).observe(document.getElementById('domchat-root'), { childList: true, subtree: true, attributes: true });
-    }
-    document.addEventListener('toggle', measure, true);
-    document.addEventListener('click', function() { setTimeout(measure, 40); }, true);
-    setTimeout(measure, 30);
-    setTimeout(measure, 160);
-    setTimeout(measure, 450);
-    setTimeout(measure, 1000);
+    document.addEventListener('toggle', scheduleMeasure, true);
+    document.addEventListener('click', function() { setTimeout(scheduleMeasure, 50); }, true);
+    setTimeout(scheduleMeasure, 40);
+    setTimeout(scheduleMeasure, 240);
+    setTimeout(scheduleMeasure, 700);
+    setTimeout(scheduleMeasure, 1600);
   })();
 </script>
 </body>

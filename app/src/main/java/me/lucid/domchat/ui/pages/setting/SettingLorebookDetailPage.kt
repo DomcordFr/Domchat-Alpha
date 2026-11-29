@@ -117,7 +117,7 @@ import me.lucid.domchat.ui.components.nav.OneUITopAppBar
 import me.lucid.domchat.ui.components.ui.AutoSaveIndicator
 import me.lucid.domchat.ui.components.ui.FormItem
 import me.lucid.domchat.ui.components.ui.DebouncedTextField
-import me.lucid.domchat.ui.components.ui.DomChatGlassSwitch
+import me.lucid.domchat.ui.components.ui.HapticSwitch
 import me.lucid.domchat.ui.components.ui.ItemPosition
 import me.lucid.domchat.ui.components.ui.PhysicsSwipeToDelete
 import me.lucid.domchat.ui.components.ui.Select
@@ -1784,7 +1784,7 @@ private fun LorebookToggleRow(
             )
         }
         Spacer(Modifier.width(10.dp))
-        DomChatGlassSwitch(
+        HapticSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
         )
@@ -2243,7 +2243,7 @@ private fun AssistantLorebookToggleSheet(
                             overflow = TextOverflow.Ellipsis
                         )
 
-                        DomChatGlassSwitch(
+                        HapticSwitch(
                             checked = isEnabled,
                             onCheckedChange = { newEnabled ->
                                 val newIds = if (newEnabled) {

@@ -61,7 +61,7 @@ import me.lucid.domchat.data.model.AssistantAffectScope
 import me.lucid.domchat.data.model.AssistantRegex
 import me.lucid.domchat.data.model.PresetRegexRule
 import me.lucid.domchat.ui.components.ui.DebouncedTextField
-import me.lucid.domchat.ui.components.ui.DomChatGlassSwitch
+import me.lucid.domchat.ui.components.ui.HapticSwitch
 import me.lucid.domchat.ui.components.ui.SentenceCapitalizationKeyboardOptions
 import me.lucid.domchat.ui.components.ui.ToastType
 import me.lucid.domchat.ui.context.LocalToaster
@@ -412,7 +412,7 @@ private fun RegexEditorCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                DomChatGlassSwitch(
+                HapticSwitch(
                     checked = regex.enabled,
                     onCheckedChange = { enabled ->
                         onUpdate(assistant.copy(regexes = assistant.regexes.mapIndexed { i, r -> if (i == index) r.copy(enabled = enabled) else r }))
@@ -568,7 +568,7 @@ private fun RegexEditorCard(
                                 )
                             }
                             Spacer(Modifier.width(8.dp))
-                            DomChatGlassSwitch(
+                            HapticSwitch(
                                 checked = regex.visualOnly,
                                 onCheckedChange = { checked ->
                                     onUpdate(assistant.copy(regexes = assistant.regexes.mapIndexed { i, r -> if (i == index) r.copy(visualOnly = checked) else r }))

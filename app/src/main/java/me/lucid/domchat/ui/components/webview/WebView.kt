@@ -89,6 +89,7 @@ internal class MyWebViewClient(private val state: WebViewState) : WebViewClient(
 fun WebView(
     state: WebViewState,
     modifier: Modifier = Modifier,
+    showLoadingIndicator: Boolean = true,
     onCreated: (WebView) -> Unit = {},
     onUpdated: (WebView) -> Unit = {},
 ) {
@@ -197,7 +198,7 @@ fun WebView(
         )
 
         // Loading Progress Indicator
-        if (state.isLoading) {
+        if (showLoadingIndicator && state.isLoading) {
             LinearProgressIndicator(
                 progress = { state.loadingProgress },
                 modifier = Modifier.fillMaxWidth()

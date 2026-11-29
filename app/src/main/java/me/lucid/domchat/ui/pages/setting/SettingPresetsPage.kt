@@ -75,6 +75,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -90,6 +91,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -118,9 +120,12 @@ import me.lucid.domchat.ui.components.chat.presetBlockTagLabel
 import me.lucid.domchat.ui.components.nav.BackButton
 import me.lucid.domchat.ui.components.nav.OneUITopAppBar
 import me.lucid.domchat.ui.components.ui.DomChatDestructiveConfirmDialog
-import me.lucid.domchat.ui.components.ui.DomChatGlassSwitch
 import me.lucid.domchat.ui.components.ui.DomChatSlider
+import me.lucid.domchat.ui.components.ui.HapticSwitch
+import me.lucid.domchat.ui.components.ui.ItemPosition
+import me.lucid.domchat.ui.components.ui.PhysicsSwipeToDelete
 import me.lucid.domchat.ui.components.ui.SentenceCapitalizationKeyboardOptions
+import me.lucid.domchat.ui.components.ui.ToastAction
 import me.lucid.domchat.ui.components.ui.ToastType
 import me.lucid.domchat.ui.context.LocalToaster
 import me.lucid.domchat.ui.hooks.HapticPattern
@@ -1001,6 +1006,28 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                                     haptics.perform(HapticPattern.Pop)
                                     editingBlock = block
                                 },
+                                onDeleteBlock = { deletedBlock, originalIndex ->
+                                    val cur = draftPreset ?: return@PromptStackTabContent
+                                    draftPreset = cur.copy(
+                                        prompts = cur.prompts.filterNot { it.identifier == deletedBlock.identifier }
+                                    )
+                                    toaster.show(
+                                        message = "Removed \"${deletedBlock.name}\"",
+                                        type = ToastType.Info,
+                                        action = ToastAction(
+                                            label = "Undo",
+                                            onClick = {
+                                                val latest = draftPreset ?: return@ToastAction
+                                                if (latest.prompts.none { it.identifier == deletedBlock.identifier }) {
+                                                    val restored = latest.prompts.toMutableList().apply {
+                                                        add(originalIndex.coerceIn(0, size), deletedBlock)
+                                                    }
+                                                    draftPreset = latest.copy(prompts = restored)
+                                                }
+                                            },
+                                        ),
+                                    )
+                                },
                                 onAddBlock = {
                                     haptics.perform(HapticPattern.Pop)
                                     showAddBlockDialog = true
@@ -1561,14 +1588,25 @@ private fun PromptStackTabContent(
     onCommitOrder: (List<PresetPromptBlock>) -> Unit,
     onToggleBlock: (String, Boolean) -> Unit,
     onEditBlock: (PresetPromptBlock) -> Unit,
+    onDeleteBlock: (PresetPromptBlock, Int) -> Unit,
     onAddBlock: () -> Unit,
     onSave: () -> Unit,
 ) {
     val haptics = rememberPremiumHaptics()
+    val density = LocalDensity.current
     val lazyListState = rememberLazyListState()
 
     var orderedPrompts by remember(currentDraft.id) { mutableStateOf(currentDraft.prompts) }
     var isReordering by remember { mutableStateOf(false) }
+
+    // Swipe-to-delete neighbor physics matching SettingProviderPage
+    var draggingIndex by remember { mutableIntStateOf(-1) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    var isUnlocked by remember { mutableStateOf(false) }
+    var neighborsUnlocked by remember { mutableStateOf(false) }
+    if (dragOffset == 0f && neighborsUnlocked) {
+        neighborsUnlocked = false
+    }
 
     LaunchedEffect(currentDraft.prompts, isReordering) {
         if (!isReordering) {
@@ -1608,7 +1646,7 @@ private fun PromptStackTabContent(
                 color = Color.White.copy(alpha = 0.88f),
             )
             Text(
-                text = "Hold handle to reorder",
+                text = "Hold handle to reorder · Swipe to delete",
                 fontSize = 11.sp,
                 color = Color.White.copy(alpha = 0.48f),
             )
@@ -1625,98 +1663,141 @@ private fun PromptStackTabContent(
                     .fillMaxSize()
                     .fadeEdges(topProgress = topFadeProgress, fadeHeight = 44f),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 116.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 itemsIndexed(
                     items = orderedPrompts,
                     key = { _, block -> block.identifier },
-                ) { _, block ->
+                ) { index, block ->
+                    val isCoreHistory = block.identifier == StandardPresetMarkers.CHAT_HISTORY
+                    val position = when {
+                        orderedPrompts.size == 1 -> ItemPosition.ONLY
+                        index == 0 -> ItemPosition.FIRST
+                        index == orderedPrompts.lastIndex -> ItemPosition.LAST
+                        else -> ItemPosition.MIDDLE
+                    }
+                    val thresholdPx = with(density) { 35.dp.toPx() }
+                    if (draggingIndex >= 0 && !neighborsUnlocked && kotlin.math.abs(dragOffset) >= thresholdPx) {
+                        neighborsUnlocked = true
+                    }
+                    val shouldNeighborFollow = draggingIndex >= 0 &&
+                        draggingIndex != index &&
+                        !isUnlocked &&
+                        !neighborsUnlocked
+                    val neighborOffset = if (shouldNeighborFollow) {
+                        when (kotlin.math.abs(index - draggingIndex)) {
+                            1 -> dragOffset * 0.35f
+                            2 -> dragOffset * 0.12f
+                            else -> 0f
+                        }
+                    } else 0f
+
                     ReorderableItem(
                         state = reorderableState,
                         key = block.identifier,
                     ) { isDragging ->
-                        val isCoreHistory = block.identifier == StandardPresetMarkers.CHAT_HISTORY
-                        val rowShape = RoundedCornerShape(16.dp)
-                        Surface(
-                            onClick = { if (!isReordering) onEditBlock(block) },
-                            shape = rowShape,
-                            color = PureBlack,
-                            border = BorderStroke(
-                                width = if (isDragging) 1.dp else 0.5.dp,
-                                brush = if (isDragging) LiquidGlassTokens.SpecularBorderBrush else SettingCardBorder,
-                            ),
+                        PhysicsSwipeToDelete(
+                            position = position,
+                            deleteEnabled = !isCoreHistory,
+                            neighborOffset = neighborOffset,
+                            onDragProgress = { offset, unlocked ->
+                                draggingIndex = index
+                                dragOffset = offset
+                                isUnlocked = unlocked
+                            },
+                            onDragEnd = {
+                                if (draggingIndex == index) {
+                                    draggingIndex = -1
+                                    dragOffset = 0f
+                                }
+                            },
+                            onDelete = {
+                                orderedPrompts = orderedPrompts.filterNot { it.identifier == block.identifier }
+                                onDeleteBlock(block, index)
+                            },
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .scale(if (isDragging) 0.95f else 1f),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 60.dp)
-                                    .padding(start = 2.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                .scale(if (isDragging) 0.95f else 1f)
+                                .fillMaxWidth(),
+                        ) { animatedShape ->
+                            Surface(
+                                onClick = { if (!isReordering) onEditBlock(block) },
+                                shape = animatedShape,
+                                color = PureBlack,
+                                border = BorderStroke(
+                                    width = if (isDragging) 1.dp else 0.5.dp,
+                                    brush = if (isDragging) LiquidGlassTokens.SpecularBorderBrush else SettingCardBorder,
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
-                                IconButton(
-                                    onClick = {},
-                                    modifier = Modifier.longPressDraggableHandle(
-                                        onDragStarted = {
-                                            isReordering = true
-                                            haptics.perform(HapticPattern.Pop)
-                                        },
-                                        onDragStopped = {
-                                            haptics.perform(HapticPattern.Thud)
-                                            isReordering = false
-                                            if (orderedPrompts != currentDraft.prompts) {
-                                                onCommitOrder(orderedPrompts)
-                                            }
-                                        },
-                                    ),
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 60.dp)
+                                        .padding(start = 2.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DragIndicator,
-                                        contentDescription = "Drag to reorder",
-                                        tint = Color.White.copy(alpha = 0.58f),
-                                    )
-                                }
-                                PresetMiniTag(presetBlockTagLabel(block))
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    Text(
-                                        text = block.name,
-                                        fontSize = 13.5.sp,
-                                        lineHeight = 17.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (block.enabled) Color.White else Color.White.copy(alpha = 0.45f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    val sub = if (block.marker) {
-                                        StandardPresetMarkers.subtitleForMarker(block.identifier)
-                                    } else if (block.injectionPosition == PresetBlockPosition.IN_CHAT_DEPTH) {
-                                        "In-Chat @ Depth ${block.injectionDepth} · ${block.role.name.lowercase().replaceFirstChar { it.uppercase() }}"
-                                    } else {
-                                        block.content.replace('\n', ' ').trim().ifBlank { "Tap to add instructions" }
+                                    IconButton(
+                                        onClick = {},
+                                        modifier = Modifier.longPressDraggableHandle(
+                                            onDragStarted = {
+                                                isReordering = true
+                                                haptics.perform(HapticPattern.Pop)
+                                            },
+                                            onDragStopped = {
+                                                haptics.perform(HapticPattern.Thud)
+                                                isReordering = false
+                                                if (orderedPrompts != currentDraft.prompts) {
+                                                    onCommitOrder(orderedPrompts)
+                                                }
+                                            },
+                                        ),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DragIndicator,
+                                            contentDescription = "Drag to reorder",
+                                            tint = Color.White.copy(alpha = 0.58f),
+                                        )
                                     }
-                                    Text(
-                                        text = sub,
-                                        fontSize = 11.5.sp,
-                                        lineHeight = 14.5.sp,
-                                        color = Color.White.copy(alpha = 0.52f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                Spacer(Modifier.width(4.dp))
-                                if (isCoreHistory) {
-                                    PresetMiniTag("Core")
-                                } else {
-                                    DomChatGlassSwitch(
-                                        checked = block.enabled,
-                                        onCheckedChange = { enabled -> onToggleBlock(block.identifier, enabled) },
-                                    )
+                                    PresetMiniTag(presetBlockTagLabel(block))
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            text = block.name,
+                                            fontSize = 13.5.sp,
+                                            lineHeight = 17.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (block.enabled) Color.White else Color.White.copy(alpha = 0.45f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        val sub = if (block.marker) {
+                                            StandardPresetMarkers.subtitleForMarker(block.identifier)
+                                        } else if (block.injectionPosition == PresetBlockPosition.IN_CHAT_DEPTH) {
+                                            "In-Chat @ Depth ${block.injectionDepth} · ${block.role.name.lowercase().replaceFirstChar { it.uppercase() }}"
+                                        } else {
+                                            block.content.replace('\n', ' ').trim().ifBlank { "Tap to add instructions" }
+                                        }
+                                        Text(
+                                            text = sub,
+                                            fontSize = 11.5.sp,
+                                            lineHeight = 14.5.sp,
+                                            color = Color.White.copy(alpha = 0.52f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(4.dp))
+                                    if (isCoreHistory) {
+                                        PresetMiniTag("Core")
+                                    } else {
+                                        HapticSwitch(
+                                            checked = block.enabled,
+                                            onCheckedChange = { enabled -> onToggleBlock(block.identifier, enabled) },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1802,7 +1883,7 @@ private fun SamplersAndFormattingTab(
                         subtitle = "When off, each character's own model settings are used",
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                         trailing = {
-                            DomChatGlassSwitch(
+                            HapticSwitch(
                                 checked = samplers.enabled,
                                 onCheckedChange = { enabled ->
                                     onUpdateDraft(currentDraft.copy(samplers = samplers.copy(enabled = enabled)))
@@ -2411,7 +2492,7 @@ private fun PromptBlockEditorDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text("Include in prompt", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White)
-                            DomChatGlassSwitch(checked = enabled, onCheckedChange = { enabled = it })
+                            HapticSwitch(checked = enabled, onCheckedChange = { enabled = it })
                         }
                     }
                 }
@@ -2934,7 +3015,7 @@ private fun ToggleableSamplerSlider(
                 )
             }
             Spacer(Modifier.width(8.dp))
-            DomChatGlassSwitch(
+            HapticSwitch(
                 checked = value != null,
                 onCheckedChange = onToggle,
             )
@@ -3003,7 +3084,7 @@ private fun ToggleableIntSamplerSlider(
                 )
             }
             Spacer(Modifier.width(8.dp))
-            DomChatGlassSwitch(
+            HapticSwitch(
                 checked = value != null,
                 onCheckedChange = onToggle,
             )
@@ -3424,7 +3505,7 @@ private fun PresetRegexRuleCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            DomChatGlassSwitch(
+            HapticSwitch(
                 checked = rule.enabled,
                 onCheckedChange = onToggle,
             )
