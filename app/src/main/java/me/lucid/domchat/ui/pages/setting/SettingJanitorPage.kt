@@ -149,6 +149,18 @@ import me.lucid.domchat.ui.hooks.rememberPremiumHaptics
 import me.lucid.domchat.ui.pages.assistant.AssistantVM
 import me.lucid.domchat.ui.components.chat.formatRoleplayTextWithCdnImages
 import me.lucid.domchat.ui.components.chat.cleanHtmlImgToMarkdown
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.runtime.derivedStateOf
+import me.lucid.domchat.data.datastore.SavedJanitorCreator
+import me.lucid.domchat.ui.components.richtext.RichHtmlCard
+import me.lucid.domchat.ui.components.richtext.RichHtmlDetector
+import me.lucid.domchat.ui.modifier.fadeEdges
 import me.lucid.domchat.ui.components.richtext.MarkdownBlock
 import me.lucid.domchat.ui.components.richtext.SimpleHtmlBlock
 import me.lucid.domchat.ui.components.richtext.ZoomableAsyncImage
@@ -168,6 +180,9 @@ data class JanitorCharacter(
     @SerialName("name") val name: String,
     @SerialName("creator") val creator: String? = null,
     @SerialName("creator_name") val creatorName: String? = null,
+    @SerialName("creatorId") val creatorId: String? = null,
+    @SerialName("creator_id") val creatorIdSnake: String? = null,
+    @SerialName("creatorVerified") val creatorVerified: Boolean = false,
     @SerialName("bio") val bio: String? = null,
     @SerialName("description") val description: String? = null,
     @SerialName("character_version") val characterVersion: String? = null,
@@ -177,7 +192,21 @@ data class JanitorCharacter(
     @SerialName("systemPrompt") val systemPrompt: String? = null,
     @SerialName("firstMessage") val firstMessage: String? = null,
     @SerialName("alternateGreetings") val alternateGreetings: List<String> = emptyList(),
+    @SerialName("chatCount") val chatCount: Long = 0L,
+    @SerialName("messageCount") val messageCount: Long = 0L,
+    @SerialName("totalTokens") val totalTokens: Int = 0,
+    @SerialName("isNsfw") val isNsfw: Boolean = true,
+    @SerialName("createdAt") val createdAt: String? = null,
 )
+
+internal fun JanitorCharacter.resolvedCreatorId(): String =
+    (creatorId ?: creatorIdSnake).orEmpty().trim()
+
+internal fun JanitorCharacter.resolvedCreatorName(): String =
+    (creator ?: creatorName).orEmpty().trim()
+
+internal fun JanitorCharacter.resolvedAvatarUrl(): String =
+    resolveAvatarUrl(avatarHash ?: avatarHash2)
 
 @Serializable
 data class JanitorListResponse(
@@ -193,6 +222,8 @@ data class JanitorExtractResponse(
     @SerialName("name") val name: String? = null,
     @SerialName("creator") val creator: String? = null,
     @SerialName("creator_name") val creatorName: String? = null,
+    @SerialName("creatorId") val creatorId: String? = null,
+    @SerialName("creatorVerified") val creatorVerified: Boolean = false,
     @SerialName("bio") val bio: String? = null,
     @SerialName("description") val description: String? = null,
     @SerialName("clean_description") val cleanDescription: String? = null,
@@ -206,6 +237,12 @@ data class JanitorExtractResponse(
     @SerialName("alternateGreetings") val alternateGreetings: List<String> = emptyList(),
     @SerialName("avatar") val avatarHash: String? = null,
     @SerialName("avatar_hash") val avatarHash2: String? = null,
+    @SerialName("chatCount") val chatCount: Long = 0L,
+    @SerialName("messageCount") val messageCount: Long = 0L,
+    @SerialName("permanentTokens") val permanentTokens: Int = 0,
+    @SerialName("temporaryTokens") val temporaryTokens: Int = 0,
+    @SerialName("totalTokens") val totalTokens: Int = 0,
+    @SerialName("isNsfw") val isNsfw: Boolean = true,
 )
 
 private fun resolveAvatarUrl(raw: String?): String =
@@ -296,8 +333,60 @@ fun SettingJanitorPage() {
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    val tabs = listOf("Trending 24h", "Trending", "Search")
-    var selectedTab by remember { mutableStateOf(0) }
+    var hubTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Bots, 1 = Creators, 2 = Following
+    var activeCreatorProfile by remember { mutableStateOf<JanitorProfileTarget?>(null) }
+
+    val followedCreators = settings.displaySetting.followedJanitorCreators
+    val blockedCreators = settings.displaySetting.blockedJanitorCreators
+
+    fun toggleFollowCreator(creator: SavedJanitorCreator) {
+        val already = followedCreators.any { isCreatorMatch(it, creator.id, creator.name) }
+        val updatedFollowed = if (already) {
+            followedCreators.filterNot { isCreatorMatch(it, creator.id, creator.name) }
+        } else {
+            followedCreators + creator
+        }
+        val updatedBlocked = if (!already) {
+            blockedCreators.filterNot { isCreatorMatch(it, creator.id, creator.name) }
+        } else blockedCreators
+        assistantVM.updateSettings(
+            settings.copy(
+                displaySetting = settings.displaySetting.copy(
+                    followedJanitorCreators = updatedFollowed,
+                    blockedJanitorCreators = updatedBlocked,
+                )
+            )
+        )
+        toaster.show(
+            message = if (already) "Unfollowed ${creator.name}" else "Following ${creator.name}",
+            type = ToastType.Info,
+        )
+    }
+
+    fun toggleBlockCreator(creator: SavedJanitorCreator) {
+        val already = blockedCreators.any { isCreatorMatch(it, creator.id, creator.name) }
+        val updatedBlocked = if (already) {
+            blockedCreators.filterNot { isCreatorMatch(it, creator.id, creator.name) }
+        } else {
+            blockedCreators + creator
+        }
+        val updatedFollowed = if (!already) {
+            followedCreators.filterNot { isCreatorMatch(it, creator.id, creator.name) }
+        } else followedCreators
+        assistantVM.updateSettings(
+            settings.copy(
+                displaySetting = settings.displaySetting.copy(
+                    followedJanitorCreators = updatedFollowed,
+                    blockedJanitorCreators = updatedBlocked,
+                )
+            )
+        )
+        toaster.show(
+            message = if (already) "Unblocked ${creator.name}" else "Blocked ${creator.name}",
+            type = ToastType.Info,
+        )
+    }
+
     var searchQuery by remember { mutableStateOf("") }
 
     var browseState by remember { mutableStateOf<JanitorLoadState>(JanitorLoadState.Loading) }
@@ -343,11 +432,16 @@ fun SettingJanitorPage() {
 
     val sortedFilteredItems: List<JanitorCharacter> = when (activeState) {
         is JanitorLoadState.Success -> {
+            val unblocked = activeState.items.filterNot { ch ->
+                val cid = ch.resolvedCreatorId()
+                val cname = ch.resolvedCreatorName()
+                blockedCreators.any { isCreatorMatch(it, cid, cname) }
+            }
             val normalizedFilterTags = filterTags.map { normalizeTag(it) }.toSet()
             val items = if (normalizedFilterTags.isEmpty()) {
-                activeState.items
+                unblocked
             } else {
-                activeState.items.filter { character ->
+                unblocked.filter { character ->
                     val charNormalizedTags = character.tags.map { normalizeTag(it) }.toSet()
                     normalizedFilterTags.all { it in charNormalizedTags }
                 }
@@ -451,6 +545,8 @@ fun SettingJanitorPage() {
                                     id = extract.id ?: "",
                                     name = extract.name ?: "Imported Character",
                                     creator = extract.creator ?: extract.creatorName,
+                                    creatorId = extract.creatorId,
+                                    creatorVerified = extract.creatorVerified,
                                     bio = extract.bio,
                                     description = extract.description,
                                     characterVersion = extract.characterVersion,
@@ -459,6 +555,10 @@ fun SettingJanitorPage() {
                                     systemPrompt = extract.systemPrompt,
                                     firstMessage = extract.firstMessage,
                                     alternateGreetings = extract.alternateGreetings,
+                                    chatCount = extract.chatCount,
+                                    messageCount = extract.messageCount,
+                                    totalTokens = extract.totalTokens,
+                                    isNsfw = extract.isNsfw,
                                 )
                             ))
                         }
@@ -504,23 +604,22 @@ fun SettingJanitorPage() {
         }
     }
 
-    LaunchedEffect(selectedTab, feedMode) {
+    LaunchedEffect(feedMode) {
         isTabSwitching = true
         page = 1
         try {
-            if (selectedTab != 2) {
-                val tab = when (feedMode) {
-                    "Popular" -> "popular"
-                    "Trending" -> "trending"
-                    "Trending 24h" -> "24h"
-                    else -> "latest"
-                }
-                loadBrowse(tab, page)
-            } else if (searchQuery.isBlank()) {
-                searchState = JanitorLoadState.Success(emptyList())
+            val tab = when (feedMode) {
+                "Popular" -> "popular"
+                "Trending" -> "trending"
+                "Trending 24h" -> "24h"
+                else -> "latest"
             }
+            loadBrowse(tab, page)
         } finally {
             isTabSwitching = false
+        }
+        if (searchQuery.isNotBlank()) {
+            loadSearch()
         }
     }
 
@@ -535,13 +634,7 @@ fun SettingJanitorPage() {
         }
     }
 
-    // Re-trigger search when feedMode changes if there is an active query
-    LaunchedEffect(feedMode) {
-        if (searchQuery.isNotBlank()) {
-            loadSearch()
-        }
-    }
-
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = Color(0xFF000000),
         topBar = {
@@ -555,17 +648,102 @@ fun SettingJanitorPage() {
     ) { innerPadding ->
         Column(
             modifier = Modifier
-                .padding(innerPadding)
+                .padding(top = innerPadding.calculateTopPadding())
                 .fillMaxSize(),
         ) {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
+            // 3-Tab JanitorAI Hub Segmented Bar (Bots | Creators | Following)
+            val mainHubTabs = listOf(
+                "Bots",
+                "Creators",
+                if (followedCreators.isNotEmpty()) "Following (${followedCreators.size})" else "Following",
+            )
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Color(0xFF000000),
+                border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 8.dp, bottom = 12.dp),
             ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    mainHubTabs.forEachIndexed { idx, label ->
+                        val isSelected = hubTab == idx
+                        val pillShape = RoundedCornerShape(11.dp)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(pillShape)
+                                .background(if (isSelected) Color(0xFF000000) else Color.Transparent)
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.border(1.dp, LiquidGlassTokens.SpecularBorderBrush, pillShape)
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .clickable {
+                                    haptics.perform(HapticPattern.Pop)
+                                    hubTab = idx
+                                }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 12.5.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) Color.White else Color.White.copy(alpha = 0.56f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+
+            AnimatedContent(
+                targetState = hubTab,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                transitionSpec = {
+                    val forward = targetState > initialState
+                    (slideInHorizontally(spring(dampingRatio = 0.86f, stiffness = 360f)) { if (forward) it / 3 else -it / 3 } + fadeIn(tween(180))) togetherWith
+                        (slideOutHorizontally(spring(dampingRatio = 0.86f, stiffness = 360f)) { if (forward) -it / 3 else it / 3 } + fadeOut(tween(140)))
+                },
+                label = "janitor_hub_main_tabs",
+            ) { currentHubTab ->
+                when (currentHubTab) {
+                    0 -> {
+                        val botsGridState = rememberLazyGridState()
+                        val botsCanScrollBack by remember { derivedStateOf { botsGridState.canScrollBackward } }
+                        val botsTopFade by animateFloatAsState(
+                            targetValue = if (botsCanScrollBack) 1f else 0f,
+                            animationSpec = tween(200),
+                            label = "bots_top_fade",
+                        )
+                        Box(modifier = Modifier.fillMaxSize()) {
+                        LazyVerticalGrid(
+                            state = botsGridState,
+                            columns = GridCells.Fixed(2),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .fadeEdges(topProgress = botsTopFade, fadeHeight = 44f),
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = 2.dp,
+                                bottom = 116.dp + innerPadding.calculateBottomPadding(),
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
                     // Header items: scroll away with cards (only OneUITopAppBar stays sticky)
                     item(
                         span = { GridItemSpan(maxLineSpan) }
@@ -934,9 +1112,51 @@ fun SettingJanitorPage() {
                             }
                         }
                     }
+                        }
+                        JanitorBottomFadeChin(modifier = Modifier.align(Alignment.BottomCenter))
+                        }
+                    }
+
+                    1 -> {
+                        JanitorCreatorsTab(
+                            httpClient = httpClient,
+                            baseUrl = JANITOR_BASE_URL,
+                            followedCreators = followedCreators,
+                            blockedCreators = blockedCreators,
+                            onToggleFollow = { creator -> toggleFollowCreator(creator) },
+                            onUnblockCreator = { creator -> toggleBlockCreator(creator) },
+                            onOpenCreatorProfile = { target -> activeCreatorProfile = target },
+                        )
+                    }
+
+                    2 -> {
+                        JanitorFollowingTab(
+                            httpClient = httpClient,
+                            baseUrl = JANITOR_BASE_URL,
+                            followedCreators = followedCreators,
+                            onToggleFollow = { creator -> toggleFollowCreator(creator) },
+                            onOpenCreatorProfile = { target -> activeCreatorProfile = target },
+                            onSelectBot = { bot -> selectedCharacter = bot },
+                        )
+                    }
                 }
             }
         }
+    }
+
+    // Smooth sliding bannerless Creator Profile overlay
+    JanitorCreatorProfileOverlay(
+        target = activeCreatorProfile,
+        httpClient = httpClient,
+        baseUrl = JANITOR_BASE_URL,
+        followedCreators = followedCreators,
+        blockedCreators = blockedCreators,
+        onToggleFollow = { creator -> toggleFollowCreator(creator) },
+        onToggleBlock = { creator -> toggleBlockCreator(creator) },
+        onSelectBot = { bot -> selectedCharacter = bot },
+        onClose = { activeCreatorProfile = null },
+    )
+    }
 
     // Filter Dialog
     if (filterMenuOpen) {
@@ -1016,6 +1236,10 @@ fun SettingJanitorPage() {
         JanitorCharacterInspectorSheet(
             character = character,
             onDismiss = { selectedCharacter = null },
+            onOpenCreatorProfile = { target ->
+                selectedCharacter = null
+                activeCreatorProfile = target
+            },
             httpClient = httpClient,
             assistantVM = assistantVM,
             settings = settings,
@@ -1031,6 +1255,7 @@ fun SettingJanitorPage() {
 private fun JanitorCharacterInspectorSheet(
     character: JanitorCharacter,
     onDismiss: () -> Unit,
+    onOpenCreatorProfile: (JanitorProfileTarget) -> Unit,
     httpClient: PlatformHttpClient,
     assistantVM: AssistantVM,
     settings: Settings,
@@ -1199,32 +1424,182 @@ private fun JanitorCharacterInspectorSheet(
                         color = contentTextColor,
                     )
 
-                    val displayCreator = character.creator ?: character.creatorName
-                    displayCreator?.let { creator ->
-                        Text(
-                            text = "Created by $creator",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.65f),
-                        )
+                    val displayCreator = (fullExtract?.creator ?: fullExtract?.creatorName ?: character.creator ?: character.creatorName)?.trim()
+                    val displayCreatorId = (fullExtract?.creatorId ?: character.resolvedCreatorId()).trim()
+                    val displayCreatorVerified = fullExtract?.creatorVerified ?: character.creatorVerified
+                    if (!displayCreator.isNullOrBlank()) {
+                        Surface(
+                            onClick = {
+                                haptics.perform(HapticPattern.Pop)
+                                onOpenCreatorProfile(
+                                    JanitorProfileTarget(
+                                        id = displayCreatorId,
+                                        name = displayCreator,
+                                        isVerified = displayCreatorVerified,
+                                    )
+                                )
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            color = cardContainerColor,
+                            border = BorderStroke(0.5.dp, cardBorderColor),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Text(
+                                    text = "Created by $displayCreator",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (displayCreatorVerified) {
+                                    Icon(Icons.Rounded.Verified, null, tint = Color(0xFF60A5FA), modifier = Modifier.size(14.dp))
+                                }
+                                Icon(Icons.Rounded.ChevronRight, null, tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(15.dp))
+                            }
+                        }
                     }
 
-                    // Greetings badge
+                    // Greetings badge + NSFW/Limited pill + Chat & Message counts
                     val introsCount = (if (!character.firstMessage.isNullOrBlank() || !fullExtract?.firstMessage.isNullOrBlank()) 1 else 0) +
                         (fullExtract?.alternateGreetings ?: character.alternateGreetings).size
-                    if (introsCount > 0) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(cardContainerColor)
-                                .border(0.5.dp, cardBorderColor, RoundedCornerShape(8.dp))
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                    val resolvedNsfw = fullExtract?.isNsfw ?: character.isNsfw
+                    val resolvedChats = maxOf(fullExtract?.chatCount ?: 0L, character.chatCount)
+                    val resolvedMsgs = maxOf(fullExtract?.messageCount ?: 0L, character.messageCount)
+
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        if (introsCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(cardContainerColor)
+                                    .border(0.5.dp, cardBorderColor, RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "$introsCount scenario greeting${if (introsCount > 1) "s" else ""}",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = contentTextColor.copy(alpha = 0.9f)
+                                )
+                            }
+                        }
+                        NsfwOrLimitedPill(isNsfw = resolvedNsfw)
+                        if (resolvedChats > 0L) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(cardContainerColor)
+                                    .border(0.5.dp, cardBorderColor, RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(Icons.Rounded.ChatBubbleOutline, null, tint = Color.White.copy(alpha = 0.72f), modifier = Modifier.size(12.dp))
+                                    Text(
+                                        text = "${formatCompactCount(resolvedChats)} chats",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = contentTextColor.copy(alpha = 0.88f),
+                                    )
+                                }
+                            }
+                        }
+                        if (resolvedMsgs > 0L) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(cardContainerColor)
+                                    .border(0.5.dp, cardBorderColor, RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Forum, null, tint = Color.White.copy(alpha = 0.72f), modifier = Modifier.size(12.dp))
+                                    Text(
+                                        text = "${formatCompactCount(resolvedMsgs)} msgs",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = contentTextColor.copy(alpha = 0.88f),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Permanent / Temporary / Total Token Estimates Row
+                    val permTokens = remember(fullExtract, character) {
+                        val serverPerm = fullExtract?.permanentTokens ?: 0
+                        if (serverPerm > 0) serverPerm
+                        else {
+                            val sp = fullExtract?.systemPrompt ?: character.systemPrompt.orEmpty()
+                            val sc = fullExtract?.scenario.orEmpty()
+                            if (sp.isNotBlank() || sc.isNotBlank()) ((sp.length + sc.length) / 4).coerceAtLeast(1) else 0
+                        }
+                    }
+                    val tempTokens = remember(fullExtract, character) {
+                        val serverTemp = fullExtract?.temporaryTokens ?: 0
+                        if (serverTemp > 0) serverTemp
+                        else {
+                            val fm = fullExtract?.firstMessage ?: character.firstMessage.orEmpty()
+                            if (fm.isNotBlank()) (fm.length / 4).coerceAtLeast(1) else 0
+                        }
+                    }
+                    val totalTokens = remember(fullExtract, character, permTokens, tempTokens) {
+                        val serverTot = maxOf(fullExtract?.totalTokens ?: 0, character.totalTokens)
+                        if (serverTot > 0) serverTot else (permTokens + tempTokens)
+                    }
+                    if (totalTokens > 0 || permTokens > 0 || tempTokens > 0) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(
-                                text = "$introsCount scenario greeting${if (introsCount > 1) "s" else ""}",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = contentTextColor.copy(alpha = 0.9f)
-                            )
+                            listOf(
+                                "Permanent" to (if (permTokens > 0) "~$permTokens" else "—"),
+                                "Temporary" to (if (tempTokens > 0) "~$tempTokens" else "—"),
+                                "Total Tokens" to (if (totalTokens > 0) "$totalTokens" else "—"),
+                            ).forEach { (label, value) ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = cardContainerColor,
+                                    border = BorderStroke(0.5.dp, cardBorderColor),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                                    ) {
+                                        Text(
+                                            text = value,
+                                            fontSize = 13.sp,
+                                            lineHeight = 16.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                        )
+                                        Text(
+                                            text = label,
+                                            fontSize = 10.sp,
+                                            lineHeight = 12.sp,
+                                            color = Color.White.copy(alpha = 0.56f),
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -1511,29 +1886,41 @@ private fun JanitorCharacterInspectorSheet(
                                     } else {
                                         val notesContent = rawNotes
                                         if (notesContent.isNotBlank()) {
-                                            val hasHtml = remember(notesContent) {
-                                                notesContent.contains("<p", ignoreCase = true) ||
-                                                notesContent.contains("<div", ignoreCase = true) ||
-                                                notesContent.contains("<img", ignoreCase = true) ||
-                                                notesContent.contains("<span", ignoreCase = true) ||
-                                                notesContent.contains("<center", ignoreCase = true) ||
-                                                notesContent.contains("<h1", ignoreCase = true) ||
-                                                notesContent.contains("<h2", ignoreCase = true) ||
-                                                notesContent.contains("<h3", ignoreCase = true) ||
-                                                notesContent.contains("<br", ignoreCase = true) ||
-                                                notesContent.contains("<hr", ignoreCase = true)
+                                            val hasRichCss = remember(notesContent) {
+                                                RichHtmlDetector.isRichStyledHtmlBlock(notesContent) ||
+                                                    notesContent.contains("<style", ignoreCase = true)
                                             }
-                                            if (hasHtml) {
-                                                // SimpleHtmlBlock renders  tags natively via RenderImage.
-                                                SimpleHtmlBlock(html = notesContent)
-                                            } else {
-                                                // Convert bare image URLs to Markdown image syntax so every
-                                                // embedded image renders in-place via MarkdownBlock.
-                                                MarkdownBlock(
-                                                    content = formatRoleplayTextWithCdnImages(
-                                                        sanitizeHtml(notesContent)
+                                            val hasHtml = remember(notesContent) {
+                                                hasRichCss ||
+                                                    notesContent.contains("<p", ignoreCase = true) ||
+                                                    notesContent.contains("<div", ignoreCase = true) ||
+                                                    notesContent.contains("<img", ignoreCase = true) ||
+                                                    notesContent.contains("<span", ignoreCase = true) ||
+                                                    notesContent.contains("<center", ignoreCase = true) ||
+                                                    notesContent.contains("<details", ignoreCase = true) ||
+                                                    notesContent.contains("<h1", ignoreCase = true) ||
+                                                    notesContent.contains("<h2", ignoreCase = true) ||
+                                                    notesContent.contains("<h3", ignoreCase = true) ||
+                                                    notesContent.contains("<br", ignoreCase = true) ||
+                                                    notesContent.contains("<hr", ignoreCase = true)
+                                            }
+                                            when {
+                                                hasRichCss -> {
+                                                    RichHtmlCard(
+                                                        html = notesContent,
+                                                        modifier = Modifier.fillMaxWidth(),
                                                     )
-                                                )
+                                                }
+                                                hasHtml -> {
+                                                    SimpleHtmlBlock(html = notesContent)
+                                                }
+                                                else -> {
+                                                    MarkdownBlock(
+                                                        content = formatRoleplayTextWithCdnImages(
+                                                            sanitizeHtml(notesContent)
+                                                        )
+                                                    )
+                                                }
                                             }
                                         } else {
                                             Text(
@@ -1804,7 +2191,7 @@ private fun JanitorCharacterInspectorSheet(
  * with a rotating ring that pulses alpha, matching the unified 0xFF141520 glass theme.
  */
 @Composable
-private fun JanitorOrbitalLoader(modifier: Modifier = Modifier.size(54.dp)) {
+internal fun JanitorOrbitalLoader(modifier: Modifier = Modifier.size(54.dp)) {
     val infiniteTransition = rememberInfiniteTransition(label = "janitorOrbital")
     val rotation by infiniteTransition.animateFloat(
         initialValue = 0f,
@@ -1893,7 +2280,7 @@ private fun JanitorOrbitalLoader(modifier: Modifier = Modifier.size(54.dp)) {
 }
 
 @Composable
-private fun CharacterCard(
+internal fun CharacterCard(
     character: JanitorCharacter,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1943,46 +2330,110 @@ private fun CharacterCard(
             }
         }
 
-        // Bottom vertical gradient scrim: transparent -> dark glass
+        // Top-left NSFW / Limited pill directly on the card
+        NsfwOrLimitedPill(
+            isNsfw = character.isNsfw,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(8.dp),
+        )
+
+        // Bottom vertical gradient scrim: transparent -> pure black
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.42f)
+                .fillMaxHeight(0.50f)
                 .align(Alignment.BottomCenter)
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            Color(0xFF000000).copy(alpha = 0.85f),
+                            Color(0xFF000000).copy(alpha = 0.55f),
+                            Color(0xFF000000).copy(alpha = 0.92f),
                         )
                     )
                 )
         )
 
-        // Bottom content: display name + tag row
+        // Bottom content: display name + chat/msg counts + tag row
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
                 .padding(horizontal = 10.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.Start
+            horizontalAlignment = Alignment.Start,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             val displayName = character.name.takeIf { it.isNotBlank() } ?: "Character"
             Text(
                 text = displayName,
                 fontWeight = FontWeight.Bold,
-                fontSize = 14.sp,
+                fontSize = 13.5.sp,
+                lineHeight = 16.5.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 color = Color.White,
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            // Creator + Chat & Message counts directly on card
+            val creatorLabel = character.resolvedCreatorName()
+            if (creatorLabel.isNotBlank() || character.chatCount > 0L || character.messageCount > 0L) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    if (character.chatCount > 0L) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Icon(Icons.Rounded.ChatBubbleOutline, null, tint = Color.White.copy(alpha = 0.72f), modifier = Modifier.size(10.dp))
+                            Text(
+                                text = formatCompactCount(character.chatCount),
+                                fontSize = 10.sp,
+                                lineHeight = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White.copy(alpha = 0.78f),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    if (character.messageCount > 0L) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Icon(Icons.Rounded.Forum, null, tint = Color.White.copy(alpha = 0.72f), modifier = Modifier.size(10.dp))
+                            Text(
+                                text = formatCompactCount(character.messageCount),
+                                fontSize = 10.sp,
+                                lineHeight = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White.copy(alpha = 0.78f),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    if (creatorLabel.isNotBlank() && character.chatCount == 0L && character.messageCount == 0L) {
+                        Text(
+                            text = "@$creatorLabel",
+                            fontSize = 10.sp,
+                            lineHeight = 12.sp,
+                            color = Color.White.copy(alpha = 0.68f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(2.dp))
 
             // Horizontally scrollable tag pills — black glass, full words
             LazyRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 items(character.tags, key = { it }) { tagId ->
                     Box(

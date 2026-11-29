@@ -717,6 +717,13 @@ fun MinimalChatInput(
         showSamplersSheet || showWallpaperSheet || showCreatorNotesSheet ||
         showStreamingAnimationSheet || showSearchPicker || showReasoningPicker ||
         showSkillsPicker || showLorebooksPicker || showPluginsPicker
+
+    LaunchedEffect(isAnySheetOpen) {
+        if (isAnySheetOpen) {
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
+        }
+    }
     Box(
         modifier = if (isAnySheetOpen) Modifier.fillMaxSize() else modifier.fillMaxWidth(),
         contentAlignment = Alignment.BottomCenter

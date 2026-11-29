@@ -339,6 +339,17 @@ data class DisplaySetting(
     val glassPreset: GlassPreset = GlassPreset.CUSTOM,
     // When true, reveals per-channel opacity/tint/tone/blur sliders in the display settings.
     val isAdvancedGlassEnabled: Boolean = false,
+    // JanitorAI Hub followed & blocked creators
+    val followedJanitorCreators: List<SavedJanitorCreator> = emptyList(),
+    val blockedJanitorCreators: List<SavedJanitorCreator> = emptyList(),
+)
+
+@Serializable
+data class SavedJanitorCreator(
+    val id: String,
+    val name: String,
+    val avatar: String = "",
+    val isVerified: Boolean = false,
 )
 
 /** Interface glass style: refractive liquid glass or soft frosted blur. */

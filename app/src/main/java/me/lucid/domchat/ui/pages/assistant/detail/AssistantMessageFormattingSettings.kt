@@ -61,7 +61,7 @@ import me.lucid.domchat.data.model.AssistantAffectScope
 import me.lucid.domchat.data.model.AssistantRegex
 import me.lucid.domchat.data.model.PresetRegexRule
 import me.lucid.domchat.ui.components.ui.DebouncedTextField
-import me.lucid.domchat.ui.components.ui.HapticSwitch
+import me.lucid.domchat.ui.components.ui.DomChatGlassSwitch
 import me.lucid.domchat.ui.components.ui.SentenceCapitalizationKeyboardOptions
 import me.lucid.domchat.ui.components.ui.ToastType
 import me.lucid.domchat.ui.context.LocalToaster
@@ -105,7 +105,7 @@ fun MessageTemplateSettingsCard(
                 text = stringResource(R.string.assistant_page_message_template_desc),
                 style = MaterialTheme.typography.bodySmall,
                 lineHeight = 16.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = Color.White.copy(alpha = 0.62f)
             )
             Text(
                 buildAnnotatedString {
@@ -124,7 +124,7 @@ fun MessageTemplateSettingsCard(
                 },
                 style = MaterialTheme.typography.bodySmall,
                 lineHeight = 16.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = Color.White.copy(alpha = 0.62f)
             )
 
             DebouncedTextField(
@@ -231,7 +231,7 @@ fun MessageRegexSettingsCard(
                         text = stringResource(R.string.assistant_page_regex_desc),
                         fontSize = 12.sp,
                         lineHeight = 15.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = Color.White.copy(alpha = 0.62f)
                     )
                 }
                 Spacer(Modifier.width(8.dp))
@@ -283,8 +283,8 @@ fun MessageRegexSettingsCard(
                             )
                         },
                         shape = ActionButtonShape,
-                        color = Color.White.copy(alpha = 0.14f),
-                        border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderBrush),
+                        color = PureBlackBg,
+                        border = BorderStroke(1.dp, LiquidGlassTokens.SpecularBorderBrush),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
@@ -412,7 +412,7 @@ private fun RegexEditorCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                HapticSwitch(
+                DomChatGlassSwitch(
                     checked = regex.enabled,
                     onCheckedChange = { enabled ->
                         onUpdate(assistant.copy(regexes = assistant.regexes.mapIndexed { i, r -> if (i == index) r.copy(enabled = enabled) else r }))
@@ -508,9 +508,9 @@ private fun RegexEditorCard(
                                         onUpdate(assistant.copy(regexes = assistant.regexes.mapIndexed { i, r -> if (i == index) r.copy(affectingScope = newScopes) else r }))
                                     },
                                     shape = ActionButtonShape,
-                                    color = if (selected) Color.White.copy(alpha = 0.14f) else PureBlackBg,
+                                    color = PureBlackBg,
                                     border = BorderStroke(
-                                        width = if (selected) 0.75.dp else 0.5.dp,
+                                        width = if (selected) 1.dp else 0.5.dp,
                                         brush = if (selected) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
                                     ),
                                 ) {
@@ -568,7 +568,7 @@ private fun RegexEditorCard(
                                 )
                             }
                             Spacer(Modifier.width(8.dp))
-                            HapticSwitch(
+                            DomChatGlassSwitch(
                                 checked = regex.visualOnly,
                                 onCheckedChange = { checked ->
                                     onUpdate(assistant.copy(regexes = assistant.regexes.mapIndexed { i, r -> if (i == index) r.copy(visualOnly = checked) else r }))

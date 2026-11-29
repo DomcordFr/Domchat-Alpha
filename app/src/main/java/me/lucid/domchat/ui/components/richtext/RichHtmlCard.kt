@@ -34,11 +34,19 @@ object RichHtmlDetector {
     private val HTML_COMMENT_REGEX = Regex("""<!--[\s\S]*?-->""")
     private val SCRIPT_TAG_REGEX = Regex("""<script\b[^>]*>[\s\S]*?</script>""", RegexOption.IGNORE_CASE)
     private val DANGEROUS_BLOCK_TAG_REGEX = Regex(
-        """<(iframe|object|embed|applet|base|meta)\b[^>]*>([\s\S]*?</\1>)?""",
+        """<(iframe|object|embed|applet|base|meta|form|link)\b[^>]*>([\s\S]*?</\1>)?""",
         RegexOption.IGNORE_CASE,
     )
     private val INLINE_EVENT_HANDLER_REGEX = Regex("""\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)""", RegexOption.IGNORE_CASE)
-    private val JAVASCRIPT_URI_REGEX = Regex("""(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2""", RegexOption.IGNORE_CASE)
+    private val JAVASCRIPT_URI_REGEX = Regex("""(href|src)\s*=\s*(["'])\s*(?:javascript|vbscript):[^"']*\2""", RegexOption.IGNORE_CASE)
+    private val CSS_IMPORT_REGEX = Regex("""@import\b[^;]*;?""", RegexOption.IGNORE_CASE)
+    private val CSS_EXPRESSION_REGEX = Regex("""expression\s*\([^)]*\)""", RegexOption.IGNORE_CASE)
+    private val CSS_FIXED_POS_REGEX = Regex("""position\s*:\s*(?:fixed|sticky)\b""", RegexOption.IGNORE_CASE)
+    private val CSS_VIEWPORT_HEIGHT_REGEX = Regex("""((?:min-|max-)?height)\s*:\s*\d+(?:\.\d+)?(?:vh|dvh|svh|lvh)\b""", RegexOption.IGNORE_CASE)
+    private val CSS_VIEWPORT_WIDTH_REGEX = Regex("""((?:min-|max-)?width)\s*:\s*\d+(?:\.\d+)?(?:vw|dvw|svw|lvw)\b""", RegexOption.IGNORE_CASE)
+    private val CSS_JS_URL_REGEX = Regex("""url\s*\(\s*["']?\s*(?:javascript|data:text/html)[^)]*\)""", RegexOption.IGNORE_CASE)
+    private val INLINE_STYLE_DOUBLE_REGEX = Regex("""(style\s*=\s*")([^"]*)(")""", RegexOption.IGNORE_CASE)
+    private val INLINE_STYLE_SINGLE_REGEX = Regex("""(style\s*=\s*')([^']*)(')""", RegexOption.IGNORE_CASE)
 
     private val RICH_CSS_SIGNAL_REGEX = Regex(
         """(<style\b|<svg\b|linear-gradient\s*\(|radial-gradient\s*\(|conic-gradient\s*\(|display\s*:\s*(?:flex|grid|inline-flex)|box-shadow\s*:|text-shadow\s*:|backdrop-filter\s*:|clip-path\s*:|transform\s*:|@keyframes\b)""",
@@ -107,17 +115,38 @@ object RichHtmlDetector {
         return result
     }
 
+    private fun sanitizeCssBlock(css: String): String {
+        return css
+            .replace(CSS_IMPORT_REGEX, "")
+            .replace(CSS_EXPRESSION_REGEX, "")
+            .replace(CSS_FIXED_POS_REGEX, "position: relative")
+            .replace(CSS_VIEWPORT_HEIGHT_REGEX, "$1: auto")
+            .replace(CSS_VIEWPORT_WIDTH_REGEX, "$1: 100%")
+            .replace(CSS_JS_URL_REGEX, "none")
+    }
+
     /**
-     * Sanitizes untrusted preset/character HTML before placing it inside the sandboxed WebView.
-     * Preserves HTML structure, inline styles, `<style>` tags, `<details>`, and `<svg>` while
-     * stripping `<script>`, `<iframe>`, `<object>`, `<embed>`, inline JS event attributes, and `javascript:` URIs.
+     * Sanitizes untrusted preset/character/creator HTML & CSS before placing it inside the sandboxed WebView.
+     * Preserves HTML structure, safe inline styles, `<style>` tags, `<details>`, and `<svg>` while
+     * stripping `<script>`, `<iframe>`, `<object>`, `<embed>`, `<form>`, `<link>`, inline JS event attributes,
+     * `javascript:` URIs, `@import`, `position: fixed/sticky`, and viewport-hijacking units.
      */
     fun sanitizeRichHtmlForSandbox(rawHtml: String): String {
-        return rawHtml
+        var cleaned = rawHtml
             .replace(SCRIPT_TAG_REGEX, "")
             .replace(DANGEROUS_BLOCK_TAG_REGEX, "")
             .replace(INLINE_EVENT_HANDLER_REGEX, "")
             .replace(JAVASCRIPT_URI_REGEX, "$1=$2#$2")
+        cleaned = STYLE_TAG_REGEX.replace(cleaned) { m ->
+            "<style>${sanitizeCssBlock(m.groupValues[1])}</style>"
+        }
+        cleaned = INLINE_STYLE_DOUBLE_REGEX.replace(cleaned) { m ->
+            "${m.groupValues[1]}${sanitizeCssBlock(m.groupValues[2])}${m.groupValues[3]}"
+        }
+        cleaned = INLINE_STYLE_SINGLE_REGEX.replace(cleaned) { m ->
+            "${m.groupValues[1]}${sanitizeCssBlock(m.groupValues[2])}${m.groupValues[3]}"
+        }
+        return cleaned
     }
 }
 
@@ -132,13 +161,14 @@ private class RichHtmlHeightBridge(
 
 /**
  * Sandboxed, transparent, auto-sizing WebView for rich SillyTavern preset HTML/CSS cards
- * (styled status HUDs, animated badges, SVG graphics, themed `<details>` pop-downs).
- * Automatically maps SillyTavern theme CSS variables to Domchat's AMOLED Liquid Glass palette.
+ * and JanitorAI Creator Notes / Bios. Automatically maps theme CSS variables to Domchat's
+ * AMOLED Liquid Glass palette and re-measures dynamically as images or fonts finish loading.
  */
 @Composable
 fun RichHtmlCard(
     html: String,
     modifier: Modifier = Modifier,
+    maxHeightPx: Int = 4800,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     var settledHtml by remember { mutableStateOf(html) }
@@ -152,9 +182,9 @@ fun RichHtmlCard(
     }
 
     var contentHeightDp by remember(settledHtml) { mutableStateOf(56.dp) }
-    val bridge = remember {
+    val bridge = remember(maxHeightPx) {
         RichHtmlHeightBridge { cssPx ->
-            val clamped = cssPx.coerceIn(28, 2200)
+            val clamped = cssPx.coerceIn(28, maxHeightPx.coerceAtLeast(120))
             contentHeightDp = clamped.dp
         }
     }
@@ -265,13 +295,17 @@ private fun buildDomChatRichHtmlDocument(
   }
   #domchat-root {
     width: 100%;
-    padding: 2px 0;
+    padding: 4px 0 8px 0;
     word-wrap: break-word;
     overflow-wrap: anywhere;
+    overflow-x: hidden;
   }
-  img, svg {
-    max-width: 100%;
-    height: auto;
+  #domchat-root * {
+    max-width: 100% !important;
+  }
+  img, svg, video {
+    max-width: 100% !important;
+    height: auto !important;
   }
   /* Default Domchat Liquid Glass AMOLED look for unstyled <details> unless preset overrides it */
   details {
@@ -310,7 +344,16 @@ private fun buildDomChatRichHtmlDocument(
     function measure() {
       var root = document.getElementById('domchat-root');
       if (!root) return;
-      var h = Math.ceil(Math.max(root.scrollHeight, root.getBoundingClientRect().height, document.body.scrollHeight));
+      var maxBottom = 0;
+      var rootTop = root.getBoundingClientRect().top;
+      var nodes = root.querySelectorAll('*');
+      for (var i = 0; i < nodes.length && i < 400; i++) {
+        var r = nodes[i].getBoundingClientRect();
+        if (r.height > 0 && (r.bottom - rootTop) > maxBottom) {
+          maxBottom = r.bottom - rootTop;
+        }
+      }
+      var h = Math.ceil(Math.max(root.scrollHeight, root.getBoundingClientRect().height, document.body.scrollHeight, maxBottom)) + 8;
       if (h > 0 && Math.abs(h - lastH) >= 1) {
         lastH = h;
         if (window.DomChatHtmlBridge && window.DomChatHtmlBridge.updateHeight) {
@@ -320,14 +363,23 @@ private fun buildDomChatRichHtmlDocument(
     }
     window.__domchatMeasure = measure;
     window.addEventListener('load', measure);
+    var imgs = document.querySelectorAll('img');
+    for (var j = 0; j < imgs.length; j++) {
+      imgs[j].addEventListener('load', measure);
+      imgs[j].addEventListener('error', measure);
+    }
     if (window.ResizeObserver) {
       new ResizeObserver(measure).observe(document.getElementById('domchat-root'));
     }
+    if (window.MutationObserver) {
+      new MutationObserver(measure).observe(document.getElementById('domchat-root'), { childList: true, subtree: true, attributes: true });
+    }
     document.addEventListener('toggle', measure, true);
-    document.addEventListener('click', function() { setTimeout(measure, 30); }, true);
-    setTimeout(measure, 20);
-    setTimeout(measure, 120);
-    setTimeout(measure, 320);
+    document.addEventListener('click', function() { setTimeout(measure, 40); }, true);
+    setTimeout(measure, 30);
+    setTimeout(measure, 160);
+    setTimeout(measure, 450);
+    setTimeout(measure, 1000);
   })();
 </script>
 </body>

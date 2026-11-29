@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -30,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -38,11 +40,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -58,10 +65,11 @@ import me.lucid.domchat.data.model.PresetBlockPosition
 import me.lucid.domchat.data.model.PresetBlockRole
 import me.lucid.domchat.data.model.PresetPromptBlock
 import me.lucid.domchat.data.model.StandardPresetMarkers
-import me.lucid.domchat.ui.components.ui.HapticSwitch
+import me.lucid.domchat.ui.components.ui.DomChatGlassSwitch
 import me.lucid.domchat.ui.context.LocalNavController
 import me.lucid.domchat.ui.hooks.HapticPattern
 import me.lucid.domchat.ui.hooks.rememberPremiumHaptics
+import me.lucid.domchat.ui.modifier.fadeEdges
 import me.lucid.domchat.ui.theme.LiquidGlassTokens
 import me.lucid.domchat.ui.theme.frostedGlassSurface
 import me.lucid.domchat.ui.theme.liquidGlassSurface
@@ -191,6 +199,13 @@ fun PromptPresetsBottomSheet(
         }
     }
 
+    val overscrollAbsorber = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset = available
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity = available
+        }
+    }
+
     DomChatInWindowBottomSheet(
         visible = true,
         onDismissRequest = onDismissRequest,
@@ -199,8 +214,8 @@ fun PromptPresetsBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             DomChatSheetHeader(
                 title = "Prompt Presets",
@@ -301,12 +316,18 @@ fun PromptPresetsBottomSheet(
                 label = "preset_popover_tab",
             ) { tab ->
                 if (tab == 0) {
+                    val presetListState = rememberLazyListState()
+                    val canScrollUp by remember { derivedStateOf { presetListState.canScrollBackward } }
+                    val canScrollDown by remember { derivedStateOf { presetListState.canScrollForward } }
                     LazyColumn(
+                        state = presetListState,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 360.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(bottom = 4.dp),
+                            .heightIn(max = 370.dp)
+                            .fadeEdges(fadeTop = canScrollUp, fadeBottom = canScrollDown, fadeHeight = 40f)
+                            .nestedScroll(overscrollAbsorber),
+                        verticalArrangement = Arrangement.spacedBy(9.dp),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 10.dp),
                     ) {
                         item(key = "__default__") {
                             PopoverPresetCard(
@@ -374,12 +395,18 @@ fun PromptPresetsBottomSheet(
                             )
                         }
                     } else {
+                        val promptListState = rememberLazyListState()
+                        val canScrollUp by remember { derivedStateOf { promptListState.canScrollBackward } }
+                        val canScrollDown by remember { derivedStateOf { promptListState.canScrollForward } }
                         LazyColumn(
+                            state = promptListState,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 360.dp),
-                            verticalArrangement = Arrangement.spacedBy(7.dp),
-                            contentPadding = PaddingValues(bottom = 4.dp),
+                                .heightIn(max = 370.dp)
+                                .fadeEdges(fadeTop = canScrollUp, fadeBottom = canScrollDown, fadeHeight = 40f)
+                                .nestedScroll(overscrollAbsorber),
+                            verticalArrangement = Arrangement.spacedBy(9.dp),
+                            contentPadding = PaddingValues(top = 4.dp, bottom = 10.dp),
                         ) {
                             items(items = activeBlocks, key = { "blk:${it.identifier}" }) { block ->
                                 PopoverPromptToggleRow(
@@ -511,7 +538,14 @@ private fun PopoverPromptToggleRow(
     onToggle: (Boolean) -> Unit,
 ) {
     val isCoreHistory = block.identifier == StandardPresetMarkers.CHAT_HISTORY
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(16.dp)
+    val subtitle = remember(block.identifier, block.marker, block.injectionPosition, block.injectionDepth, block.content) {
+        when {
+            block.marker -> StandardPresetMarkers.subtitleForMarker(block.identifier)
+            block.injectionPosition == PresetBlockPosition.IN_CHAT_DEPTH -> "In-Chat @ Depth ${block.injectionDepth}"
+            else -> block.content.replace('\n', ' ').trim().ifBlank { "Custom prompt block" }
+        }
+    }
     Surface(
         shape = shape,
         color = Color.Transparent,
@@ -523,31 +557,45 @@ private fun PopoverPromptToggleRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .heightIn(min = 58.dp)
+                .padding(horizontal = 13.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
                 PopoverGlassBadge(presetBlockTagLabel(block), isFrosted = isFrosted)
-                Text(
-                    text = block.name,
-                    fontSize = 13.sp,
-                    lineHeight = 17.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = if (block.enabled) Color.White else Color.White.copy(alpha = 0.5f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                ) {
+                    Text(
+                        text = block.name,
+                        fontSize = 13.5.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (block.enabled) Color.White else Color.White.copy(alpha = 0.5f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = subtitle,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        color = Color.White.copy(alpha = 0.54f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(10.dp))
             if (isCoreHistory) {
                 PopoverGlassBadge("Core", isFrosted = isFrosted)
             } else {
-                HapticSwitch(
+                DomChatGlassSwitch(
                     checked = block.enabled,
                     onCheckedChange = onToggle,
                 )
@@ -565,7 +613,7 @@ private fun PopoverRegexToggleRow(
     isFrosted: Boolean,
     onToggle: (Boolean) -> Unit,
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(16.dp)
     Surface(
         shape = shape,
         color = Color.Transparent,
@@ -577,14 +625,15 @@ private fun PopoverRegexToggleRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .heightIn(min = 58.dp)
+                .padding(horizontal = 13.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
                 PopoverGlassBadge(badge, isFrosted = isFrosted)
                 Column(
@@ -593,9 +642,9 @@ private fun PopoverRegexToggleRow(
                 ) {
                     Text(
                         text = title,
-                        fontSize = 13.sp,
-                        lineHeight = 16.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontSize = 13.5.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
                         color = if (checked) Color.White else Color.White.copy(alpha = 0.5f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -604,14 +653,14 @@ private fun PopoverRegexToggleRow(
                         text = subtitle,
                         fontSize = 11.sp,
                         lineHeight = 14.sp,
-                        color = Color.White.copy(alpha = 0.52f),
+                        color = Color.White.copy(alpha = 0.54f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            Spacer(Modifier.width(8.dp))
-            HapticSwitch(
+            Spacer(Modifier.width(10.dp))
+            DomChatGlassSwitch(
                 checked = checked,
                 onCheckedChange = onToggle,
             )

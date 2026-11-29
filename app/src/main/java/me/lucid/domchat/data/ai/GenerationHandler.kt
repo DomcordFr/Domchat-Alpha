@@ -1003,38 +1003,105 @@ class GenerationHandler(
             return if (denominator == 0f) 0f else dotProduct / denominator
         }
         
-        // Helper to check if and why lorebook entry activated, respecting entry.scanDepth
+        // Helper to match a single keyword against searchText, skipping blanks and respecting whole-word / regex / case
+        fun matchesLorebookKeyword(searchText: String, rawKeyword: String, entry: LorebookEntry): Boolean {
+            val keyword = rawKeyword.trim()
+            if (keyword.isEmpty()) return false
+            return if (entry.useRegex) {
+                try {
+                    getCachedLorebookRegex(keyword, entry.caseSensitive).containsMatchIn(searchText)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Invalid regex in lorebook entry: $keyword", e)
+                    false
+                }
+            } else if (entry.matchWholeWords) {
+                try {
+                    val wholeWordPattern = "\\b${Regex.escape(keyword)}\\b"
+                    getCachedLorebookRegex(wholeWordPattern, entry.caseSensitive).containsMatchIn(searchText)
+                } catch (e: Exception) {
+                    if (entry.caseSensitive) searchText.contains(keyword) else searchText.contains(keyword, ignoreCase = true)
+                }
+            } else {
+                if (entry.caseSensitive) {
+                    searchText.contains(keyword)
+                } else {
+                    searchText.contains(keyword, ignoreCase = true)
+                }
+            }
+        }
+
+        // Helper to check if and why lorebook entry activated, respecting entry.scanDepth,
+        // whole-word matching, secondary selective logic, delay, sticky, cooldown, and probability.
         val allMessageTexts = messages.map { it.toText() }
         val scanTextByDepth = hashMapOf<Int, String>()
-        fun getLorebookEntryActivationReason(entry: LorebookEntry, queryEmbedding: List<Float>? = null): String? {
+        val assistantTurns = messages.filter { it.role == me.lucid.ai.core.MessageRole.ASSISTANT }
+
+        fun turnsSinceEntryLastTriggered(entryIdStr: String): Int? {
+            for (offset in 0 until assistantTurns.size) {
+                val turn = assistantTurns[assistantTurns.size - 1 - offset]
+                if (turn.usedLorebookEntries.orEmpty().any { it.entryId == entryIdStr }) {
+                    return offset + 1
+                }
+            }
+            return null
+        }
+
+        fun getLorebookEntryActivationReason(
+            entry: LorebookEntry,
+            queryEmbedding: List<Float>? = null,
+            overrideScanText: String? = null,
+            isRecursionPass: Boolean = false,
+        ): String? {
             if (!entry.enabled) return null
-            return when (entry.activationType) {
-                LorebookActivationType.ALWAYS -> "Always Active"
+            if (!isRecursionPass && entry.delayUntilRecursion) return null
+            if (isRecursionPass && entry.excludeRecursion) return null
+            if (entry.delay > 0 && allMessageTexts.size < entry.delay) return null
+
+            val entryIdStr = entry.id.toString()
+            val turnsSinceLast = if (!isRecursionPass && (entry.sticky > 0 || entry.cooldown > 0)) {
+                turnsSinceEntryLastTriggered(entryIdStr)
+            } else null
+
+            // Sticky: stays active for N assistant turns after last activation
+            if (turnsSinceLast != null && entry.sticky > 0 && turnsSinceLast <= entry.sticky) {
+                return "Sticky ($turnsSinceLast/${entry.sticky})"
+            }
+            // Cooldown: blocked for N turns after activation (or after sticky finishes)
+            if (turnsSinceLast != null && entry.cooldown > 0 && turnsSinceLast <= (entry.sticky + entry.cooldown)) {
+                return null
+            }
+
+            val baseReason = when (entry.activationType) {
+                LorebookActivationType.ALWAYS -> if (isRecursionPass) null else "Always Active"
                 LorebookActivationType.KEYWORDS -> {
+                    val primaryKeys = entry.keywords.map { it.trim() }.filter { it.isNotEmpty() }
+                    if (primaryKeys.isEmpty()) return null
                     val scanDepth = entry.scanDepth.coerceAtLeast(1)
-                    val searchText = scanTextByDepth.getOrPut(scanDepth) {
+                    val searchText = overrideScanText ?: scanTextByDepth.getOrPut(scanDepth) {
                         allMessageTexts.takeLast(scanDepth).joinToString(" ")
                     }
-                    val matchingKeyword = entry.keywords.firstOrNull { keyword ->
-                        if (entry.useRegex) {
-                            try {
-                                getCachedLorebookRegex(keyword, entry.caseSensitive).containsMatchIn(searchText)
-                            } catch (e: Exception) {
-                                Log.w(TAG, "Invalid regex in lorebook entry: $keyword", e)
-                                false
-                            }
-                        } else {
-                            if (entry.caseSensitive) {
-                                searchText.contains(keyword)
-                            } else {
-                                searchText.contains(keyword, ignoreCase = true)
-                            }
+                    val matchingKeyword = primaryKeys.firstOrNull { keyword ->
+                        matchesLorebookKeyword(searchText, keyword, entry)
+                    } ?: return null
+
+                    val secondaryKeys = entry.secondaryKeywords.map { it.trim() }.filter { it.isNotEmpty() }
+                    if (secondaryKeys.isNotEmpty()) {
+                        val secondaryPassed = when (entry.selectiveLogic) {
+                            me.lucid.domchat.data.model.LorebookSelectiveLogic.AND_ANY ->
+                                secondaryKeys.any { matchesLorebookKeyword(searchText, it, entry) }
+                            me.lucid.domchat.data.model.LorebookSelectiveLogic.NOT_ALL ->
+                                !secondaryKeys.all { matchesLorebookKeyword(searchText, it, entry) }
+                            me.lucid.domchat.data.model.LorebookSelectiveLogic.NOT_ANY ->
+                                secondaryKeys.none { matchesLorebookKeyword(searchText, it, entry) }
+                            me.lucid.domchat.data.model.LorebookSelectiveLogic.AND_ALL ->
+                                secondaryKeys.all { matchesLorebookKeyword(searchText, it, entry) }
                         }
+                        if (!secondaryPassed) return null
                     }
-                    if (matchingKeyword != null) "Keyword: $matchingKeyword" else null
+                    if (isRecursionPass) "Recursion: $matchingKeyword" else "Keyword: $matchingKeyword"
                 }
                 LorebookActivationType.RAG -> {
-                    // RAG activation uses embedding similarity
+                    if (isRecursionPass) return null
                     if (entry.embedding == null || entry.embedding.isEmpty()) {
                         Log.d(TAG, "RAG entry '${entry.name}' has no embedding, skipping")
                         null
@@ -1042,9 +1109,8 @@ class GenerationHandler(
                         Log.d(TAG, "No query embedding available for RAG matching")
                         null
                     } else {
-                        // Compute cosine similarity
                         val similarity = cosineSimilarity(entry.embedding, queryEmbedding)
-                        val threshold = 0.7f // Similarity threshold for activation
+                        val threshold = 0.7f
                         val activated = similarity >= threshold
                         if (activated) {
                             val scoreStr = try {
@@ -1057,7 +1123,14 @@ class GenerationHandler(
                         } else null
                     }
                 }
+            } ?: return null
+
+            val prob = entry.probability.coerceIn(0, 100)
+            if (prob <= 0) return null
+            if (prob < 100 && kotlin.random.Random.nextInt(100) >= prob) {
+                return null
             }
+            return baseReason
         }
 
         // Get recent message text for query embedding
@@ -1096,8 +1169,13 @@ class GenerationHandler(
             alwaysEnabledSkillIds = alwaysEnabledSkillIds,
         )
 
-        // Check if any lorebook entries use RAG activation
-        val activeLorebookIds = conversationEnabledLorebookIds ?: assistant.enabledLorebookIds
+        // Merge lorebooks enabled on the active User Persona with conversation / assistant lorebooks
+        val personaLorebookIds = settings.displaySetting
+            .getActivePersona()
+            .enabledLorebookIds
+            .mapNotNull { rawId -> runCatching { kotlin.uuid.Uuid.parse(rawId) }.getOrNull() }
+            .toSet()
+        val activeLorebookIds = (conversationEnabledLorebookIds ?: assistant.enabledLorebookIds) + personaLorebookIds
         val lorebooksForAssistant = settings.lorebooks
             .filter { it.enabled && activeLorebookIds.contains(it.id) }
         val hasRagEntries = lorebooksForAssistant.any { lorebook ->
@@ -1117,29 +1195,62 @@ class GenerationHandler(
             }
         } else null
 
-        // Collect activated lorebook entries from enabled lorebooks assigned to this assistant
-        // Also track UsedLorebookEntry info for the UI display, enforcing token budgets
+        // Collect activated lorebook entries from enabled lorebooks assigned to this assistant / persona
+        // Respecting insertionOrder, token budgets, and 1-pass recursion
         data class ActivatedEntryWithLorebook(val lorebook: Lorebook, val entry: LorebookEntry, val entryIndex: Int, val reason: String)
         val activatedEntriesWithLorebook = mutableListOf<ActivatedEntryWithLorebook>()
+        val activatedEntryIds = mutableSetOf<kotlin.uuid.Uuid>()
         val lorebookUsedTokens = mutableMapOf<kotlin.uuid.Uuid, Int>()
 
-        for (lorebook in lorebooksForAssistant) {
+        fun tryAddActivatedEntry(lorebook: Lorebook, entry: LorebookEntry, index: Int, reason: String) {
+            if (!activatedEntryIds.add(entry.id)) return
             val maxLorebookBudget = if (lorebook.tokenBudget > 0) lorebook.tokenBudget else Int.MAX_VALUE
-            for ((index, entry) in lorebook.entries.withIndex()) {
+            val entryTokens = estimateTokens(entry.prompt)
+            val maxEntryBudget = if (entry.tokenBudget > 0) entry.tokenBudget else Int.MAX_VALUE
+            if (entryTokens <= maxEntryBudget) {
+                val currentLorebookTokens = lorebookUsedTokens.getOrDefault(lorebook.id, 0)
+                if (currentLorebookTokens + entryTokens <= maxLorebookBudget) {
+                    activatedEntriesWithLorebook.add(ActivatedEntryWithLorebook(lorebook, entry, index, reason))
+                    lorebookUsedTokens[lorebook.id] = currentLorebookTokens + entryTokens
+                } else {
+                    activatedEntryIds.remove(entry.id)
+                    Log.d(TAG, "Skipping lorebook entry ${entry.name}: lorebook budget reached ($currentLorebookTokens/$maxLorebookBudget)")
+                }
+            } else {
+                activatedEntryIds.remove(entry.id)
+                Log.d(TAG, "Skipping lorebook entry ${entry.name}: entry token budget exceeded ($entryTokens/$maxEntryBudget)")
+            }
+        }
+
+        for (lorebook in lorebooksForAssistant) {
+            val orderedEntries = lorebook.entries.withIndex()
+                .sortedWith(compareBy<IndexedValue<LorebookEntry>> { it.value.insertionOrder }.thenBy { it.index })
+            for ((index, entry) in orderedEntries) {
                 val reason = getLorebookEntryActivationReason(entry, queryEmbedding)
                 if (reason != null) {
-                    val entryTokens = estimateTokens(entry.prompt)
-                    val maxEntryBudget = if (entry.tokenBudget > 0) entry.tokenBudget else Int.MAX_VALUE
-                    if (entryTokens <= maxEntryBudget) {
-                        val currentLorebookTokens = lorebookUsedTokens.getOrDefault(lorebook.id, 0)
-                        if (currentLorebookTokens + entryTokens <= maxLorebookBudget) {
-                            activatedEntriesWithLorebook.add(ActivatedEntryWithLorebook(lorebook, entry, index, reason))
-                            lorebookUsedTokens[lorebook.id] = currentLorebookTokens + entryTokens
-                        } else {
-                            Log.d(TAG, "Skipping lorebook entry ${entry.name}: lorebook budget reached ($currentLorebookTokens/$maxLorebookBudget)")
-                        }
-                    } else {
-                        Log.d(TAG, "Skipping lorebook entry ${entry.name}: entry token budget exceeded ($entryTokens/$maxEntryBudget)")
+                    tryAddActivatedEntry(lorebook, entry, index, reason)
+                }
+            }
+        }
+
+        // Single-pass recursion: scan text of activated entries that do not preventRecursion
+        val recursionSourceText = activatedEntriesWithLorebook
+            .filter { !it.entry.preventRecursion }
+            .joinToString("\n") { it.entry.prompt }
+        if (recursionSourceText.isNotBlank()) {
+            for (lorebook in lorebooksForAssistant) {
+                val orderedEntries = lorebook.entries.withIndex()
+                    .sortedWith(compareBy<IndexedValue<LorebookEntry>> { it.value.insertionOrder }.thenBy { it.index })
+                for ((index, entry) in orderedEntries) {
+                    if (entry.id in activatedEntryIds) continue
+                    val reason = getLorebookEntryActivationReason(
+                        entry = entry,
+                        queryEmbedding = null,
+                        overrideScanText = recursionSourceText,
+                        isRecursionPass = true,
+                    )
+                    if (reason != null) {
+                        tryAddActivatedEntry(lorebook, entry, index, reason)
                     }
                 }
             }

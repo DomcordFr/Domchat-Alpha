@@ -18,6 +18,7 @@ import me.lucid.domchat.data.ai.prompts.DEFAULT_LEARNING_MODE_PROMPT
 import me.lucid.domchat.data.ai.tools.toDefinitionPreviews
 import me.lucid.domchat.data.datastore.Settings
 import me.lucid.domchat.data.datastore.getActiveChatPreset
+import me.lucid.domchat.data.datastore.getActivePersona
 import me.lucid.domchat.data.model.Assistant
 import me.lucid.domchat.data.model.AssistantMemory
 import me.lucid.domchat.data.model.Conversation
@@ -105,21 +106,34 @@ object ContextBudgetCalculator {
                 .map { skill -> skill.id }
                 .toSet(),
         )
-        val activeLorebookIds = conversation.enabledLorebookIds ?: assistant.enabledLorebookIds
+        val personaLorebookIds = settings.displaySetting
+            .getActivePersona()
+            .enabledLorebookIds
+            .mapNotNull { rawId -> runCatching { kotlin.uuid.Uuid.parse(rawId) }.getOrNull() }
+            .toSet()
+        val activeLorebookIds = (conversation.enabledLorebookIds ?: assistant.enabledLorebookIds) + personaLorebookIds
         val activeLoreEntries = settings.lorebooks
             .filter { lorebook -> lorebook.enabled && lorebook.id in activeLorebookIds }
             .flatMap { lorebook -> lorebook.entries.filter { it.enabled } }
 
         val recentText = rawMessages.takeLast(10).joinToString(" ") { message -> message.toText() }
         val deterministicLoreEntries = activeLoreEntries.filter { entry ->
+            if (entry.delay > 0 && rawMessages.size < entry.delay) return@filter false
             when (entry.activationType) {
                 LorebookActivationType.ALWAYS -> true
                 LorebookActivationType.RAG -> false
-                LorebookActivationType.KEYWORDS -> entry.keywords.any { keyword ->
+                LorebookActivationType.KEYWORDS -> entry.keywords.any { rawKw ->
+                    val keyword = rawKw.trim()
+                    if (keyword.isEmpty()) return@any false
                     if (entry.useRegex) {
                         runCatching {
                             val options = if (entry.caseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE)
                             Regex(keyword, options).containsMatchIn(recentText)
+                        }.getOrDefault(false)
+                    } else if (entry.matchWholeWords) {
+                        runCatching {
+                            val options = if (entry.caseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE)
+                            Regex("\\b${Regex.escape(keyword)}\\b", options).containsMatchIn(recentText)
                         }.getOrDefault(false)
                     } else if (entry.caseSensitive) {
                         recentText.contains(keyword)

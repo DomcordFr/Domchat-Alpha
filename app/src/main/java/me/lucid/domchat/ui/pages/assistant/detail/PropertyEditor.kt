@@ -365,18 +365,18 @@ private fun PropertySectionHeader(
                 text = subtitle,
                 fontSize = 12.sp,
                 lineHeight = 15.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = Color.White.copy(alpha = 0.62f),
             )
         }
         Spacer(Modifier.width(10.dp))
         Surface(
             onClick = onAdd,
             shape = PropertyBtnShape,
-            color = Color.White.copy(alpha = 0.14f),
-            border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderBrush),
+            color = PropertyPureBlack,
+            border = BorderStroke(1.dp, LiquidGlassTokens.SpecularBorderBrush),
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
