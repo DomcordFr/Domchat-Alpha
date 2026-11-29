@@ -47,7 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import me.lucid.domchat.Screen
-import me.lucid.domchat.data.datastore.LiquidGlassMode
+import me.lucid.domchat.data.model.LiquidGlassMode
 import me.lucid.domchat.data.datastore.Settings
 import me.lucid.domchat.data.datastore.SettingsStore
 import me.lucid.domchat.data.datastore.getActiveChatPreset
