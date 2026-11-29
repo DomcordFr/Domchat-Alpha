@@ -4,17 +4,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,7 +37,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -48,6 +45,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -73,7 +71,16 @@ import me.lucid.domchat.ui.motion.ExpandableContent
 import me.lucid.domchat.ui.theme.LiquidGlassTokens
 import me.lucid.domchat.utils.SillyTavernRegexCodec
 
-private val DestructiveRed = Color(0xFFFF453A)
+private val PureBlackBg = Color(0xFF000000)
+private val SolidDeleteRed = Color(0xFFE53935)
+private val ActionButtonShape = RoundedCornerShape(12.dp)
+private val BlackGlassBorder = Brush.verticalGradient(
+    listOf(
+        Color.White.copy(alpha = 0.22f),
+        Color.White.copy(alpha = 0.06f),
+        Color.White.copy(alpha = 0.02f),
+    )
+)
 
 @Composable
 fun MessageTemplateSettingsCard(
@@ -87,7 +94,7 @@ fun MessageTemplateSettingsCard(
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
                 text = stringResource(R.string.assistant_page_message_template),
@@ -97,6 +104,7 @@ fun MessageTemplateSettingsCard(
             Text(
                 text = stringResource(R.string.assistant_page_message_template_desc),
                 style = MaterialTheme.typography.bodySmall,
+                lineHeight = 16.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
@@ -115,6 +123,7 @@ fun MessageTemplateSettingsCard(
                     withStyle(SpanStyle(color = Color.White, fontFamily = FontFamily.Monospace)) { append("{{ date }}") }
                 },
                 style = MaterialTheme.typography.bodySmall,
+                lineHeight = 16.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
@@ -194,17 +203,20 @@ fun MessageRegexSettingsCard(
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
                             text = stringResource(R.string.assistant_page_regex_title),
@@ -212,26 +224,13 @@ fun MessageRegexSettingsCard(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         if (assistant.regexes.isNotEmpty()) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Color.White.copy(alpha = 0.08f))
-                                    .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(6.dp))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                            ) {
-                                Text(
-                                    text = "${assistant.regexes.size}",
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White.copy(alpha = 0.85f),
-                                )
-                            }
+                            RegexBadgeChip("${assistant.regexes.size}")
                         }
                     }
-                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = stringResource(R.string.assistant_page_regex_desc),
-                        style = MaterialTheme.typography.bodySmall,
+                        fontSize = 12.sp,
+                        lineHeight = 15.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -240,84 +239,89 @@ fun MessageRegexSettingsCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(Color.White.copy(alpha = 0.06f))
-                            .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(999.dp))
-                            .clickable {
-                                haptics.perform(HapticPattern.Pop)
-                                importStRegexLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                            }
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    Surface(
+                        onClick = {
+                            haptics.perform(HapticPattern.Pop)
+                            importStRegexLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                        },
+                        shape = ActionButtonShape,
+                        color = PureBlackBg,
+                        border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.FileDownload,
-                            contentDescription = "Import SillyTavern Regex JSON",
-                            tint = Color.White.copy(alpha = 0.9f),
-                            modifier = Modifier.size(15.dp),
-                        )
-                        Text(
-                            text = "ST",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FileDownload,
+                                contentDescription = "Import SillyTavern Regex JSON",
+                                tint = Color.White.copy(alpha = 0.9f),
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = "ST",
+                                fontSize = 12.sp,
+                                lineHeight = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                            )
+                        }
                     }
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(Color.White.copy(alpha = 0.14f))
-                            .border(0.5.dp, LiquidGlassTokens.SpecularBorderBrush, RoundedCornerShape(999.dp))
-                            .clickable {
-                                haptics.perform(HapticPattern.Pop)
-                                val newId = Uuid.random()
-                                lastAddedRegexId = newId
-                                onUpdate(
-                                    assistant.copy(
-                                        regexes = assistant.regexes + AssistantRegex(
-                                            id = newId,
-                                            affectingScope = setOf(AssistantAffectScope.ASSISTANT),
-                                        )
+                    Surface(
+                        onClick = {
+                            haptics.perform(HapticPattern.Pop)
+                            val newId = Uuid.random()
+                            lastAddedRegexId = newId
+                            onUpdate(
+                                assistant.copy(
+                                    regexes = assistant.regexes + AssistantRegex(
+                                        id = newId,
+                                        affectingScope = setOf(AssistantAffectScope.ASSISTANT),
                                     )
                                 )
-                            }
-                            .padding(horizontal = 11.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            )
+                        },
+                        shape = ActionButtonShape,
+                        color = Color.White.copy(alpha = 0.14f),
+                        border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderBrush),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = "Add",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = "Add",
+                                fontSize = 12.sp,
+                                lineHeight = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                            )
+                        }
                     }
                 }
             }
 
             if (assistant.regexes.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = 0.03f))
-                        .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(14.dp))
-                        .padding(14.dp),
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = PureBlackBg,
+                    border = BorderStroke(0.5.dp, BlackGlassBorder),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = "No regex rules configured. Tap Add Rule to clean up or transform messages automatically.",
+                        text = "No regex rules configured. Tap Add or import a SillyTavern Regex .json file.",
                         fontSize = 12.sp,
-                        color = Color.White.copy(alpha = 0.54f),
-                        lineHeight = 17.sp,
+                        lineHeight = 16.sp,
+                        color = Color.White.copy(alpha = 0.56f),
+                        modifier = Modifier.padding(14.dp),
                     )
                 }
             } else {
@@ -354,19 +358,19 @@ private fun RegexEditorCard(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = shape,
-        color = Color(0xFF000000),
+        color = PureBlackBg,
         border = BorderStroke(
             width = 0.5.dp,
-            brush = if (expanded) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
+            brush = if (expanded) LiquidGlassTokens.SpecularBorderBrush else BlackGlassBorder,
         ),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Clean header row
+            // Compact header row
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -377,7 +381,10 @@ private fun RegexEditorCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -385,6 +392,7 @@ private fun RegexEditorCard(
                         Text(
                             text = regex.name.ifBlank { "Regex Rule #${index + 1}" },
                             fontSize = 13.5.sp,
+                            lineHeight = 16.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = if (regex.enabled) Color.White else Color.White.copy(alpha = 0.48f),
                             maxLines = 1,
@@ -394,12 +402,12 @@ private fun RegexEditorCard(
                             RegexBadgeChip("Visual")
                         }
                     }
-                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = regex.findRegex.ifBlank { "Tap to set pattern" },
                         fontSize = 11.5.sp,
+                        lineHeight = 14.5.sp,
                         fontFamily = if (regex.findRegex.isNotBlank()) FontFamily.Monospace else FontFamily.Default,
-                        color = if (regexPatternError != null) DestructiveRed else Color.White.copy(alpha = 0.52f),
+                        color = if (regexPatternError != null) SolidDeleteRed else Color.White.copy(alpha = 0.52f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -427,7 +435,7 @@ private fun RegexEditorCard(
             }
 
             ExpandableContent(visible = expanded) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.5.dp)
 
                     DebouncedTextField(
@@ -443,14 +451,14 @@ private fun RegexEditorCard(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         DebouncedTextField(
                             value = regex.findRegex,
                             onValueChange = { value ->
                                 onUpdate(assistant.copy(regexes = assistant.regexes.mapIndexed { i, r -> if (i == index) r.copy(findRegex = value) else r }))
                             },
                             label = stringResource(R.string.assistant_page_regex_find_regex),
-                            placeholder = "e.g. \\(OOC:.*?\\)",
+                            placeholder = "e.g. /\\(OOC:.*?\\)/g",
                             isError = regexPatternError != null,
                             textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                             stateKey = "adv_regex_find_${regex.id}",
@@ -460,7 +468,8 @@ private fun RegexEditorCard(
                             Text(
                                 text = "Invalid regex: $regexPatternError",
                                 fontSize = 11.sp,
-                                color = DestructiveRed,
+                                lineHeight = 14.sp,
+                                color = SolidDeleteRed,
                                 modifier = Modifier.padding(start = 4.dp),
                             )
                         }
@@ -472,14 +481,14 @@ private fun RegexEditorCard(
                             onUpdate(assistant.copy(regexes = assistant.regexes.mapIndexed { i, r -> if (i == index) r.copy(replaceString = value) else r }))
                         },
                         label = stringResource(R.string.assistant_page_regex_replace_string),
-                        placeholder = "Replacement text (leave empty to remove match)",
+                        placeholder = "Replacement text (empty = remove match)",
                         textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                         stateKey = "adv_regex_replace_${regex.id}",
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    // Scope toggle pills
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Scope toggle chips
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(
                             text = stringResource(R.string.assistant_page_regex_affecting_scopes),
                             fontSize = 12.sp,
@@ -487,110 +496,123 @@ private fun RegexEditorCard(
                             color = Color.White.copy(alpha = 0.68f),
                         )
                         FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             AssistantAffectScope.entries.forEach { scope ->
                                 val selected = scope in regex.affectingScope
-                                val pillShape = RoundedCornerShape(999.dp)
-                                Row(
-                                    modifier = Modifier
-                                        .clip(pillShape)
-                                        .background(if (selected) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.04f))
-                                        .border(
-                                            width = 0.5.dp,
-                                            brush = if (selected) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
-                                            shape = pillShape,
-                                        )
-                                        .clickable {
-                                            haptics.perform(HapticPattern.Pop)
-                                            val newScopes = if (selected) regex.affectingScope - scope else regex.affectingScope + scope
-                                            onUpdate(assistant.copy(regexes = assistant.regexes.mapIndexed { i, r -> if (i == index) r.copy(affectingScope = newScopes) else r }))
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                Surface(
+                                    onClick = {
+                                        haptics.perform(HapticPattern.Pop)
+                                        val newScopes = if (selected) regex.affectingScope - scope else regex.affectingScope + scope
+                                        onUpdate(assistant.copy(regexes = assistant.regexes.mapIndexed { i, r -> if (i == index) r.copy(affectingScope = newScopes) else r }))
+                                    },
+                                    shape = ActionButtonShape,
+                                    color = if (selected) Color.White.copy(alpha = 0.14f) else PureBlackBg,
+                                    border = BorderStroke(
+                                        width = if (selected) 0.75.dp else 0.5.dp,
+                                        brush = if (selected) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
+                                    ),
                                 ) {
-                                    if (selected) {
-                                        Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        if (selected) {
+                                            Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                        }
+                                        Text(
+                                            text = scope.name.lowercase().replaceFirstChar { it.uppercase() },
+                                            fontSize = 12.sp,
+                                            lineHeight = 14.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            color = if (selected) Color.White else Color.White.copy(alpha = 0.62f),
+                                        )
                                     }
-                                    Text(
-                                        text = scope.name.lowercase().replaceFirstChar { it.uppercase() },
-                                        fontSize = 12.sp,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                        color = if (selected) Color.White else Color.White.copy(alpha = 0.62f),
-                                    )
                                 }
                             }
                         }
                     }
 
-                    // Visual only switch row
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color.White.copy(alpha = 0.04f))
-                            .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(12.dp))
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                    // Visual only switch row (pure black glass card)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = PureBlackBg,
+                        border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.assistant_page_regex_visual_only),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color.White,
-                            )
-                            Text(
-                                text = "Changes display only without modifying saved history",
-                                fontSize = 11.sp,
-                                color = Color.White.copy(alpha = 0.54f),
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(1.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.assistant_page_regex_visual_only),
+                                    fontSize = 13.sp,
+                                    lineHeight = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color.White,
+                                )
+                                Text(
+                                    text = "Changes display only without modifying saved history",
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp,
+                                    color = Color.White.copy(alpha = 0.54f),
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            HapticSwitch(
+                                checked = regex.visualOnly,
+                                onCheckedChange = { checked ->
+                                    onUpdate(assistant.copy(regexes = assistant.regexes.mapIndexed { i, r -> if (i == index) r.copy(visualOnly = checked) else r }))
+                                }
                             )
                         }
-                        Spacer(Modifier.width(8.dp))
-                        HapticSwitch(
-                            checked = regex.visualOnly,
-                            onCheckedChange = { checked ->
-                                onUpdate(assistant.copy(regexes = assistant.regexes.mapIndexed { i, r -> if (i == index) r.copy(visualOnly = checked) else r }))
-                            }
-                        )
                     }
 
                     HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.5.dp)
 
-                    // Right-aligned red destructive delete button
+                    // Right-aligned solid red delete button with white icon & text
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End,
                     ) {
-                        val delShape = RoundedCornerShape(999.dp)
-                        Row(
-                            modifier = Modifier
-                                .clip(delShape)
-                                .background(DestructiveRed.copy(alpha = 0.14f))
-                                .border(0.5.dp, DestructiveRed.copy(alpha = 0.45f), delShape)
-                                .clickable {
-                                    haptics.perform(HapticPattern.Pop)
-                                    onUpdate(assistant.copy(regexes = assistant.regexes.filterIndexed { i, _ -> i != index }))
-                                }
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        Surface(
+                            onClick = {
+                                haptics.perform(HapticPattern.Pop)
+                                onUpdate(assistant.copy(regexes = assistant.regexes.filterIndexed { i, _ -> i != index }))
+                            },
+                            shape = ActionButtonShape,
+                            color = SolidDeleteRed,
+                            border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Delete,
-                                contentDescription = null,
-                                tint = DestructiveRed,
-                                modifier = Modifier.size(15.dp),
-                            )
-                            Text(
-                                text = stringResource(R.string.delete),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = DestructiveRed,
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Delete,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.delete),
+                                    fontSize = 12.sp,
+                                    lineHeight = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
                         }
                     }
                 }
@@ -601,18 +623,18 @@ private fun RegexEditorCard(
 
 @Composable
 private fun RegexBadgeChip(text: String) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(Color.White.copy(alpha = 0.08f))
-            .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(6.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = PureBlackBg,
+        border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
     ) {
         Text(
             text = text,
             fontSize = 10.sp,
+            lineHeight = 12.sp,
             fontWeight = FontWeight.Bold,
-            color = Color.White.copy(alpha = 0.85f),
+            color = Color.White.copy(alpha = 0.88f),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
         )
     }
 }

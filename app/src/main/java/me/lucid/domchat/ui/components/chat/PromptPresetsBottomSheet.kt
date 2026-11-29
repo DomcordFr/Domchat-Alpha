@@ -1,13 +1,13 @@
 package me.lucid.domchat.ui.components.chat
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,19 +16,17 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,12 +39,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import me.lucid.domchat.Screen
+import me.lucid.domchat.data.datastore.LiquidGlassMode
 import me.lucid.domchat.data.datastore.Settings
 import me.lucid.domchat.data.datastore.SettingsStore
 import me.lucid.domchat.data.datastore.getActiveChatPreset
@@ -62,12 +63,38 @@ import me.lucid.domchat.ui.context.LocalNavController
 import me.lucid.domchat.ui.hooks.HapticPattern
 import me.lucid.domchat.ui.hooks.rememberPremiumHaptics
 import me.lucid.domchat.ui.theme.LiquidGlassTokens
+import me.lucid.domchat.ui.theme.frostedGlassSurface
+import me.lucid.domchat.ui.theme.liquidGlassSurface
 import org.koin.compose.koinInject
 import java.util.Locale
 
+@Composable
+private fun Modifier.chatPopoverGlass(
+    shape: Shape,
+    isFrosted: Boolean,
+    highlighted: Boolean = false,
+    isFloatingControl: Boolean = false,
+): Modifier = if (isFrosted) {
+    this.frostedGlassSurface(
+        shape = shape,
+        borderWidth = if (highlighted) 1.dp else 0.5.dp,
+        specularBrush = if (highlighted) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
+        fillColor = Color.Transparent,
+    )
+} else {
+    this.liquidGlassSurface(
+        shape = shape,
+        borderWidth = if (highlighted) 1.dp else 0.5.dp,
+        specularBrush = if (highlighted) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
+        fillColor = Color.Transparent,
+        glassMode = LiquidGlassMode.BALANCED_BLEND,
+        isFloatingControl = isFloatingControl,
+    )
+}
+
 /**
- * Debloated Liquid Glass chat popover for switching active presets and toggling
- * individual prompt blocks in the active preset. Tapping `+` opens full management
+ * Liquid Glass chat popover for switching active presets and toggling
+ * individual prompt blocks and regex scripts. Tapping `+` opens full management
  * in [Screen.SettingPresets].
  */
 @Composable
@@ -82,6 +109,7 @@ fun PromptPresetsBottomSheet(
     val scope = rememberCoroutineScope()
     val haptics = rememberPremiumHaptics()
 
+    val isFrosted = settings.displaySetting.liquidGlassMode == LiquidGlassMode.SOFT_FROSTED
     val normalizedDisplay = remember(settings.displaySetting) {
         settings.displaySetting.normalizeChatPresets()
     }
@@ -164,6 +192,7 @@ fun PromptPresetsBottomSheet(
     }
 
     DomChatInWindowBottomSheet(
+        visible = true,
         onDismissRequest = onDismissRequest,
     ) {
         Column(
@@ -171,36 +200,46 @@ fun PromptPresetsBottomSheet(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             DomChatSheetHeader(
                 title = "Prompt Presets",
                 subtitle = "Active: ${activePreset?.name ?: "Default"}",
                 actions = {
-                    IconButton(
-                        onClick = {
-                            haptics.perform(HapticPattern.Pop)
-                            onDismissRequest()
-                            navController.navigate(Screen.SettingPresets)
-                        }
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .chatPopoverGlass(
+                                shape = CircleShape,
+                                isFrosted = isFrosted,
+                                highlighted = false,
+                                isFloatingControl = true,
+                            )
+                            .clip(CircleShape)
+                            .clickable {
+                                haptics.perform(HapticPattern.Pop)
+                                onDismissRequest()
+                                navController.navigate(Screen.SettingPresets)
+                            },
+                        contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Add,
                             contentDescription = "Manage Prompt Presets",
-                            tint = Color.White,
+                            tint = Color.White.copy(alpha = 0.92f),
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 },
                 onCloseClick = onDismissRequest,
             )
 
-            // Two-tab monochrome segmented control
+            // Liquid Glass segmented tab bar
+            val tabShellShape = RoundedCornerShape(14.dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.05f))
-                    .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(12.dp))
+                    .chatPopoverGlass(shape = tabShellShape, isFrosted = isFrosted)
                     .padding(3.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -210,18 +249,22 @@ fun PromptPresetsBottomSheet(
                 )
                 tabs.forEachIndexed { idx, label ->
                     val isSelected = selectedTab == idx
+                    val pillShape = RoundedCornerShape(11.dp)
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(if (isSelected) Color(0xFF000000) else Color.Transparent)
                             .then(
                                 if (isSelected) {
-                                    Modifier.border(0.5.dp, LiquidGlassTokens.SpecularBorderBrush, RoundedCornerShape(9.dp))
+                                    Modifier.chatPopoverGlass(
+                                        shape = pillShape,
+                                        isFrosted = isFrosted,
+                                        highlighted = true,
+                                    )
                                 } else {
                                     Modifier
                                 }
                             )
+                            .clip(pillShape)
                             .clickable {
                                 haptics.perform(HapticPattern.Pop)
                                 selectedTab = idx
@@ -233,7 +276,8 @@ fun PromptPresetsBottomSheet(
                             text = label,
                             fontSize = 12.5.sp,
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (isSelected) Color.White else Color.White.copy(alpha = 0.6f),
+                            color = if (isSelected) Color.White else Color.White.copy(alpha = 0.62f),
+                            textAlign = TextAlign.Center,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -241,9 +285,19 @@ fun PromptPresetsBottomSheet(
                 }
             }
 
+            // Direction-aware horizontal sliding tab transition
             AnimatedContent(
                 targetState = selectedTab,
-                transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(110)) },
+                transitionSpec = {
+                    val forward = targetState > initialState
+                    val slideIn = slideInHorizontally(spring(dampingRatio = 0.86f, stiffness = 360f)) {
+                        if (forward) it / 3 else -it / 3
+                    } + fadeIn(tween(180))
+                    val slideOut = slideOutHorizontally(spring(dampingRatio = 0.86f, stiffness = 360f)) {
+                        if (forward) -it / 3 else it / 3
+                    } + fadeOut(tween(140))
+                    slideIn togetherWith slideOut
+                },
                 label = "preset_popover_tab",
             ) { tab ->
                 if (tab == 0) {
@@ -260,6 +314,7 @@ fun PromptPresetsBottomSheet(
                                 subtitle = "Built-in character & chat layout",
                                 showStBadge = false,
                                 isActive = activePreset == null,
+                                isFrosted = isFrosted,
                                 onClick = { activatePreset(null) },
                             )
                         }
@@ -269,28 +324,31 @@ fun PromptPresetsBottomSheet(
                                 subtitle = formatPresetCompactMeta(preset),
                                 showStBadge = preset.isImportedFromST,
                                 isActive = activePreset?.id == preset.id,
+                                isFrosted = isFrosted,
                                 onClick = { activatePreset(preset.id) },
                             )
                         }
                         if (allPresets.isEmpty()) {
                             item(key = "__empty_hint__") {
-                                Box(
+                                val hintShape = RoundedCornerShape(16.dp)
+                                Surface(
+                                    onClick = {
+                                        haptics.perform(HapticPattern.Pop)
+                                        onDismissRequest()
+                                        navController.navigate(Screen.SettingPresets)
+                                    },
+                                    shape = hintShape,
+                                    color = Color.Transparent,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(Color.White.copy(alpha = 0.04f))
-                                        .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(14.dp))
-                                        .clickable {
-                                            haptics.perform(HapticPattern.Pop)
-                                            onDismissRequest()
-                                            navController.navigate(Screen.SettingPresets)
-                                        }
-                                        .padding(14.dp),
+                                        .chatPopoverGlass(shape = hintShape, isFrosted = isFrosted),
                                 ) {
                                     Text(
                                         text = "Tap + above to create a preset or import a SillyTavern .json file.",
                                         fontSize = 12.sp,
-                                        color = Color.White.copy(alpha = 0.62f),
+                                        lineHeight = 16.sp,
+                                        color = Color.White.copy(alpha = 0.72f),
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
                                     )
                                 }
                             }
@@ -299,19 +357,20 @@ fun PromptPresetsBottomSheet(
                 } else {
                     val hasAnyToggles = activeBlocks.isNotEmpty() || presetRegexes.isNotEmpty() || globalRegexes.isNotEmpty()
                     if (!hasAnyToggles) {
-                        Box(
+                        val emptyShape = RoundedCornerShape(16.dp)
+                        Surface(
+                            shape = emptyShape,
+                            color = Color.Transparent,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(Color.White.copy(alpha = 0.04f))
-                                .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(16.dp))
-                                .padding(16.dp),
+                                .chatPopoverGlass(shape = emptyShape, isFrosted = isFrosted),
                         ) {
                             Text(
                                 text = "Using Default layout. Switch to a preset or tap + to create or import presets and SillyTavern regex scripts.",
                                 fontSize = 12.5.sp,
-                                color = Color.White.copy(alpha = 0.65f),
-                                lineHeight = 18.sp,
+                                lineHeight = 17.sp,
+                                color = Color.White.copy(alpha = 0.72f),
+                                modifier = Modifier.padding(14.dp),
                             )
                         }
                     } else {
@@ -325,6 +384,7 @@ fun PromptPresetsBottomSheet(
                             items(items = activeBlocks, key = { "blk:${it.identifier}" }) { block ->
                                 PopoverPromptToggleRow(
                                     block = block,
+                                    isFrosted = isFrosted,
                                     onToggle = { enabled -> toggleBlock(block.identifier, enabled) },
                                 )
                             }
@@ -335,7 +395,7 @@ fun PromptPresetsBottomSheet(
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         letterSpacing = 0.6.sp,
-                                        color = Color.White.copy(alpha = 0.54f),
+                                        color = Color.White.copy(alpha = 0.6f),
                                         modifier = Modifier.padding(start = 4.dp, top = if (activeBlocks.isNotEmpty()) 6.dp else 0.dp),
                                     )
                                 }
@@ -345,6 +405,7 @@ fun PromptPresetsBottomSheet(
                                         badge = "Preset",
                                         subtitle = rule.findRegex.ifBlank { "Empty pattern" },
                                         checked = rule.enabled,
+                                        isFrosted = isFrosted,
                                         onToggle = { enabled -> togglePresetRegex(rule.id, enabled) },
                                     )
                                 }
@@ -354,6 +415,7 @@ fun PromptPresetsBottomSheet(
                                         badge = "Global",
                                         subtitle = rule.findRegex.ifBlank { "Empty pattern" },
                                         checked = rule.enabled,
+                                        isFrosted = isFrosted,
                                         onToggle = { enabled -> toggleGlobalRegex(rule.id, enabled) },
                                     )
                                 }
@@ -372,69 +434,70 @@ private fun PopoverPresetCard(
     subtitle: String,
     showStBadge: Boolean,
     isActive: Boolean,
+    isFrosted: Boolean,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(16.dp)
     Surface(
         onClick = onClick,
         shape = shape,
-        color = if (isActive) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.04f),
-        border = BorderStroke(
-            width = if (isActive) 0.75.dp else 0.5.dp,
-            brush = if (isActive) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
-        ),
-        modifier = Modifier.fillMaxWidth(),
+        color = Color.Transparent,
+        tonalElevation = 0.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .chatPopoverGlass(shape = shape, isFrosted = isFrosted, highlighted = isActive),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 13.dp, vertical = 11.dp),
+                .padding(horizontal = 13.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
                         text = name,
-                        fontSize = 13.5.sp,
+                        fontSize = 14.sp,
+                        lineHeight = 18.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (showStBadge) {
-                        PresetMiniTag("ST")
+                        PopoverGlassBadge("ST", isFrosted = isFrosted)
                     }
                 }
-                Spacer(Modifier.height(2.dp))
                 Text(
                     text = subtitle,
                     fontSize = 11.5.sp,
-                    color = Color.White.copy(alpha = 0.56f),
+                    lineHeight = 15.sp,
+                    color = Color.White.copy(alpha = 0.62f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             Spacer(Modifier.width(10.dp))
+            val btnShape = RoundedCornerShape(10.dp)
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(if (isActive) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.06f))
-                    .border(
-                        0.5.dp,
-                        if (isActive) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
-                        RoundedCornerShape(999.dp),
-                    )
-                    .padding(horizontal = 11.dp, vertical = 5.dp),
+                    .chatPopoverGlass(shape = btnShape, isFrosted = isFrosted, highlighted = isActive)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = if (isActive) "Active" else "Use",
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
+                    color = if (isActive) Color.White else Color.White.copy(alpha = 0.85f),
+                    textAlign = TextAlign.Center,
                 )
             }
         }
@@ -444,63 +507,52 @@ private fun PopoverPresetCard(
 @Composable
 private fun PopoverPromptToggleRow(
     block: PresetPromptBlock,
+    isFrosted: Boolean,
     onToggle: (Boolean) -> Unit,
 ) {
     val isCoreHistory = block.identifier == StandardPresetMarkers.CHAT_HISTORY
     val shape = RoundedCornerShape(14.dp)
-    Row(
+    Surface(
+        shape = shape,
+        color = Color.Transparent,
+        tonalElevation = 0.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(Color.White.copy(alpha = 0.04f))
-            .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, shape)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .chatPopoverGlass(shape = shape, isFrosted = isFrosted),
     ) {
         Row(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            PresetMiniTag(presetBlockTagLabel(block))
-            Text(
-                text = block.name,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = if (block.enabled) Color.White else Color.White.copy(alpha = 0.5f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                PopoverGlassBadge(presetBlockTagLabel(block), isFrosted = isFrosted)
+                Text(
+                    text = block.name,
+                    fontSize = 13.sp,
+                    lineHeight = 17.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (block.enabled) Color.White else Color.White.copy(alpha = 0.5f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            if (isCoreHistory) {
+                PopoverGlassBadge("Core", isFrosted = isFrosted)
+            } else {
+                HapticSwitch(
+                    checked = block.enabled,
+                    onCheckedChange = onToggle,
+                )
+            }
         }
-        Spacer(Modifier.width(8.dp))
-        if (isCoreHistory) {
-            PresetMiniTag("Core")
-        } else {
-            HapticSwitch(
-                checked = block.enabled,
-                onCheckedChange = onToggle,
-            )
-        }
-    }
-}
-
-@Composable
-internal fun PresetMiniTag(text: String) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(Color.White.copy(alpha = 0.08f))
-            .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(6.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-    ) {
-        Text(
-            text = text,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color.White.copy(alpha = 0.88f),
-            maxLines = 1,
-        )
     }
 }
 
@@ -510,47 +562,108 @@ private fun PopoverRegexToggleRow(
     badge: String,
     subtitle: String,
     checked: Boolean,
+    isFrosted: Boolean,
     onToggle: (Boolean) -> Unit,
 ) {
     val shape = RoundedCornerShape(14.dp)
-    Row(
+    Surface(
+        shape = shape,
+        color = Color.Transparent,
+        tonalElevation = 0.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(Color.White.copy(alpha = 0.04f))
-            .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, shape)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .chatPopoverGlass(shape = shape, isFrosted = isFrosted),
     ) {
         Row(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            PresetMiniTag(badge)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = if (checked) Color.White else Color.White.copy(alpha = 0.5f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = subtitle,
-                    fontSize = 11.sp,
-                    color = Color.White.copy(alpha = 0.48f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                PopoverGlassBadge(badge, isFrosted = isFrosted)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                ) {
+                    Text(
+                        text = title,
+                        fontSize = 13.sp,
+                        lineHeight = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (checked) Color.White else Color.White.copy(alpha = 0.5f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = subtitle,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        color = Color.White.copy(alpha = 0.52f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
+            Spacer(Modifier.width(8.dp))
+            HapticSwitch(
+                checked = checked,
+                onCheckedChange = onToggle,
+            )
         }
-        Spacer(Modifier.width(8.dp))
-        HapticSwitch(
-            checked = checked,
-            onCheckedChange = onToggle,
+    }
+}
+
+@Composable
+private fun PopoverGlassBadge(
+    text: String,
+    isFrosted: Boolean,
+) {
+    val badgeShape = RoundedCornerShape(6.dp)
+    Surface(
+        shape = badgeShape,
+        color = Color.Transparent,
+        tonalElevation = 0.dp,
+        modifier = Modifier.chatPopoverGlass(
+            shape = badgeShape,
+            isFrosted = isFrosted,
+            highlighted = false,
+        ),
+    ) {
+        Text(
+            text = text,
+            fontSize = 10.sp,
+            lineHeight = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White.copy(alpha = 0.9f),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+internal fun PresetMiniTag(text: String) {
+    val shape = RoundedCornerShape(6.dp)
+    Surface(
+        shape = shape,
+        color = Color(0xFF000000),
+        border = androidx.compose.foundation.BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
+        tonalElevation = 0.dp,
+    ) {
+        Text(
+            text = text,
+            fontSize = 10.sp,
+            lineHeight = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White.copy(alpha = 0.9f),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            maxLines = 1,
         )
     }
 }

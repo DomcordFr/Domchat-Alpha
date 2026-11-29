@@ -56,6 +56,7 @@ import me.lucid.common.html.SimpleHtmlNode
 import me.lucid.common.html.SimpleHtmlText
 import me.lucid.domchat.ui.components.table.DataTable
 import me.lucid.domchat.ui.theme.LiquidGlassTokens
+import me.lucid.domchat.ui.theme.liquidGlassSurface
 import me.lucid.domchat.utils.BidiDirection
 import me.lucid.domchat.utils.appLocale
 import me.lucid.domchat.utils.resolveBidiDirection
@@ -400,13 +401,13 @@ private fun RenderDetails(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .clip(cardShape)
-            .background(Color.White.copy(alpha = 0.04f))
-            .border(
-                width = 0.5.dp,
-                brush = if (isExpanded) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
+            .liquidGlassSurface(
                 shape = cardShape,
+                borderWidth = 0.5.dp,
+                specularBrush = if (isExpanded) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
+                fillColor = Color.Transparent,
             )
+            .clip(cardShape)
     ) {
         // Summary (clickable glassy header)
         CompositionLocalProvider(LocalLayoutDirection provides summaryDirection.toLayoutDirection()) {

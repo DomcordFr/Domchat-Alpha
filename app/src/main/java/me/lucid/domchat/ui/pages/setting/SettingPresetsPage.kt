@@ -3,11 +3,17 @@ package me.lucid.domchat.ui.pages.setting
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,8 +33,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -72,12 +80,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -110,6 +122,9 @@ import me.lucid.domchat.ui.context.LocalToaster
 import me.lucid.domchat.ui.hooks.HapticPattern
 import me.lucid.domchat.ui.hooks.rememberPremiumHaptics
 import me.lucid.domchat.ui.modifier.ApplyDialogWindowBlur
+import me.lucid.domchat.ui.motion.ExpandableContent
+import me.lucid.domchat.ui.pages.setting.components.SettingGroupItem
+import me.lucid.domchat.ui.pages.setting.components.SettingsGroup
 import me.lucid.domchat.ui.theme.AppShapes
 import me.lucid.domchat.ui.theme.LiquidGlassTokens
 import me.lucid.domchat.ui.theme.appFieldColors
@@ -123,9 +138,17 @@ import java.util.Locale
 import java.util.UUID
 import kotlin.math.roundToInt
 
-private val DestructiveRed = Color(0xFFFF453A)
-private val GlassCardFill = Color.White.copy(alpha = 0.04f)
-private val GlassDialogBg = Color(0xFF08080A)
+private val PureBlack = Color(0xFF000000)
+private val DestructiveRedSolid = Color(0xFFE53935)
+private val SettingCardBorder = Brush.verticalGradient(
+    listOf(
+        Color.White.copy(alpha = 0.22f),
+        Color.White.copy(alpha = 0.06f),
+        Color.White.copy(alpha = 0.02f),
+    )
+)
+private val ActionBtnShape = RoundedCornerShape(12.dp)
+private val SettingFieldShape = RoundedCornerShape(14.dp)
 
 private enum class NewPresetMode { SIMPLE, CLONE, BLANK }
 
@@ -144,14 +167,13 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
     }
     val allPresets = normalizedDisplay.chatPresets
     val savedActiveId = normalizedDisplay.activeChatPresetId
+    val globalRegexes = normalizedDisplay.globalRegexes
 
-    // Currently selected preset in this editor (null = Default)
     var selectedPresetId by remember(savedActiveId, allPresets.size) {
         mutableStateOf(savedActiveId ?: allPresets.firstOrNull()?.id)
     }
     val savedPreset = allPresets.firstOrNull { it.id == selectedPresetId }
 
-    // Draft working copy for clean Save / Save As flow
     var draftPreset by remember(savedPreset?.id, savedPreset?.updatedAt) {
         mutableStateOf(savedPreset)
     }
@@ -164,7 +186,6 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
     }
 
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Prompts, 1 = Regexes, 2 = Samplers, 3 = Export
-    var showAdvancedSamplers by remember { mutableStateOf(false) }
 
     // Popups & dialogs state
     var showPresetSwitcher by remember { mutableStateOf(false) }
@@ -176,22 +197,10 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
     var importPreview by remember { mutableStateOf<PresetImportPreview?>(null) }
     var editingBlock by remember { mutableStateOf<PresetPromptBlock?>(null) }
     var showAddBlockDialog by remember { mutableStateOf(false) }
-    var regexImportTarget by remember { mutableStateOf("global") } // "global" or "preset"
+    var regexImportTarget by remember { mutableStateOf("global") }
     var editingRegexTarget by remember { mutableStateOf<Pair<String, PresetRegexRule>?>(null) }
     var creatingRegexScope by remember { mutableStateOf<String?>(null) }
     var pendingRegexExportJson by remember { mutableStateOf<String?>(null) }
-
-    val globalRegexes = normalizedDisplay.globalRegexes
-
-    fun persistGlobalRegexes(updatedGlobalRegexes: List<PresetRegexRule>) {
-        vm.updateSettings(
-            settings.copy(
-                displaySetting = normalizedDisplay.copy(
-                    globalRegexes = updatedGlobalRegexes,
-                )
-            )
-        )
-    }
 
     fun persistPresets(
         updatedList: List<ChatPreset>,
@@ -202,6 +211,16 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                 displaySetting = normalizedDisplay.copy(
                     chatPresets = updatedList,
                     activeChatPresetId = newActiveId,
+                )
+            )
+        )
+    }
+
+    fun persistGlobalRegexes(updatedGlobalRegexes: List<PresetRegexRule>) {
+        vm.updateSettings(
+            settings.copy(
+                displaySetting = normalizedDisplay.copy(
+                    globalRegexes = updatedGlobalRegexes,
                 )
             )
         )
@@ -265,7 +284,7 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
         toaster.show("Deleted \"${target.name}\"", type = ToastType.Info)
     }
 
-    // SAF Import launcher (SillyTavern .json)
+    // SAF Import launcher (SillyTavern Preset .json)
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -291,7 +310,7 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
         }
     }
 
-    // SAF Export launcher (SillyTavern .json)
+    // SAF Export launcher (SillyTavern Preset .json)
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -381,30 +400,11 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
         context.startActivity(Intent.createChooser(shareIntent, "Share Preset JSON"))
     }
 
-    val lazyListState = rememberLazyListState()
-    val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
-        val current = draftPreset ?: return@rememberReorderableLazyListState
-        val fromId = from.key as? String ?: return@rememberReorderableLazyListState
-        val toId = to.key as? String ?: return@rememberReorderableLazyListState
-        if (!fromId.startsWith("block:") || !toId.startsWith("block:")) return@rememberReorderableLazyListState
-        val fromBlockId = fromId.removePrefix("block:")
-        val toBlockId = toId.removePrefix("block:")
-        val list = current.prompts.toMutableList()
-        val fromIdx = list.indexOfFirst { it.identifier == fromBlockId }
-        val toIdx = list.indexOfFirst { it.identifier == toBlockId }
-        if (fromIdx != -1 && toIdx != -1 && fromIdx != toIdx) {
-            val moved = list.removeAt(fromIdx)
-            list.add(toIdx, moved)
-            draftPreset = current.copy(prompts = list)
-            haptics.perform(HapticPattern.ScrollEdge)
-        }
-    }
-
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = Color(0xFF000000),
+        containerColor = PureBlack,
         topBar = {
             OneUITopAppBar(
                 title = "Prompt Presets",
@@ -413,48 +413,55 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
             )
         },
     ) { innerPadding ->
-        LazyColumn(
-            state = lazyListState,
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Dirty-state save banner
-            item(key = "dirty_banner") {
-                AnimatedVisibility(
-                    visible = isDirty,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically(),
+            // Dirty-state save bar
+            AnimatedVisibility(
+                visible = isDirty,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = PureBlack,
+                    border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderBrush),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 6.dp, bottom = 4.dp),
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .border(0.5.dp, LiquidGlassTokens.SpecularBorderBrush, RoundedCornerShape(14.dp))
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(1.dp),
+                        ) {
                             Text(
                                 text = "Unsaved edits",
                                 fontSize = 12.5.sp,
+                                lineHeight = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color.White,
                             )
                             Text(
                                 text = draftPreset?.name.orEmpty(),
                                 fontSize = 11.sp,
-                                color = Color.White.copy(alpha = 0.6f),
+                                lineHeight = 14.sp,
+                                color = Color.White.copy(alpha = 0.58f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            PresetPillButton(
+                            SettingActionButton(
                                 text = "Save As",
                                 primary = false,
                                 onClick = {
@@ -462,7 +469,7 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                                     showNewPresetDialog = true
                                 },
                             )
-                            PresetPillButton(
+                            SettingActionButton(
                                 text = "Save",
                                 primary = true,
                                 onClick = { saveDraft() },
@@ -472,177 +479,189 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                 }
             }
 
-            // Active Preset SettingsGroup card
-            item(key = "active_preset_group") {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SectionLabel("ACTIVE PRESET")
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(GlassCardFill)
-                            .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(18.dp)),
-                    ) {
-                        // Row 1: Selected Preset
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    haptics.perform(HapticPattern.Pop)
-                                    showPresetSwitcher = true
-                                }
-                                .padding(horizontal = 14.dp, vertical = 13.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Selected Preset",
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color.White,
-                                )
-                                Text(
-                                    text = if (savedPreset == null) "Built-in character & chat layout" else formatPresetCompactMeta(draftPreset ?: savedPreset),
-                                    fontSize = 11.5.sp,
-                                    color = Color.White.copy(alpha = 0.56f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color.White.copy(alpha = 0.08f))
-                                    .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text(
-                                    text = draftPreset?.name ?: "Default",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.heightIn(max = 20.dp),
-                                )
-                                Icon(
-                                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                                    contentDescription = "Select preset",
-                                    tint = Color.White.copy(alpha = 0.75f),
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
+            // Active Preset unified black glassy SettingsGroup
+            Spacer(Modifier.height(6.dp))
+            SettingsGroup(title = "Active Preset") {
+                // Row 1: Selected Preset
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            haptics.perform(HapticPattern.Pop)
+                            showPresetSwitcher = true
                         }
-
-                        HorizontalDivider(color = Color.White.copy(alpha = 0.07f), thickness = 0.5.dp)
-
-                        // Row 2: Manage Presets
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "Selected Preset",
+                            fontSize = 14.5.sp,
+                            lineHeight = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                        )
+                        Text(
+                            text = if (savedPreset == null) "Built-in character & chat layout" else formatPresetCompactMeta(draftPreset ?: savedPreset),
+                            fontSize = 12.sp,
+                            lineHeight = 15.sp,
+                            color = Color.White.copy(alpha = 0.56f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Surface(
+                        shape = ActionBtnShape,
+                        color = PureBlack,
+                        border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderBrush),
+                    ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Manage",
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color.White,
-                                )
-                                Text(
-                                    text = "Import ST .json or create",
-                                    fontSize = 11.5.sp,
-                                    color = Color.White.copy(alpha = 0.56f),
-                                )
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                PresetPillButton(
-                                    text = "Import",
-                                    primary = false,
-                                    onClick = {
-                                        haptics.perform(HapticPattern.Pop)
-                                        importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                                    },
-                                )
-                                PresetPillButton(
-                                    text = "+ New",
-                                    primary = true,
-                                    onClick = {
-                                        haptics.perform(HapticPattern.Pop)
-                                        newPresetIsSaveAs = false
-                                        showNewPresetDialog = true
-                                    },
-                                )
-                                if (savedPreset != null) {
-                                    Box {
-                                        IconButton(
-                                            onClick = { showOverflowMenu = true },
-                                            modifier = Modifier.size(32.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.MoreVert,
-                                                contentDescription = "More actions",
-                                                tint = Color.White.copy(alpha = 0.85f),
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
-                                        DropdownMenu(
-                                            expanded = showOverflowMenu,
-                                            onDismissRequest = { showOverflowMenu = false },
-                                            containerColor = Color(0xFF0C0C0E),
-                                            shape = RoundedCornerShape(16.dp),
-                                            modifier = Modifier.border(
-                                                0.5.dp,
-                                                LiquidGlassTokens.SpecularBorderSubtle,
-                                                RoundedCornerShape(16.dp),
-                                            ),
-                                        ) {
-                                            DropdownMenuItem(
-                                                text = { Text("Rename Preset", color = Color.White) },
-                                                leadingIcon = { Icon(Icons.Rounded.Edit, null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(18.dp)) },
-                                                onClick = {
-                                                    showOverflowMenu = false
-                                                    showRenameDialog = true
-                                                },
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text("Duplicate", color = Color.White) },
-                                                leadingIcon = { Icon(Icons.Rounded.ContentCopy, null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(18.dp)) },
-                                                onClick = {
-                                                    showOverflowMenu = false
-                                                    duplicateCurrent()
-                                                },
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text("Export ST .json", color = Color.White) },
-                                                leadingIcon = { Icon(Icons.Rounded.FileUpload, null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(18.dp)) },
-                                                onClick = {
-                                                    showOverflowMenu = false
-                                                    val safeName = (draftPreset?.name ?: "preset")
-                                                        .replace(Regex("[^a-zA-Z0-9._-]+"), "_")
-                                                    exportLauncher.launch("$safeName.json")
-                                                },
-                                            )
-                                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-                                            DropdownMenuItem(
-                                                text = { Text("Delete Preset", color = DestructiveRed, fontWeight = FontWeight.Medium) },
-                                                leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = DestructiveRed, modifier = Modifier.size(18.dp)) },
-                                                onClick = {
-                                                    showOverflowMenu = false
-                                                    showDeleteConfirm = true
-                                                },
-                                            )
-                                        }
+                            Text(
+                                text = draftPreset?.name ?: "Default",
+                                fontSize = 12.5.sp,
+                                lineHeight = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 132.dp),
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = "Select preset",
+                                tint = Color.White.copy(alpha = 0.8f),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.5.dp)
+
+                // Row 2: Manage
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "Manage",
+                            fontSize = 14.sp,
+                            lineHeight = 17.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                        )
+                        Text(
+                            text = "Import ST .json or create",
+                            fontSize = 11.5.sp,
+                            lineHeight = 14.sp,
+                            color = Color.White.copy(alpha = 0.56f),
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        SettingActionButton(
+                            text = "Import",
+                            primary = false,
+                            onClick = {
+                                haptics.perform(HapticPattern.Pop)
+                                importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            },
+                        )
+                        SettingActionButton(
+                            text = "New",
+                            icon = Icons.Rounded.Add,
+                            primary = true,
+                            onClick = {
+                                haptics.perform(HapticPattern.Pop)
+                                newPresetIsSaveAs = false
+                                showNewPresetDialog = true
+                            },
+                        )
+                        if (savedPreset != null) {
+                            Box {
+                                Surface(
+                                    onClick = { showOverflowMenu = true },
+                                    shape = ActionBtnShape,
+                                    color = PureBlack,
+                                    border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
+                                ) {
+                                    Box(
+                                        modifier = Modifier.size(32.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MoreVert,
+                                            contentDescription = "More actions",
+                                            tint = Color.White.copy(alpha = 0.85f),
+                                            modifier = Modifier.size(18.dp),
+                                        )
                                     }
+                                }
+                                DropdownMenu(
+                                    expanded = showOverflowMenu,
+                                    onDismissRequest = { showOverflowMenu = false },
+                                    containerColor = PureBlack,
+                                    shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier.border(
+                                        0.5.dp,
+                                        LiquidGlassTokens.SpecularBorderBrush,
+                                        RoundedCornerShape(16.dp),
+                                    ),
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Rename Preset", color = Color.White) },
+                                        leadingIcon = { Icon(Icons.Rounded.Edit, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(18.dp)) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showRenameDialog = true
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Duplicate", color = Color.White) },
+                                        leadingIcon = { Icon(Icons.Rounded.ContentCopy, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(18.dp)) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            duplicateCurrent()
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Export ST .json", color = Color.White) },
+                                        leadingIcon = { Icon(Icons.Rounded.FileUpload, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(18.dp)) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            val safeName = (draftPreset?.name ?: "preset")
+                                                .replace(Regex("[^a-zA-Z0-9._-]+"), "_")
+                                            exportLauncher.launch("$safeName.json")
+                                        },
+                                    )
+                                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                                    DropdownMenuItem(
+                                        text = { Text("Delete Preset", color = DestructiveRedSolid, fontWeight = FontWeight.SemiBold) },
+                                        leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = DestructiveRedSolid, modifier = Modifier.size(18.dp)) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showDeleteConfirm = true
+                                        },
+                                    )
                                 }
                             }
                         }
@@ -650,346 +669,73 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                 }
             }
 
-            // Empty / Default onboarding card (beginner-friendly!)
             val currentDraft = draftPreset
             if (currentDraft == null) {
-                item(key = "default_onboarding") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(GlassCardFill)
-                            .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(18.dp))
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text(
-                            text = "Using Built-in Default",
-                            fontSize = 15.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
-                        )
-                        Text(
-                            text = "Presets let you save custom writing instructions, sampler settings (Temperature, Top P), or import community SillyTavern presets in one tap.",
-                            fontSize = 12.5.sp,
-                            color = Color.White.copy(alpha = 0.65f),
-                            lineHeight = 18.sp,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            PresetActionCardButton(
-                                title = "Create Simple Preset",
-                                subtitle = "Just type instructions",
-                                icon = Icons.Rounded.Add,
-                                primary = true,
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    haptics.perform(HapticPattern.Pop)
-                                    newPresetIsSaveAs = false
-                                    showNewPresetDialog = true
-                                },
-                            )
-                            PresetActionCardButton(
-                                title = "Import ST .json",
-                                subtitle = "SillyTavern compatible",
-                                icon = Icons.Rounded.FileDownload,
-                                primary = false,
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    haptics.perform(HapticPattern.Pop)
-                                    importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                                },
-                            )
-                        }
-                    }
-                }
-
-                // Global Regex Scripts section even when on Default
-                item(key = "default_global_regex_header") {
-                    RegexSectionHeaderRow(
-                        title = "GLOBAL REGEX SCRIPTS",
-                        count = globalRegexes.size,
-                        onImport = {
-                            haptics.perform(HapticPattern.Pop)
-                            regexImportTarget = "global"
-                            importRegexLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                        },
-                        onAdd = {
-                            haptics.perform(HapticPattern.Pop)
-                            creatingRegexScope = "global"
-                        },
-                        onExportAll = if (globalRegexes.isNotEmpty()) {
-                            {
-                                haptics.perform(HapticPattern.Pop)
-                                pendingRegexExportJson = SillyTavernRegexCodec.exportRegexArrayJson(globalRegexes)
-                                exportRegexLauncher.launch("domchat_global_regexes.json")
-                            }
-                        } else null,
-                    )
-                }
-
-                if (globalRegexes.isEmpty()) {
-                    item(key = "default_global_regex_empty") {
-                        RegexEmptyCard("Import SillyTavern regex scripts (like Vexa, Sola V5, or FF) to style dialogue, hide thoughts, or render pop-down cards across all chats.")
-                    }
-                } else {
-                    items(
-                        items = globalRegexes,
-                        key = { "def_grx:${it.id}" },
-                    ) { rule ->
-                        PresetRegexRuleCard(
-                            rule = rule,
-                            scopeBadge = "Global",
-                            onToggle = { enabled ->
-                                persistGlobalRegexes(globalRegexes.map { if (it.id == rule.id) it.copy(enabled = enabled) else it })
-                            },
-                            onClick = {
-                                haptics.perform(HapticPattern.Pop)
-                                editingRegexTarget = "global" to rule
-                            },
-                        )
-                    }
-                }
-            } else {
-                // Four-tab segmented control
-                item(key = "tabs") {
-                    val tabs = listOf("Prompts", "Regexes", "Samplers", "Export")
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color.White.copy(alpha = 0.05f))
-                            .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(12.dp))
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        tabs.forEachIndexed { idx, label ->
-                            val isSelected = selectedTab == idx
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(if (isSelected) Color(0xFF000000) else Color.Transparent)
-                                    .then(
-                                        if (isSelected) {
-                                            Modifier.border(0.5.dp, LiquidGlassTokens.SpecularBorderBrush, RoundedCornerShape(9.dp))
-                                        } else {
-                                            Modifier
-                                        }
-                                    )
-                                    .clickable {
-                                        haptics.perform(HapticPattern.Pop)
-                                        selectedTab = idx
-                                    }
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (isSelected) Color.White else Color.White.copy(alpha = 0.58f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                when (selectedTab) {
-                    // TAB 0: PROMPT STACK (drag-to-reorder)
-                    0 -> {
-                        item(key = "stack_header") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                SectionLabel("PROMPT ORDER & INJECTIONS")
-                                Text(
-                                    text = "Hold ⋮⋮ to reorder",
-                                    fontSize = 11.sp,
-                                    color = Color.White.copy(alpha = 0.45f),
-                                )
-                            }
-                        }
-
-                        items(
-                            items = currentDraft.prompts,
-                            key = { "block:${it.identifier}" },
-                        ) { block ->
-                            ReorderableItem(
-                                state = reorderableState,
-                                key = "block:${block.identifier}",
-                            ) { isDragging ->
-                                val isCoreHistory = block.identifier == StandardPresetMarkers.CHAT_HISTORY
-                                val rowShape = RoundedCornerShape(14.dp)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(rowShape)
-                                        .background(
-                                            if (isDragging) Color.White.copy(alpha = 0.12f) else GlassCardFill
-                                        )
-                                        .border(
-                                            width = if (isDragging) 0.9.dp else 0.5.dp,
-                                            brush = if (isDragging) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
-                                            shape = rowShape,
-                                        )
-                                        .clickable {
-                                            haptics.perform(HapticPattern.Pop)
-                                            editingBlock = block
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(30.dp)
-                                            .draggableHandle(
-                                                onDragStarted = { haptics.perform(HapticPattern.DragStart) },
-                                                onDragStopped = { haptics.perform(HapticPattern.DragEnd) },
-                                            ),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.DragIndicator,
-                                            contentDescription = "Drag to reorder",
-                                            tint = Color.White.copy(alpha = 0.48f),
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                    PresetMiniTag(presetBlockTagLabel(block))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = block.name,
-                                            fontSize = 13.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (block.enabled) Color.White else Color.White.copy(alpha = 0.45f),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        val sub = if (block.marker) {
-                                            StandardPresetMarkers.subtitleForMarker(block.identifier)
-                                        } else if (block.injectionPosition == PresetBlockPosition.IN_CHAT_DEPTH) {
-                                            "In-Chat @ Depth ${block.injectionDepth} · ${block.role.name.lowercase().replaceFirstChar { it.uppercase() }}"
-                                        } else {
-                                            block.content.replace('\n', ' ').trim().ifBlank { "Tap to add instructions" }
-                                        }
-                                        Text(
-                                            text = sub,
-                                            fontSize = 11.5.sp,
-                                            color = Color.White.copy(alpha = 0.52f),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    if (isCoreHistory) {
-                                        PresetMiniTag("Core")
-                                    } else {
-                                        HapticSwitch(
-                                            checked = block.enabled,
-                                            onCheckedChange = { enabled ->
-                                                draftPreset = currentDraft.copy(
-                                                    prompts = currentDraft.prompts.map {
-                                                        if (it.identifier == block.identifier) it.copy(enabled = enabled) else it
-                                                    }
-                                                )
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        item(key = "stack_footer_actions") {
-                            Row(
+                // Default view: Onboarding card + Global Regex Scripts
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(bottom = 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    item(key = "default_onboarding") {
+                        SettingsGroup(title = "Getting Started") {
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                PresetPillButton(
-                                    text = "+ Add Prompt Block",
-                                    primary = false,
-                                    onClick = {
-                                        haptics.perform(HapticPattern.Pop)
-                                        showAddBlockDialog = true
-                                    },
-                                )
-                                if (isDirty) {
-                                    PresetPillButton(
-                                        text = "Save Changes",
-                                        primary = true,
-                                        onClick = { saveDraft() },
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        text = "Using Built-in Default",
+                                        fontSize = 15.sp,
+                                        lineHeight = 19.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White,
+                                    )
+                                    Text(
+                                        text = "Save custom writing instructions, override samplers, or import community SillyTavern presets in one tap.",
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 16.5.sp,
+                                        color = Color.White.copy(alpha = 0.62f),
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    PresetStarterCard(
+                                        title = "Simple Preset",
+                                        subtitle = "Type instructions",
+                                        icon = Icons.Rounded.Add,
+                                        highlighted = true,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            haptics.perform(HapticPattern.Pop)
+                                            newPresetIsSaveAs = false
+                                            showNewPresetDialog = true
+                                        },
+                                    )
+                                    PresetStarterCard(
+                                        title = "Import ST .json",
+                                        subtitle = "SillyTavern format",
+                                        icon = Icons.Rounded.FileDownload,
+                                        highlighted = false,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            haptics.perform(HapticPattern.Pop)
+                                            importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                        },
                                     )
                                 }
                             }
                         }
                     }
 
-                    // TAB 1: REGEX SCRIPTS (PRESET + GLOBAL)
-                    1 -> {
-                        item(key = "preset_regex_header") {
+                    item(key = "default_global_regex_header") {
+                        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                             RegexSectionHeaderRow(
-                                title = "PRESET REGEX SCRIPTS",
-                                count = currentDraft.regexes.size,
-                                onImport = {
-                                    haptics.perform(HapticPattern.Pop)
-                                    regexImportTarget = "preset"
-                                    importRegexLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                                },
-                                onAdd = {
-                                    haptics.perform(HapticPattern.Pop)
-                                    creatingRegexScope = "preset"
-                                },
-                                onExportAll = if (currentDraft.regexes.isNotEmpty()) {
-                                    {
-                                        haptics.perform(HapticPattern.Pop)
-                                        pendingRegexExportJson = SillyTavernRegexCodec.exportRegexArrayJson(currentDraft.regexes)
-                                        val safeName = currentDraft.name.replace(Regex("[^a-zA-Z0-9._-]+"), "_")
-                                        exportRegexLauncher.launch("${safeName}_regexes.json")
-                                    }
-                                } else null,
-                            )
-                        }
-
-                        if (currentDraft.regexes.isEmpty()) {
-                            item(key = "preset_regex_empty") {
-                                RegexEmptyCard("No regex scripts attached to this preset. Import a SillyTavern Regex .json or tap + Add.")
-                            }
-                        } else {
-                            items(
-                                items = currentDraft.regexes,
-                                key = { "prx:${it.id}" },
-                            ) { rule ->
-                                PresetRegexRuleCard(
-                                    rule = rule,
-                                    scopeBadge = "Preset",
-                                    onToggle = { enabled ->
-                                        draftPreset = currentDraft.copy(
-                                            regexes = currentDraft.regexes.map {
-                                                if (it.id == rule.id) it.copy(enabled = enabled) else it
-                                            }
-                                        )
-                                    },
-                                    onClick = {
-                                        haptics.perform(HapticPattern.Pop)
-                                        editingRegexTarget = "preset" to rule
-                                    },
-                                )
-                            }
-                        }
-
-                        item(key = "global_regex_header") {
-                            Spacer(Modifier.height(4.dp))
-                            RegexSectionHeaderRow(
-                                title = "GLOBAL REGEX SCRIPTS",
+                                title = "Global Regex Scripts",
                                 count = globalRegexes.size,
                                 onImport = {
                                     haptics.perform(HapticPattern.Pop)
@@ -1009,16 +755,20 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                                 } else null,
                             )
                         }
+                    }
 
-                        if (globalRegexes.isEmpty()) {
-                            item(key = "global_regex_empty") {
-                                RegexEmptyCard("Global regex scripts run across every character and preset (ideal for colored dialogue, hidden thoughts, or status cards).")
+                    if (globalRegexes.isEmpty()) {
+                        item(key = "default_global_regex_empty") {
+                            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                RegexEmptyCard("Import SillyTavern regex scripts (Vexa, Sola V5, FF) to style dialogue, hide thoughts, or render pop-down cards across all chats.")
                             }
-                        } else {
-                            items(
-                                items = globalRegexes,
-                                key = { "grx:${it.id}" },
-                            ) { rule ->
+                        }
+                    } else {
+                        items(
+                            items = globalRegexes,
+                            key = { "def_grx:${it.id}" },
+                        ) { rule ->
+                            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                                 PresetRegexRuleCard(
                                     rule = rule,
                                     scopeBadge = "Global",
@@ -1033,448 +783,256 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                             }
                         }
                     }
-
-                    // TAB 2: SAMPLERS & FORMATTING
-                    2 -> {
-                        item(key = "samplers_main") {
-                            val samplers = currentDraft.samplers
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                SectionLabel("SAMPLER OVERRIDES")
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .background(GlassCardFill)
-                                        .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(18.dp)),
-                                ) {
-                                    // Master toggle
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "Override Character Samplers",
-                                                fontSize = 13.5.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = Color.White,
-                                            )
-                                            Text(
-                                                text = "When off, each character's own model settings are used",
-                                                fontSize = 11.5.sp,
-                                                color = Color.White.copy(alpha = 0.56f),
-                                            )
-                                        }
-                                        Spacer(Modifier.width(8.dp))
-                                        HapticSwitch(
-                                            checked = samplers.enabled,
-                                            onCheckedChange = { enabled ->
-                                                draftPreset = currentDraft.copy(samplers = samplers.copy(enabled = enabled))
-                                            },
-                                        )
-                                    }
-
-                                    if (samplers.enabled) {
-                                        HorizontalDivider(color = Color.White.copy(alpha = 0.07f), thickness = 0.5.dp)
-
-                                        SamplerSliderRow(
-                                            title = "Temperature",
-                                            subtitle = "Higher = more creative and varied",
-                                            value = samplers.temperature,
-                                            defaultValue = 1.0f,
-                                            range = 0f..2f,
-                                            onValueChange = { v ->
-                                                draftPreset = currentDraft.copy(samplers = samplers.copy(temperature = v))
-                                            },
-                                            onReset = {
-                                                draftPreset = currentDraft.copy(samplers = samplers.copy(temperature = null))
-                                            },
-                                        )
-
-                                        HorizontalDivider(color = Color.White.copy(alpha = 0.07f), thickness = 0.5.dp)
-
-                                        SamplerSliderRow(
-                                            title = "Top P",
-                                            subtitle = "Limits word choices to top probability mass",
-                                            value = samplers.topP,
-                                            defaultValue = 1.0f,
-                                            range = 0f..1f,
-                                            onValueChange = { v ->
-                                                draftPreset = currentDraft.copy(samplers = samplers.copy(topP = v))
-                                            },
-                                            onReset = {
-                                                draftPreset = currentDraft.copy(samplers = samplers.copy(topP = null))
-                                            },
-                                        )
-
-                                        HorizontalDivider(color = Color.White.copy(alpha = 0.07f), thickness = 0.5.dp)
-
-                                        // Max response tokens quick selector
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Column {
-                                                    Text(
-                                                        text = "Max Response Tokens",
-                                                        fontSize = 13.5.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = Color.White,
-                                                    )
-                                                    Text(
-                                                        text = "Maximum length of each AI reply",
-                                                        fontSize = 11.5.sp,
-                                                        color = Color.White.copy(alpha = 0.56f),
-                                                    )
-                                                }
-                                                PresetMiniTag(samplers.maxResponseTokens?.toString() ?: "Auto")
-                                            }
-                                            FlowRow(
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                                            ) {
-                                                listOf<Int?>(null, 512, 1024, 2048, 4096, 8192).forEach { tokenOpt ->
-                                                    val selected = samplers.maxResponseTokens == tokenOpt
-                                                    PresetPillButton(
-                                                        text = tokenOpt?.toString() ?: "Auto",
-                                                        primary = selected,
-                                                        onClick = {
-                                                            haptics.perform(HapticPattern.Pop)
-                                                            draftPreset = currentDraft.copy(
-                                                                samplers = samplers.copy(maxResponseTokens = tokenOpt)
-                                                            )
-                                                        },
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Collapsible Advanced Samplers & Post-Processing
-                        item(key = "samplers_advanced") {
-                            val samplers = currentDraft.samplers
-                            val formatting = currentDraft.formatting
-                            Column(
+                }
+            } else {
+                // Four-tab segmented bar (pure black + crisp specular border)
+                val tabs = listOf("Prompts", "Regexes", "Samplers", "Export")
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = PureBlack,
+                    border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        tabs.forEachIndexed { idx, label ->
+                            val isSelected = selectedTab == idx
+                            val tabShape = RoundedCornerShape(11.dp)
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(GlassCardFill)
-                                    .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(18.dp)),
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            haptics.perform(HapticPattern.Pop)
-                                            showAdvancedSamplers = !showAdvancedSamplers
+                                    .weight(1f)
+                                    .clip(tabShape)
+                                    .background(if (isSelected) Color.White.copy(alpha = 0.12f) else Color.Transparent)
+                                    .then(
+                                        if (isSelected) {
+                                            Modifier.border(0.5.dp, LiquidGlassTokens.SpecularBorderBrush, tabShape)
+                                        } else {
+                                            Modifier
                                         }
-                                        .padding(horizontal = 14.dp, vertical = 13.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Column {
-                                        Text(
-                                            text = "Advanced Samplers & Formatting",
-                                            fontSize = 13.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = Color.White,
-                                        )
-                                        Text(
-                                            text = "Penalties, Top K, Min P, Post-Processing & Prefill",
-                                            fontSize = 11.5.sp,
-                                            color = Color.White.copy(alpha = 0.56f),
-                                        )
-                                    }
-                                    Icon(
-                                        imageVector = if (showAdvancedSamplers) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                                        contentDescription = null,
-                                        tint = Color.White.copy(alpha = 0.7f),
                                     )
-                                }
-
-                                AnimatedVisibility(visible = showAdvancedSamplers) {
-                                    Column {
-                                        HorizontalDivider(color = Color.White.copy(alpha = 0.07f), thickness = 0.5.dp)
-
-                                        if (samplers.enabled) {
-                                            SamplerSliderRow(
-                                                title = "Min P",
-                                                subtitle = "Filters unlikely tokens relative to top choice",
-                                                value = samplers.minP,
-                                                defaultValue = 0.05f,
-                                                range = 0f..1f,
-                                                onValueChange = { v ->
-                                                    draftPreset = currentDraft.copy(samplers = samplers.copy(minP = v))
-                                                },
-                                                onReset = {
-                                                    draftPreset = currentDraft.copy(samplers = samplers.copy(minP = null))
-                                                },
-                                            )
-                                            HorizontalDivider(color = Color.White.copy(alpha = 0.07f), thickness = 0.5.dp)
-
-                                            SamplerSliderRow(
-                                                title = "Frequency Penalty",
-                                                subtitle = "Reduces repeating the exact same words",
-                                                value = samplers.frequencyPenalty,
-                                                defaultValue = 0f,
-                                                range = -2f..2f,
-                                                onValueChange = { v ->
-                                                    draftPreset = currentDraft.copy(samplers = samplers.copy(frequencyPenalty = v))
-                                                },
-                                                onReset = {
-                                                    draftPreset = currentDraft.copy(samplers = samplers.copy(frequencyPenalty = null))
-                                                },
-                                            )
-                                            HorizontalDivider(color = Color.White.copy(alpha = 0.07f), thickness = 0.5.dp)
-
-                                            SamplerSliderRow(
-                                                title = "Presence Penalty",
-                                                subtitle = "Encourages introducing new topics",
-                                                value = samplers.presencePenalty,
-                                                defaultValue = 0f,
-                                                range = -2f..2f,
-                                                onValueChange = { v ->
-                                                    draftPreset = currentDraft.copy(samplers = samplers.copy(presencePenalty = v))
-                                                },
-                                                onReset = {
-                                                    draftPreset = currentDraft.copy(samplers = samplers.copy(presencePenalty = null))
-                                                },
-                                            )
-                                            HorizontalDivider(color = Color.White.copy(alpha = 0.07f), thickness = 0.5.dp)
-
-                                            SamplerSliderRow(
-                                                title = "Repetition Penalty",
-                                                subtitle = "OpenRouter / open-model anti-repetition multiplier",
-                                                value = samplers.repetitionPenalty,
-                                                defaultValue = 1.05f,
-                                                range = 1f..2f,
-                                                onValueChange = { v ->
-                                                    draftPreset = currentDraft.copy(samplers = samplers.copy(repetitionPenalty = v))
-                                                },
-                                                onReset = {
-                                                    draftPreset = currentDraft.copy(samplers = samplers.copy(repetitionPenalty = null))
-                                                },
-                                            )
-                                            HorizontalDivider(color = Color.White.copy(alpha = 0.07f), thickness = 0.5.dp)
-                                        }
-
-                                        // Prompt Post-Processing Mode
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            Text(
-                                                text = "Prompt Post-Processing",
-                                                fontSize = 13.5.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = Color.White,
-                                            )
-                                            Text(
-                                                text = postProcessingDescription(formatting.postProcessing),
-                                                fontSize = 11.5.sp,
-                                                color = Color.White.copy(alpha = 0.56f),
-                                            )
-                                            FlowRow(
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                                            ) {
-                                                val modes = listOf(
-                                                    PromptPostProcessingMode.NONE to "None",
-                                                    PromptPostProcessingMode.MERGE_CONSECUTIVE to "Merge",
-                                                    PromptPostProcessingMode.SEMI_STRICT to "Semi-Strict",
-                                                    PromptPostProcessingMode.STRICT to "Strict",
-                                                    PromptPostProcessingMode.SINGLE_USER to "Single User",
-                                                )
-                                                modes.forEach { (mode, label) ->
-                                                    PresetPillButton(
-                                                        text = label,
-                                                        primary = formatting.postProcessing == mode,
-                                                        onClick = {
-                                                            haptics.perform(HapticPattern.Pop)
-                                                            draftPreset = currentDraft.copy(
-                                                                formatting = formatting.copy(postProcessing = mode)
-                                                            )
-                                                        },
-                                                    )
-                                                }
-                                            }
-                                        }
-
-                                        HorizontalDivider(color = Color.White.copy(alpha = 0.07f), thickness = 0.5.dp)
-
-                                        // Assistant Prefill
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            Text(
-                                                text = "Assistant Prefill",
-                                                fontSize = 13.5.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = Color.White,
-                                            )
-                                            Text(
-                                                text = "Optional opening words to start the AI's reply (supported on Claude / OpenRouter)",
-                                                fontSize = 11.5.sp,
-                                                color = Color.White.copy(alpha = 0.56f),
-                                            )
-                                            OutlinedTextField(
-                                                value = formatting.assistantPrefill,
-                                                onValueChange = { v ->
-                                                    draftPreset = currentDraft.copy(
-                                                        formatting = formatting.copy(assistantPrefill = v)
-                                                    )
-                                                },
-                                                placeholder = { Text("Leave empty for none", color = Color.White.copy(alpha = 0.38f)) },
-                                                keyboardOptions = SentenceCapitalizationKeyboardOptions,
-                                                minLines = 2,
-                                                maxLines = 4,
-                                                modifier = Modifier.fillMaxWidth(),
-                                                shape = AppShapes.InputField,
-                                                colors = appFieldColors(),
-                                            )
-                                        }
+                                    .clickable {
+                                        haptics.perform(HapticPattern.Pop)
+                                        selectedTab = idx
                                     }
-                                }
-                            }
-                        }
-                    }
-
-                    // TAB 3: EXPORT & BACKUP
-                    3 -> {
-                        item(key = "export_card") {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                SectionLabel("EXPORT & BACKUP")
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .background(GlassCardFill)
-                                        .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(18.dp)),
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                haptics.perform(HapticPattern.Pop)
-                                                val safeName = currentDraft.name
-                                                    .replace(Regex("[^a-zA-Z0-9._-]+"), "_")
-                                                exportLauncher.launch("$safeName.json")
-                                            }
-                                            .padding(horizontal = 14.dp, vertical = 14.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "Export as SillyTavern JSON",
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = Color.White,
-                                            )
-                                            Text(
-                                                text = "Includes prompts, prompt_order, samplers & extra ST metadata",
-                                                fontSize = 11.5.sp,
-                                                color = Color.White.copy(alpha = 0.56f),
-                                            )
-                                        }
-                                        Spacer(Modifier.width(8.dp))
-                                        PresetPillButton(
-                                            text = "Export",
-                                            primary = true,
-                                            onClick = {
-                                                haptics.perform(HapticPattern.Pop)
-                                                val safeName = currentDraft.name
-                                                    .replace(Regex("[^a-zA-Z0-9._-]+"), "_")
-                                                exportLauncher.launch("$safeName.json")
-                                            },
-                                        )
-                                    }
-
-                                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f), thickness = 0.5.dp)
-
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                haptics.perform(HapticPattern.Pop)
-                                                shareExportJson()
-                                            }
-                                            .padding(horizontal = 14.dp, vertical = 14.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "Share JSON",
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = Color.White,
-                                            )
-                                            Text(
-                                                text = "Send preset file via Android share sheet",
-                                                fontSize = 11.5.sp,
-                                                color = Color.White.copy(alpha = 0.56f),
-                                            )
-                                        }
-                                        Icon(Icons.Rounded.Share, null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
-                                    }
-
-                                    HorizontalDivider(color = Color.White.copy(alpha = 0.07f), thickness = 0.5.dp)
-
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { duplicateCurrent() }
-                                            .padding(horizontal = 14.dp, vertical = 14.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "Duplicate Preset",
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = Color.White,
-                                            )
-                                            Text(
-                                                text = "Create an editable copy to experiment safely",
-                                                fontSize = 11.5.sp,
-                                                color = Color.White.copy(alpha = 0.56f),
-                                            )
-                                        }
-                                        PresetPillButton(
-                                            text = "Duplicate",
-                                            primary = false,
-                                            onClick = { duplicateCurrent() },
-                                        )
-                                    }
-                                }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 12.sp,
+                                    lineHeight = 14.sp,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (isSelected) Color.White else Color.White.copy(alpha = 0.56f),
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                     }
                 }
-            }
 
-            item(key = "bottom_spacer") {
-                Spacer(Modifier.height(36.dp))
+                // Sliding AnimatedContent across all 4 tabs
+                AnimatedContent(
+                    targetState = selectedTab,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    transitionSpec = {
+                        val forward = targetState > initialState
+                        val enter = slideInHorizontally(spring(dampingRatio = 0.86f, stiffness = 360f)) {
+                            if (forward) it / 3 else -it / 3
+                        } + fadeIn(tween(180))
+                        val exit = slideOutHorizontally(spring(dampingRatio = 0.86f, stiffness = 360f)) {
+                            if (forward) -it / 3 else it / 3
+                        } + fadeOut(tween(140))
+                        enter togetherWith exit
+                    },
+                    label = "settings_preset_tabs",
+                ) { tab ->
+                    when (tab) {
+                        // TAB 0: PROMPT STACK (Provider-style ReorderableLazyList)
+                        0 -> {
+                            PromptStackTabContent(
+                                currentDraft = currentDraft,
+                                isDirty = isDirty,
+                                onReorder = { fromIdx, toIdx ->
+                                    val cur = draftPreset ?: return@PromptStackTabContent
+                                    val list = cur.prompts.toMutableList()
+                                    if (fromIdx in list.indices && toIdx in list.indices && fromIdx != toIdx) {
+                                        val moved = list.removeAt(fromIdx)
+                                        list.add(toIdx, moved)
+                                        draftPreset = cur.copy(prompts = list)
+                                    }
+                                },
+                                onToggleBlock = { blockId, enabled ->
+                                    val cur = draftPreset ?: return@PromptStackTabContent
+                                    draftPreset = cur.copy(
+                                        prompts = cur.prompts.map {
+                                            if (it.identifier == blockId) it.copy(enabled = enabled) else it
+                                        }
+                                    )
+                                },
+                                onEditBlock = { block ->
+                                    haptics.perform(HapticPattern.Pop)
+                                    editingBlock = block
+                                },
+                                onAddBlock = {
+                                    haptics.perform(HapticPattern.Pop)
+                                    showAddBlockDialog = true
+                                },
+                                onSave = { saveDraft() },
+                            )
+                        }
+
+                        // TAB 1: REGEX SCRIPTS
+                        1 -> {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                item(key = "preset_regex_header") {
+                                    RegexSectionHeaderRow(
+                                        title = "Preset Regex Scripts",
+                                        count = currentDraft.regexes.size,
+                                        onImport = {
+                                            haptics.perform(HapticPattern.Pop)
+                                            regexImportTarget = "preset"
+                                            importRegexLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                        },
+                                        onAdd = {
+                                            haptics.perform(HapticPattern.Pop)
+                                            creatingRegexScope = "preset"
+                                        },
+                                        onExportAll = if (currentDraft.regexes.isNotEmpty()) {
+                                            {
+                                                haptics.perform(HapticPattern.Pop)
+                                                pendingRegexExportJson = SillyTavernRegexCodec.exportRegexArrayJson(currentDraft.regexes)
+                                                val safeName = currentDraft.name.replace(Regex("[^a-zA-Z0-9._-]+"), "_")
+                                                exportRegexLauncher.launch("${safeName}_regexes.json")
+                                            }
+                                        } else null,
+                                    )
+                                }
+
+                                if (currentDraft.regexes.isEmpty()) {
+                                    item(key = "preset_regex_empty") {
+                                        RegexEmptyCard("No regex scripts attached to this preset. Import a SillyTavern Regex .json or tap Add.")
+                                    }
+                                } else {
+                                    items(
+                                        items = currentDraft.regexes,
+                                        key = { "prx:${it.id}" },
+                                    ) { rule ->
+                                        PresetRegexRuleCard(
+                                            rule = rule,
+                                            scopeBadge = "Preset",
+                                            onToggle = { enabled ->
+                                                draftPreset = currentDraft.copy(
+                                                    regexes = currentDraft.regexes.map {
+                                                        if (it.id == rule.id) it.copy(enabled = enabled) else it
+                                                    }
+                                                )
+                                            },
+                                            onClick = {
+                                                haptics.perform(HapticPattern.Pop)
+                                                editingRegexTarget = "preset" to rule
+                                            },
+                                        )
+                                    }
+                                }
+
+                                item(key = "global_regex_header") {
+                                    Spacer(Modifier.height(6.dp))
+                                    RegexSectionHeaderRow(
+                                        title = "Global Regex Scripts",
+                                        count = globalRegexes.size,
+                                        onImport = {
+                                            haptics.perform(HapticPattern.Pop)
+                                            regexImportTarget = "global"
+                                            importRegexLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                        },
+                                        onAdd = {
+                                            haptics.perform(HapticPattern.Pop)
+                                            creatingRegexScope = "global"
+                                        },
+                                        onExportAll = if (globalRegexes.isNotEmpty()) {
+                                            {
+                                                haptics.perform(HapticPattern.Pop)
+                                                pendingRegexExportJson = SillyTavernRegexCodec.exportRegexArrayJson(globalRegexes)
+                                                exportRegexLauncher.launch("domchat_global_regexes.json")
+                                            }
+                                        } else null,
+                                    )
+                                }
+
+                                if (globalRegexes.isEmpty()) {
+                                    item(key = "global_regex_empty") {
+                                        RegexEmptyCard("Global regex scripts run across every character and preset (ideal for colored dialogue, hidden thoughts, or status cards).")
+                                    }
+                                } else {
+                                    items(
+                                        items = globalRegexes,
+                                        key = { "grx:${it.id}" },
+                                    ) { rule ->
+                                        PresetRegexRuleCard(
+                                            rule = rule,
+                                            scopeBadge = "Global",
+                                            onToggle = { enabled ->
+                                                persistGlobalRegexes(globalRegexes.map { if (it.id == rule.id) it.copy(enabled = enabled) else it })
+                                            },
+                                            onClick = {
+                                                haptics.perform(HapticPattern.Pop)
+                                                editingRegexTarget = "global" to rule
+                                            },
+                                        )
+                                    }
+                                }
+
+                                item(key = "regex_bottom_space") {
+                                    Spacer(Modifier.height(32.dp))
+                                }
+                            }
+                        }
+
+                        // TAB 2: SAMPLERS & FORMATTING (Animated override + ALL sampler fields)
+                        2 -> {
+                            SamplersAndFormattingTab(
+                                currentDraft = currentDraft,
+                                onUpdateDraft = { updated -> draftPreset = updated },
+                            )
+                        }
+
+                        // TAB 3: EXPORT & BACKUP (Unified SettingsGroup design)
+                        3 -> {
+                            ExportTabContent(
+                                currentDraft = currentDraft,
+                                onExportJson = {
+                                    haptics.perform(HapticPattern.Pop)
+                                    val safeName = currentDraft.name.replace(Regex("[^a-zA-Z0-9._-]+"), "_")
+                                    exportLauncher.launch("$safeName.json")
+                                },
+                                onShareJson = {
+                                    haptics.perform(HapticPattern.Pop)
+                                    shareExportJson()
+                                },
+                                onDuplicate = { duplicateCurrent() },
+                                onDelete = {
+                                    haptics.perform(HapticPattern.Pop)
+                                    showDeleteConfirm = true
+                                },
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -1485,6 +1043,9 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
             title = "Select Preset",
             subtitle = "Choose which preset is active across your chats",
             onDismiss = { showPresetSwitcher = false },
+            footer = {
+                SettingActionButton("Close", primary = false, onClick = { showPresetSwitcher = false })
+            },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PresetSwitcherRow(
@@ -1519,6 +1080,28 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
             title = "Import SillyTavern Preset",
             subtitle = preview.sourceFileName ?: "Chat Completion .json",
             onDismiss = { importPreview = null },
+            footer = {
+                SettingActionButton("Cancel", primary = false, onClick = { importPreview = null })
+                SettingActionButton(
+                    text = "Import & Activate",
+                    primary = true,
+                    onClick = {
+                        val finalPreset = preview.preset.copy(
+                            name = editableName.trim().ifBlank { preview.preset.name },
+                            updatedAt = System.currentTimeMillis(),
+                        )
+                        persistPresets(
+                            updatedList = allPresets + finalPreset,
+                            newActiveId = finalPreset.id,
+                        )
+                        selectedPresetId = finalPreset.id
+                        draftPreset = finalPreset
+                        importPreview = null
+                        haptics.perform(HapticPattern.Success)
+                        toaster.show("Imported \"${finalPreset.name}\"", type = ToastType.Success)
+                    },
+                )
+            },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -1528,72 +1111,48 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                     singleLine = true,
                     keyboardOptions = SentenceCapitalizationKeyboardOptions,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = AppShapes.InputField,
+                    shape = SettingFieldShape,
                     colors = appFieldColors(),
                 )
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = 0.05f))
-                        .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(14.dp))
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = PureBlack,
+                    border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    SummaryStatRow("Prompt Blocks", "${preview.totalBlockCount} (${preview.enabledBlockCount} enabled)")
-                    SummaryStatRow("Prompt Order", if (preview.matchedPromptOrder) "Matched" else "Default order")
-                    SummaryStatRow("Depth Injections", "${preview.depthInjectionCount}")
-                    if (preview.preset.regexes.isNotEmpty()) {
-                        SummaryStatRow("Regex Scripts", "${preview.preset.regexes.size}")
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        SummaryStatRow("Prompt Blocks", "${preview.totalBlockCount} (${preview.enabledBlockCount} enabled)")
+                        SummaryStatRow("Prompt Order", if (preview.matchedPromptOrder) "Matched" else "Default order")
+                        SummaryStatRow("Depth Injections", "${preview.depthInjectionCount}")
+                        if (preview.preset.regexes.isNotEmpty()) {
+                            SummaryStatRow("Regex Scripts", "${preview.preset.regexes.size}")
+                        }
+                        SummaryStatRow(
+                            "Samplers",
+                            buildList {
+                                preview.preset.samplers.temperature?.let { add("T ${String.format(Locale.US, "%.2f", it)}") }
+                                preview.preset.samplers.topP?.let { add("TopP ${String.format(Locale.US, "%.2f", it)}") }
+                                preview.preset.samplers.maxResponseTokens?.let { add("Max $it") }
+                            }.joinToString(" · ").ifBlank { "Default" }
+                        )
                     }
-                    SummaryStatRow(
-                        "Samplers",
-                        buildList {
-                            preview.preset.samplers.temperature?.let { add("T ${String.format(Locale.US, "%.2f", it)}") }
-                            preview.preset.samplers.topP?.let { add("TopP ${String.format(Locale.US, "%.2f", it)}") }
-                            preview.preset.samplers.maxResponseTokens?.let { add("Max $it") }
-                        }.joinToString(" · ").ifBlank { "Default" }
-                    )
                 }
                 if (preview.warnings.isNotEmpty()) {
                     Text(
                         text = preview.warnings.joinToString("\n"),
                         fontSize = 11.5.sp,
+                        lineHeight = 15.sp,
                         color = Color.White.copy(alpha = 0.65f),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PresetPillButton("Cancel", primary = false, onClick = { importPreview = null })
-                    Spacer(Modifier.width(8.dp))
-                    PresetPillButton(
-                        text = "Import & Activate",
-                        primary = true,
-                        onClick = {
-                            val finalPreset = preview.preset.copy(
-                                name = editableName.trim().ifBlank { preview.preset.name },
-                                updatedAt = System.currentTimeMillis(),
-                            )
-                            persistPresets(
-                                updatedList = allPresets + finalPreset,
-                                newActiveId = finalPreset.id,
-                            )
-                            selectedPresetId = finalPreset.id
-                            draftPreset = finalPreset
-                            importPreview = null
-                            haptics.perform(HapticPattern.Success)
-                            toaster.show("Imported \"${finalPreset.name}\"", type = ToastType.Success)
-                        },
                     )
                 }
             }
         }
     }
 
-    // POPUP 3: New / Save As Preset Dialog (Beginner-friendly Simple Prompt + Clone + Blank)
+    // POPUP 3: New / Save As Preset Dialog
     if (showNewPresetDialog) {
         var nameInput by remember {
             mutableStateOf(if (newPresetIsSaveAs && draftPreset != null) "${draftPreset!!.name} Copy" else "")
@@ -1610,11 +1169,53 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
             subtitle = if (newPresetIsSaveAs) {
                 "Save your edits as a separate preset"
             } else {
-                "Start simple with your own instructions, or clone an existing preset"
+                "Start simple with instructions, clone current, or start blank"
             },
             onDismiss = { showNewPresetDialog = false },
+            footer = {
+                SettingActionButton("Cancel", primary = false, onClick = { showNewPresetDialog = false })
+                SettingActionButton(
+                    text = if (newPresetIsSaveAs) "Save As" else "Create",
+                    primary = true,
+                    onClick = {
+                        val finalName = nameInput.trim().ifBlank { "Untitled Preset" }
+                        val created = when {
+                            newPresetIsSaveAs || starterMode == NewPresetMode.CLONE -> {
+                                (draftPreset ?: ChatPreset(name = finalName)).copy(
+                                    id = UUID.randomUUID().toString(),
+                                    name = finalName,
+                                    updatedAt = System.currentTimeMillis(),
+                                )
+                            }
+                            starterMode == NewPresetMode.SIMPLE -> {
+                                ChatPreset(
+                                    name = finalName,
+                                    prompts = defaultChatPresetBlocks(mainPromptContent = simplePromptText.trim()),
+                                    samplers = PresetSamplers(enabled = false),
+                                )
+                            }
+                            else -> {
+                                ChatPreset(
+                                    name = finalName,
+                                    prompts = defaultChatPresetBlocks(),
+                                    samplers = PresetSamplers(enabled = false),
+                                )
+                            }
+                        }
+                        persistPresets(
+                            updatedList = allPresets + created,
+                            newActiveId = created.id,
+                        )
+                        selectedPresetId = created.id
+                        draftPreset = created
+                        showNewPresetDialog = false
+                        haptics.perform(HapticPattern.Success)
+                        toaster.show("Created \"$finalName\"", type = ToastType.Success)
+                    },
+                )
+            },
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = nameInput,
                     onValueChange = { nameInput = it },
@@ -1623,54 +1224,58 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                     singleLine = true,
                     keyboardOptions = SentenceCapitalizationKeyboardOptions,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = AppShapes.InputField,
+                    shape = SettingFieldShape,
                     colors = appFieldColors(),
                 )
 
                 if (!newPresetIsSaveAs) {
                     val modes = buildList {
                         add(NewPresetMode.SIMPLE to "Simple")
-                        if (draftPreset != null) add(NewPresetMode.CLONE to "Clone Current")
+                        if (draftPreset != null) add(NewPresetMode.CLONE to "Clone")
                         add(NewPresetMode.BLANK to "Blank")
                     }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color.White.copy(alpha = 0.05f))
-                            .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(10.dp))
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    Surface(
+                        shape = ActionBtnShape,
+                        color = PureBlack,
+                        border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        modes.forEach { (mode, label) ->
-                            val selected = starterMode == mode
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (selected) Color(0xFF000000) else Color.Transparent)
-                                    .then(
-                                        if (selected) Modifier.border(0.5.dp, LiquidGlassTokens.SpecularBorderBrush, RoundedCornerShape(8.dp))
-                                        else Modifier
+                        Row(
+                            modifier = Modifier.padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            modes.forEach { (mode, label) ->
+                                val selected = starterMode == mode
+                                val shape = RoundedCornerShape(9.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(shape)
+                                        .background(if (selected) Color.White.copy(alpha = 0.12f) else Color.Transparent)
+                                        .then(
+                                            if (selected) Modifier.border(0.5.dp, LiquidGlassTokens.SpecularBorderBrush, shape)
+                                            else Modifier
+                                        )
+                                        .clickable {
+                                            haptics.perform(HapticPattern.Pop)
+                                            starterMode = mode
+                                        }
+                                        .padding(vertical = 7.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = label,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (selected) Color.White else Color.White.copy(alpha = 0.56f),
+                                        textAlign = TextAlign.Center,
                                     )
-                                    .clickable {
-                                        haptics.perform(HapticPattern.Pop)
-                                        starterMode = mode
-                                    }
-                                    .padding(vertical = 7.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (selected) Color.White else Color.White.copy(alpha = 0.58f),
-                                )
+                                }
                             }
                         }
                     }
 
-                    if (starterMode == NewPresetMode.SIMPLE) {
+                    ExpandableContent(visible = starterMode == NewPresetMode.SIMPLE) {
                         OutlinedTextField(
                             value = simplePromptText,
                             onValueChange = { simplePromptText = it },
@@ -1680,57 +1285,10 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                             minLines = 3,
                             maxLines = 6,
                             modifier = Modifier.fillMaxWidth(),
-                            shape = AppShapes.InputField,
+                            shape = SettingFieldShape,
                             colors = appFieldColors(),
                         )
                     }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    PresetPillButton("Cancel", primary = false, onClick = { showNewPresetDialog = false })
-                    Spacer(Modifier.width(8.dp))
-                    PresetPillButton(
-                        text = if (newPresetIsSaveAs) "Save As" else "Create",
-                        primary = true,
-                        onClick = {
-                            val finalName = nameInput.trim().ifBlank { "Untitled Preset" }
-                            val created = when {
-                                newPresetIsSaveAs || starterMode == NewPresetMode.CLONE -> {
-                                    (draftPreset ?: ChatPreset(name = finalName)).copy(
-                                        id = UUID.randomUUID().toString(),
-                                        name = finalName,
-                                        updatedAt = System.currentTimeMillis(),
-                                    )
-                                }
-                                starterMode == NewPresetMode.SIMPLE -> {
-                                    ChatPreset(
-                                        name = finalName,
-                                        prompts = defaultChatPresetBlocks(mainPromptContent = simplePromptText.trim()),
-                                        samplers = PresetSamplers(enabled = false),
-                                    )
-                                }
-                                else -> {
-                                    ChatPreset(
-                                        name = finalName,
-                                        prompts = defaultChatPresetBlocks(),
-                                        samplers = PresetSamplers(enabled = false),
-                                    )
-                                }
-                            }
-                            persistPresets(
-                                updatedList = allPresets + created,
-                                newActiveId = created.id,
-                            )
-                            selectedPresetId = created.id
-                            draftPreset = created
-                            showNewPresetDialog = false
-                            haptics.perform(HapticPattern.Success)
-                            toaster.show("Created \"$finalName\"", type = ToastType.Success)
-                        },
-                    )
                 }
             }
         }
@@ -1743,38 +1301,35 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
             title = "Rename Preset",
             subtitle = "Update the display name for this preset",
             onDismiss = { showRenameDialog = false },
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = renameValue,
-                    onValueChange = { renameValue = it },
-                    label = { Text("Preset Name") },
-                    singleLine = true,
-                    keyboardOptions = SentenceCapitalizationKeyboardOptions,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = AppShapes.InputField,
-                    colors = appFieldColors(),
+            footer = {
+                SettingActionButton("Cancel", primary = false, onClick = { showRenameDialog = false })
+                SettingActionButton(
+                    text = "Save",
+                    primary = true,
+                    onClick = {
+                        val updatedName = renameValue.trim().ifBlank { return@SettingActionButton }
+                        val updated = draftPreset!!.copy(name = updatedName, updatedAt = System.currentTimeMillis())
+                        draftPreset = updated
+                        persistPresets(
+                            updatedList = allPresets.map { if (it.id == updated.id) updated else it },
+                            newActiveId = normalizedDisplay.activeChatPresetId,
+                        )
+                        showRenameDialog = false
+                        haptics.perform(HapticPattern.Success)
+                    },
                 )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    PresetPillButton("Cancel", primary = false, onClick = { showRenameDialog = false })
-                    Spacer(Modifier.width(8.dp))
-                    PresetPillButton(
-                        text = "Save",
-                        primary = true,
-                        onClick = {
-                            val updatedName = renameValue.trim().ifBlank { return@PresetPillButton }
-                            val updated = draftPreset!!.copy(name = updatedName, updatedAt = System.currentTimeMillis())
-                            draftPreset = updated
-                            persistPresets(
-                                updatedList = allPresets.map { if (it.id == updated.id) updated else it },
-                                newActiveId = normalizedDisplay.activeChatPresetId,
-                            )
-                            showRenameDialog = false
-                            haptics.perform(HapticPattern.Success)
-                        },
-                    )
-                }
-            }
+            },
+        ) {
+            OutlinedTextField(
+                value = renameValue,
+                onValueChange = { renameValue = it },
+                label = { Text("Preset Name") },
+                singleLine = true,
+                keyboardOptions = SentenceCapitalizationKeyboardOptions,
+                modifier = Modifier.fillMaxWidth(),
+                shape = SettingFieldShape,
+                colors = appFieldColors(),
+            )
         }
     }
 
@@ -1830,7 +1385,7 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
         )
     }
 
-    // POPUP 5: Delete Confirmation Dialog (Red destructive action)
+    // POPUP 5: Delete Confirmation Dialog
     DomChatDestructiveConfirmDialog(
         visible = showDeleteConfirm && savedPreset != null,
         title = "Delete \"${savedPreset?.name.orEmpty()}\"?",
@@ -1904,6 +1459,722 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
     }
 }
 
+/**
+ * Tab 0: Dedicated LazyColumn using the exact same `ReorderableItem` + `longPressDraggableHandle`
+ * pattern as `SettingProviderPage` so drag-to-reorder works smoothly without header index offsets.
+ */
+@Composable
+private fun PromptStackTabContent(
+    currentDraft: ChatPreset,
+    isDirty: Boolean,
+    onReorder: (Int, Int) -> Unit,
+    onToggleBlock: (String, Boolean) -> Unit,
+    onEditBlock: (PresetPromptBlock) -> Unit,
+    onAddBlock: () -> Unit,
+    onSave: () -> Unit,
+) {
+    val haptics = rememberPremiumHaptics()
+    val lazyListState = rememberLazyListState()
+    val prompts = currentDraft.prompts
+
+    val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
+        if (from.index in prompts.indices && to.index in prompts.indices && from.index != to.index) {
+            onReorder(from.index, to.index)
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Prompt Order (${prompts.size})",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color.White.copy(alpha = 0.88f),
+            )
+            Text(
+                text = "Hold handle to reorder",
+                fontSize = 11.sp,
+                color = Color.White.copy(alpha = 0.48f),
+            )
+        }
+
+        LazyColumn(
+            state = lazyListState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            itemsIndexed(
+                items = prompts,
+                key = { _, block -> block.identifier },
+            ) { _, block ->
+                ReorderableItem(
+                    state = reorderableState,
+                    key = block.identifier,
+                ) { isDragging ->
+                    val isCoreHistory = block.identifier == StandardPresetMarkers.CHAT_HISTORY
+                    val rowShape = RoundedCornerShape(16.dp)
+                    Surface(
+                        onClick = { onEditBlock(block) },
+                        shape = rowShape,
+                        color = PureBlack,
+                        border = BorderStroke(
+                            width = if (isDragging) 1.dp else 0.5.dp,
+                            brush = if (isDragging) LiquidGlassTokens.SpecularBorderBrush else SettingCardBorder,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .scale(if (isDragging) 0.96f else 1f),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            IconButton(
+                                onClick = {},
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .longPressDraggableHandle(
+                                        onDragStarted = { haptics.perform(HapticPattern.Pop) },
+                                        onDragStopped = { haptics.perform(HapticPattern.Thud) },
+                                    ),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DragIndicator,
+                                    contentDescription = "Drag to reorder",
+                                    tint = Color.White.copy(alpha = 0.5f),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            PresetMiniTag(presetBlockTagLabel(block))
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(1.dp),
+                            ) {
+                                Text(
+                                    text = block.name,
+                                    fontSize = 13.5.sp,
+                                    lineHeight = 16.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (block.enabled) Color.White else Color.White.copy(alpha = 0.45f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                val sub = if (block.marker) {
+                                    StandardPresetMarkers.subtitleForMarker(block.identifier)
+                                } else if (block.injectionPosition == PresetBlockPosition.IN_CHAT_DEPTH) {
+                                    "In-Chat @ Depth ${block.injectionDepth} · ${block.role.name.lowercase().replaceFirstChar { it.uppercase() }}"
+                                } else {
+                                    block.content.replace('\n', ' ').trim().ifBlank { "Tap to add instructions" }
+                                }
+                                Text(
+                                    text = sub,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 14.5.sp,
+                                    color = Color.White.copy(alpha = 0.52f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (isCoreHistory) {
+                                PresetMiniTag("Core")
+                            } else {
+                                HapticSwitch(
+                                    checked = block.enabled,
+                                    onCheckedChange = { enabled -> onToggleBlock(block.identifier, enabled) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Clean pinned bottom action bar for adding/saving blocks
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SettingActionButton(
+                text = "Add Prompt Block",
+                icon = Icons.Rounded.Add,
+                primary = false,
+                onClick = onAddBlock,
+            )
+            if (isDirty) {
+                SettingActionButton(
+                    text = "Save Changes",
+                    icon = Icons.Rounded.Check,
+                    primary = true,
+                    onClick = onSave,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Tab 2: Animated Sampler Overrides (with ALL SillyTavern & Domchat sampler fields)
+ * plus Formatting & Post-Processing in clean black glassy SettingsGroup cards.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SamplersAndFormattingTab(
+    currentDraft: ChatPreset,
+    onUpdateDraft: (ChatPreset) -> Unit,
+) {
+    val haptics = rememberPremiumHaptics()
+    val samplers = currentDraft.samplers
+    val formatting = currentDraft.formatting
+
+    var maxTokensText by remember(currentDraft.id, samplers.maxResponseTokens) {
+        mutableStateOf(samplers.maxResponseTokens?.toString().orEmpty())
+    }
+    var maxContextText by remember(currentDraft.id, samplers.maxContextTokens) {
+        mutableStateOf(samplers.maxContextTokens?.toString().orEmpty())
+    }
+    var stopSeqText by remember(currentDraft.id, samplers.stopSequences) {
+        mutableStateOf(samplers.stopSequences.joinToString("\n"))
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 32.dp),
+    ) {
+        item(key = "sampler_overrides_group") {
+            SettingsGroup(title = "Sampler Overrides") {
+                SettingGroupItem(
+                    title = "Override Character Samplers",
+                    subtitle = "When off, each character's own model settings are used",
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    trailing = {
+                        HapticSwitch(
+                            checked = samplers.enabled,
+                            onCheckedChange = { enabled ->
+                                onUpdateDraft(currentDraft.copy(samplers = samplers.copy(enabled = enabled)))
+                            },
+                        )
+                    },
+                )
+
+                ExpandableContent(visible = samplers.enabled) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.5.dp)
+
+                        ToggleableSamplerSlider(
+                            title = "Temperature",
+                            subtitle = "Higher values increase creativity and randomness",
+                            value = samplers.temperature,
+                            defaultValue = 1.0f,
+                            range = 0f..2f,
+                            onToggle = { on ->
+                                onUpdateDraft(currentDraft.copy(samplers = samplers.copy(temperature = if (on) 1.0f else null)))
+                            },
+                            onValueChange = { v ->
+                                onUpdateDraft(currentDraft.copy(samplers = samplers.copy(temperature = v)))
+                            },
+                        )
+
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.5.dp)
+
+                        ToggleableSamplerSlider(
+                            title = "Top P",
+                            subtitle = "Limits choices to top cumulative probability",
+                            value = samplers.topP,
+                            defaultValue = 0.95f,
+                            range = 0f..1f,
+                            onToggle = { on ->
+                                onUpdateDraft(currentDraft.copy(samplers = samplers.copy(topP = if (on) 0.95f else null)))
+                            },
+                            onValueChange = { v ->
+                                onUpdateDraft(currentDraft.copy(samplers = samplers.copy(topP = v)))
+                            },
+                        )
+
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.5.dp)
+
+                        ToggleableIntSamplerSlider(
+                            title = "Top K",
+                            subtitle = "Limits token selection to top K candidates",
+                            value = samplers.topK,
+                            defaultValue = 40,
+                            range = 1..100,
+                            onToggle = { on ->
+                                onUpdateDraft(currentDraft.copy(samplers = samplers.copy(topK = if (on) 40 else null)))
+                            },
+                            onValueChange = { v ->
+                                onUpdateDraft(currentDraft.copy(samplers = samplers.copy(topK = v)))
+                            },
+                        )
+
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.5.dp)
+
+                        ToggleableSamplerSlider(
+                            title = "Min P",
+                            subtitle = "Filters unlikely tokens relative to top choice",
+                            value = samplers.minP,
+                            defaultValue = 0.05f,
+                            range = 0f..1f,
+                            onToggle = { on ->
+                                onUpdateDraft(currentDraft.copy(samplers = samplers.copy(minP = if (on) 0.05f else null)))
+                            },
+                            onValueChange = { v ->
+                                onUpdateDraft(currentDraft.copy(samplers = samplers.copy(minP = v)))
+                            },
+                        )
+
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.5.dp)
+
+                        ToggleableSamplerSlider(
+                            title = "Top A",
+                            subtitle = "Dynamic probability threshold based on top token",
+                            value = samplers.topA,
+                            defaultValue = 0.1f,
+                            range = 0f..1f,
+                            onToggle = { on ->
+                                onUpdateDraft(currentDraft.copy(samplers = samplers.copy(topA = if (on) 0.1f else null)))
+                            },
+                            onValueChange = { v ->
+                                onUpdateDraft(currentDraft.copy(samplers = samplers.copy(topA = v)))
+                            },
+                        )
+
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.5.dp)
+
+                        ToggleableSamplerSlider(
+                            title = "Repetition Penalty",
+                            subtitle = "Penalizes repeating tokens already in context",
+                            value = samplers.repetitionPenalty,
+                            defaultValue = 1.08f,
+                            range = 1f..2f,
+                            onToggle = { on ->
+                                onUpdateDraft(currentDraft.copy(samplers = samplers.copy(repetitionPenalty = if (on) 1.08f else null)))
+                            },
+                            onValueChange = { v ->
+                                onUpdateDraft(currentDraft.copy(samplers = samplers.copy(repetitionPenalty = v)))
+                            },
+                        )
+
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.5.dp)
+
+                        ToggleableSamplerSlider(
+                            title = "Frequency Penalty",
+                            subtitle = "Reduces repeating the exact same words",
+                            value = samplers.frequencyPenalty,
+                            defaultValue = 0.1f,
+                            range = -2f..2f,
+                            onToggle = { on ->
+                                onUpdateDraft(currentDraft.copy(samplers = samplers.copy(frequencyPenalty = if (on) 0.1f else null)))
+                            },
+                            onValueChange = { v ->
+                                onUpdateDraft(currentDraft.copy(samplers = samplers.copy(frequencyPenalty = v)))
+                            },
+                        )
+
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.5.dp)
+
+                        ToggleableSamplerSlider(
+                            title = "Presence Penalty",
+                            subtitle = "Encourages introducing new topics",
+                            value = samplers.presencePenalty,
+                            defaultValue = 0.1f,
+                            range = -2f..2f,
+                            onToggle = { on ->
+                                onUpdateDraft(currentDraft.copy(samplers = samplers.copy(presencePenalty = if (on) 0.1f else null)))
+                            },
+                            onValueChange = { v ->
+                                onUpdateDraft(currentDraft.copy(samplers = samplers.copy(presencePenalty = v)))
+                            },
+                        )
+
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.5.dp)
+
+                        // Max Response Tokens
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                                ) {
+                                    Text(
+                                        text = "Max Response Tokens",
+                                        fontSize = 14.sp,
+                                        lineHeight = 17.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White,
+                                    )
+                                    Text(
+                                        text = "Maximum length of each AI reply",
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 14.sp,
+                                        color = Color.White.copy(alpha = 0.54f),
+                                    )
+                                }
+                                PresetMiniTag(samplers.maxResponseTokens?.toString() ?: "Auto")
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                listOf<Int?>(null, 512, 1024, 2048, 4096, 8192).forEach { opt ->
+                                    SettingActionButton(
+                                        text = opt?.toString() ?: "Auto",
+                                        primary = samplers.maxResponseTokens == opt,
+                                        onClick = {
+                                            haptics.perform(HapticPattern.Pop)
+                                            maxTokensText = opt?.toString().orEmpty()
+                                            onUpdateDraft(currentDraft.copy(samplers = samplers.copy(maxResponseTokens = opt)))
+                                        },
+                                    )
+                                }
+                            }
+                            OutlinedTextField(
+                                value = maxTokensText,
+                                onValueChange = { raw ->
+                                    val digits = raw.filter { it.isDigit() }.take(6)
+                                    maxTokensText = digits
+                                    onUpdateDraft(currentDraft.copy(samplers = samplers.copy(maxResponseTokens = digits.toIntOrNull()?.takeIf { it > 0 })))
+                                },
+                                label = { Text("Custom Max Response Tokens") },
+                                placeholder = { Text("Leave empty for Auto") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = SettingFieldShape,
+                                colors = appFieldColors(),
+                            )
+                        }
+
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.5.dp)
+
+                        // Max Context Tokens
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                                ) {
+                                    Text(
+                                        text = "Max Context Tokens",
+                                        fontSize = 14.sp,
+                                        lineHeight = 17.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White,
+                                    )
+                                    Text(
+                                        text = "Optional ST context size target",
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 14.sp,
+                                        color = Color.White.copy(alpha = 0.54f),
+                                    )
+                                }
+                                PresetMiniTag(samplers.maxContextTokens?.toString() ?: "Auto")
+                            }
+                            OutlinedTextField(
+                                value = maxContextText,
+                                onValueChange = { raw ->
+                                    val digits = raw.filter { it.isDigit() }.take(7)
+                                    maxContextText = digits
+                                    onUpdateDraft(currentDraft.copy(samplers = samplers.copy(maxContextTokens = digits.toIntOrNull()?.takeIf { it > 0 })))
+                                },
+                                label = { Text("Max Context Tokens") },
+                                placeholder = { Text("e.g. 32768 (empty = Auto)") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = SettingFieldShape,
+                                colors = appFieldColors(),
+                            )
+                        }
+
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.5.dp)
+
+                        // Stop Sequences
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = "Stop Sequences",
+                                fontSize = 14.sp,
+                                lineHeight = 17.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                            )
+                            Text(
+                                text = "One sequence per line where generation should halt",
+                                fontSize = 11.5.sp,
+                                lineHeight = 14.sp,
+                                color = Color.White.copy(alpha = 0.54f),
+                            )
+                            OutlinedTextField(
+                                value = stopSeqText,
+                                onValueChange = { raw ->
+                                    stopSeqText = raw
+                                    val list = raw.lines().filter { it.isNotEmpty() }
+                                    onUpdateDraft(currentDraft.copy(samplers = samplers.copy(stopSequences = list)))
+                                },
+                                placeholder = { Text("Leave empty for none") },
+                                minLines = 2,
+                                maxLines = 4,
+                                textStyle = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    color = Color.White,
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = SettingFieldShape,
+                                colors = appFieldColors(),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "formatting_group") {
+            SettingsGroup(title = "Formatting & Post-Processing") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Prompt Post-Processing",
+                            fontSize = 14.sp,
+                            lineHeight = 17.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                        )
+                        Text(
+                            text = postProcessingDescription(formatting.postProcessing),
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.sp,
+                            color = Color.White.copy(alpha = 0.56f),
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf(
+                            PromptPostProcessingMode.NONE to "None",
+                            PromptPostProcessingMode.MERGE_CONSECUTIVE to "Merge",
+                            PromptPostProcessingMode.SEMI_STRICT to "Semi-Strict",
+                            PromptPostProcessingMode.STRICT to "Strict",
+                            PromptPostProcessingMode.SINGLE_USER to "Single User",
+                        ).forEach { (mode, label) ->
+                            SettingActionButton(
+                                text = label,
+                                primary = formatting.postProcessing == mode,
+                                onClick = {
+                                    haptics.perform(HapticPattern.Pop)
+                                    onUpdateDraft(currentDraft.copy(formatting = formatting.copy(postProcessing = mode)))
+                                },
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.5.dp)
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Assistant Prefill",
+                            fontSize = 14.sp,
+                            lineHeight = 17.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                        )
+                        Text(
+                            text = "Optional opening words for the AI reply (Claude / OpenRouter)",
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.sp,
+                            color = Color.White.copy(alpha = 0.56f),
+                        )
+                    }
+                    OutlinedTextField(
+                        value = formatting.assistantPrefill,
+                        onValueChange = { v ->
+                            onUpdateDraft(currentDraft.copy(formatting = formatting.copy(assistantPrefill = v)))
+                        },
+                        placeholder = { Text("Leave empty for none") },
+                        keyboardOptions = SentenceCapitalizationKeyboardOptions,
+                        minLines = 2,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = SettingFieldShape,
+                        colors = appFieldColors(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Tab 3: Clean, properly aligned Export & Backup tab matching Domchat's SettingsGroup design.
+ */
+@Composable
+private fun ExportTabContent(
+    currentDraft: ChatPreset,
+    onExportJson: () -> Unit,
+    onShareJson: () -> Unit,
+    onDuplicate: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 32.dp),
+    ) {
+        item(key = "export_summary") {
+            SettingsGroup(title = "Preset Summary") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    SummaryStatRow("Name", currentDraft.name)
+                    SummaryStatRow(
+                        "Prompt Blocks",
+                        "${currentDraft.prompts.count { it.enabled }} / ${currentDraft.prompts.size} enabled"
+                    )
+                    SummaryStatRow(
+                        "Bundled Regex Scripts",
+                        "${currentDraft.regexes.count { it.enabled }} / ${currentDraft.regexes.size} enabled"
+                    )
+                    SummaryStatRow(
+                        "Sampler Overrides",
+                        if (currentDraft.samplers.enabled) "Active" else "Off (Character defaults)"
+                    )
+                    SummaryStatRow(
+                        "ST Metadata Preserved",
+                        if (currentDraft.preservedExtraJson.isNotEmpty()) "${currentDraft.preservedExtraJson.size} extra keys" else "Standard"
+                    )
+                }
+            }
+        }
+
+        item(key = "export_actions") {
+            SettingsGroup(title = "Export & Backup") {
+                SettingGroupItem(
+                    title = "Export SillyTavern JSON",
+                    subtitle = "Save prompts, prompt_order, samplers & regexes as .json",
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Rounded.FileUpload,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    trailing = {
+                        SettingActionButton(text = "Export", primary = true, onClick = onExportJson)
+                    },
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    onClick = onExportJson,
+                )
+
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.5.dp)
+
+                SettingGroupItem(
+                    title = "Share JSON",
+                    subtitle = "Send preset file via Android share sheet",
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Share,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    trailing = {
+                        SettingActionButton(text = "Share", primary = false, onClick = onShareJson)
+                    },
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    onClick = onShareJson,
+                )
+
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.5.dp)
+
+                SettingGroupItem(
+                    title = "Duplicate Preset",
+                    subtitle = "Create an editable copy to experiment safely",
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    trailing = {
+                        SettingActionButton(text = "Copy", primary = false, onClick = onDuplicate)
+                    },
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    onClick = onDuplicate,
+                )
+            }
+        }
+
+        item(key = "danger_zone") {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+            ) {
+                RedDeleteButton(
+                    text = "Delete Preset",
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onDelete,
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PromptBlockEditorDialog(
@@ -1911,7 +2182,7 @@ private fun PromptBlockEditorDialog(
     isCreating: Boolean,
     isAfterHistoryByDefault: Boolean,
     onDismiss: () -> Unit,
-    onSave: (PresetPromptBlock, Int) -> Unit, // placement: 0 = Before Chat, 1 = After Chat
+    onSave: (PresetPromptBlock, Int) -> Unit,
     onDelete: (() -> Unit)? = null,
 ) {
     val haptics = rememberPremiumHaptics()
@@ -1930,47 +2201,67 @@ private fun PromptBlockEditorDialog(
             else -> "Edit Prompt Block"
         },
         subtitle = if (block.marker) {
-            "Dynamic marker slot (drag in list to reposition)"
+            "Dynamic marker slot (hold handle in list to reorder)"
         } else {
             "Customize role, placement, and instructions"
         },
         onDismiss = onDismiss,
+        footerLeft = if (!block.marker && onDelete != null) {
+            { RedDeleteButton(text = "Delete", onClick = onDelete) }
+        } else null,
+        footer = {
+            if (block.marker) {
+                SettingActionButton("Done", primary = true, onClick = { onSave(block.copy(enabled = enabled), 0) })
+            } else {
+                SettingActionButton("Cancel", primary = false, onClick = onDismiss)
+                SettingActionButton(
+                    text = if (isCreating) "Add Block" else "Save",
+                    primary = true,
+                    onClick = {
+                        val updated = block.copy(
+                            name = name.trim().ifBlank { "Custom Prompt" },
+                            role = role,
+                            content = content,
+                            enabled = enabled,
+                            injectionPosition = position,
+                            injectionDepth = depthText.toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                        )
+                        onSave(updated, relativePlacement)
+                    },
+                )
+            }
+        },
     ) {
         if (block.marker) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = StandardPresetMarkers.subtitleForMarker(block.identifier),
                     fontSize = 13.sp,
+                    lineHeight = 17.sp,
                     color = Color.White.copy(alpha = 0.78f),
-                    lineHeight = 19.sp,
                 )
                 if (block.identifier != StandardPresetMarkers.CHAT_HISTORY) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color.White.copy(alpha = 0.05f))
-                            .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(14.dp))
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = PureBlack,
+                        border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Include in prompt", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White)
-                        HapticSwitch(checked = enabled, onCheckedChange = { enabled = it })
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("Include in prompt", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                            HapticSwitch(checked = enabled, onCheckedChange = { enabled = it })
+                        }
                     }
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    PresetPillButton("Done", primary = true, onClick = { onSave(block.copy(enabled = enabled), 0) })
                 }
             }
         } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 460.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(11.dp),
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -1979,65 +2270,68 @@ private fun PromptBlockEditorDialog(
                     singleLine = true,
                     keyboardOptions = SentenceCapitalizationKeyboardOptions,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = AppShapes.InputField,
+                    shape = SettingFieldShape,
                     colors = appFieldColors(),
                 )
 
                 // Role segmented control
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("Role", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.6f))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color.White.copy(alpha = 0.05f))
-                            .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(10.dp))
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    Text("Role", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.65f))
+                    Surface(
+                        shape = ActionBtnShape,
+                        color = PureBlack,
+                        border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        listOf(
-                            PresetBlockRole.SYSTEM to "System",
-                            PresetBlockRole.USER to "User",
-                            PresetBlockRole.ASSISTANT to "Assistant",
-                        ).forEach { (opt, label) ->
-                            val selected = role == opt
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (selected) Color(0xFF000000) else Color.Transparent)
-                                    .then(
-                                        if (selected) Modifier.border(0.5.dp, LiquidGlassTokens.SpecularBorderBrush, RoundedCornerShape(8.dp))
-                                        else Modifier
+                        Row(
+                            modifier = Modifier.padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            listOf(
+                                PresetBlockRole.SYSTEM to "System",
+                                PresetBlockRole.USER to "User",
+                                PresetBlockRole.ASSISTANT to "Assistant",
+                            ).forEach { (opt, label) ->
+                                val selected = role == opt
+                                val shape = RoundedCornerShape(9.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(shape)
+                                        .background(if (selected) Color.White.copy(alpha = 0.12f) else Color.Transparent)
+                                        .then(
+                                            if (selected) Modifier.border(0.5.dp, LiquidGlassTokens.SpecularBorderBrush, shape)
+                                            else Modifier
+                                        )
+                                        .clickable {
+                                            haptics.perform(HapticPattern.Pop)
+                                            role = opt
+                                        }
+                                        .padding(vertical = 7.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = label,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (selected) Color.White else Color.White.copy(alpha = 0.56f),
+                                        textAlign = TextAlign.Center,
                                     )
-                                    .clickable {
-                                        haptics.perform(HapticPattern.Pop)
-                                        role = opt
-                                    }
-                                    .padding(vertical = 7.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (selected) Color.White else Color.White.copy(alpha = 0.58f),
-                                )
+                                }
                             }
                         }
                     }
                 }
 
-                // Placement (Relative vs In-Chat @ Depth)
+                // Placement
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Placement", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.6f))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Text("Placement", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.65f))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         if (isCreating) {
-                            PresetPillButton(
+                            SettingActionButton(
                                 text = "Before Chat",
                                 primary = position == PresetBlockPosition.RELATIVE && relativePlacement == 0,
                                 onClick = {
@@ -2045,7 +2339,7 @@ private fun PromptBlockEditorDialog(
                                     relativePlacement = 0
                                 },
                             )
-                            PresetPillButton(
+                            SettingActionButton(
                                 text = "After Chat",
                                 primary = position == PresetBlockPosition.RELATIVE && relativePlacement == 1,
                                 onClick = {
@@ -2054,20 +2348,20 @@ private fun PromptBlockEditorDialog(
                                 },
                             )
                         } else {
-                            PresetPillButton(
+                            SettingActionButton(
                                 text = "In Stack Order",
                                 primary = position == PresetBlockPosition.RELATIVE,
                                 onClick = { position = PresetBlockPosition.RELATIVE },
                             )
                         }
-                        PresetPillButton(
+                        SettingActionButton(
                             text = "In-Chat @ Depth",
                             primary = position == PresetBlockPosition.IN_CHAT_DEPTH,
                             onClick = { position = PresetBlockPosition.IN_CHAT_DEPTH },
                         )
                     }
 
-                    if (position == PresetBlockPosition.IN_CHAT_DEPTH) {
+                    ExpandableContent(visible = position == PresetBlockPosition.IN_CHAT_DEPTH) {
                         OutlinedTextField(
                             value = depthText,
                             onValueChange = { raw -> depthText = raw.filter { it.isDigit() }.take(3) },
@@ -2075,28 +2369,27 @@ private fun PromptBlockEditorDialog(
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.fillMaxWidth(),
-                            shape = AppShapes.InputField,
+                            shape = SettingFieldShape,
                             colors = appFieldColors(),
                         )
                     }
                 }
 
-                // Content editor + macro chips
                 OutlinedTextField(
                     value = content,
                     onValueChange = { content = it },
                     label = { Text("Prompt Content") },
-                    placeholder = { Text("Write instructions here... Supports {{char}}, {{user}}, {{persona}}") },
+                    placeholder = { Text("Write instructions... Supports {{char}}, {{user}}, {{persona}}") },
                     keyboardOptions = SentenceCapitalizationKeyboardOptions,
                     minLines = 4,
-                    maxLines = 8,
+                    maxLines = 7,
                     textStyle = MaterialTheme.typography.bodySmall.copy(
                         fontFamily = FontFamily.Monospace,
-                        lineHeight = 19.sp,
+                        lineHeight = 18.sp,
                         color = Color.White,
                     ),
                     modifier = Modifier.fillMaxWidth(),
-                    shape = AppShapes.InputField,
+                    shape = SettingFieldShape,
                     colors = appFieldColors(),
                 )
 
@@ -2105,435 +2398,31 @@ private fun PromptBlockEditorDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     listOf("{{char}}", "{{user}}", "{{persona}}", "{{scenario}}", "{{time}}").forEach { macro ->
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color.White.copy(alpha = 0.07f))
-                                .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(8.dp))
-                                .clickable {
-                                    haptics.perform(HapticPattern.Pop)
-                                    content = if (content.isEmpty() || content.endsWith(" ") || content.endsWith("\n")) {
-                                        content + macro
-                                    } else {
-                                        "$content $macro"
-                                    }
-                                }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                        ) {
-                            Text(macro, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.88f))
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(4.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (onDelete != null) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(DestructiveRed.copy(alpha = 0.14f))
-                                .border(0.5.dp, DestructiveRed.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
-                                .clickable { onDelete() }
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(Icons.Rounded.Delete, null, tint = DestructiveRed, modifier = Modifier.size(14.dp))
-                                Text("Delete", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = DestructiveRed)
-                            }
-                        }
-                    } else {
-                        Spacer(Modifier.width(1.dp))
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PresetPillButton("Cancel", primary = false, onClick = onDismiss)
-                        PresetPillButton(
-                            text = if (isCreating) "Add Block" else "Save Block",
-                            primary = true,
+                        Surface(
                             onClick = {
-                                val updated = block.copy(
-                                    name = name.trim().ifBlank { "Custom Prompt" },
-                                    role = role,
-                                    content = content,
-                                    enabled = enabled,
-                                    injectionPosition = position,
-                                    injectionDepth = depthText.toIntOrNull()?.coerceAtLeast(0) ?: 0,
-                                )
-                                onSave(updated, relativePlacement)
+                                haptics.perform(HapticPattern.Pop)
+                                content = if (content.isEmpty() || content.endsWith(" ") || content.endsWith("\n")) {
+                                    content + macro
+                                } else {
+                                    "$content $macro"
+                                }
                             },
-                        )
+                            shape = RoundedCornerShape(8.dp),
+                            color = PureBlack,
+                            border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
+                        ) {
+                            Text(
+                                text = macro,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White.copy(alpha = 0.88f),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SamplerSliderRow(
-    title: String,
-    subtitle: String,
-    value: Float?,
-    defaultValue: Float,
-    range: ClosedFloatingPointRange<Float>,
-    onValueChange: (Float) -> Unit,
-    onReset: () -> Unit,
-) {
-    val displayValue = value ?: defaultValue
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                Text(subtitle, fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.54f))
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                PresetMiniTag(
-                    if (value != null) String.format(Locale.US, "%.2f", value) else "Auto"
-                )
-                if (value != null) {
-                    Text(
-                        text = "Reset",
-                        fontSize = 11.sp,
-                        color = Color.White.copy(alpha = 0.55f),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { onReset() }
-                            .padding(horizontal = 4.dp, vertical = 2.dp),
-                    )
-                }
-            }
-        }
-        DomChatSlider(
-            value = displayValue.coerceIn(range.start, range.endInclusive),
-            onValueChange = { raw ->
-                val snapped = (raw * 100f).roundToInt() / 100f
-                onValueChange(snapped)
-            },
-            valueRange = range,
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-}
-
-@Composable
-private fun PresetGlassDialog(
-    title: String,
-    subtitle: String,
-    onDismiss: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        containerColor = Color.Transparent,
-        confirmButton = {},
-        text = {
-            ApplyDialogWindowBlur()
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(GlassDialogBg)
-                    .border(0.5.dp, LiquidGlassTokens.SpecularBorderBrush, RoundedCornerShape(22.dp))
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                        Text(subtitle, fontSize = 12.sp, color = Color.White.copy(alpha = 0.58f))
-                    }
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
-                    }
-                }
-                HorizontalDivider(color = Color.White.copy(alpha = 0.10f), thickness = 0.5.dp)
-                content()
-            }
-        },
-    )
-}
-
-@Composable
-private fun PresetSwitcherRow(
-    title: String,
-    subtitle: String,
-    selected: Boolean,
-    showStBadge: Boolean = false,
-    onClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(14.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(if (selected) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.04f))
-            .border(
-                width = if (selected) 0.75.dp else 0.5.dp,
-                brush = if (selected) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
-                shape = shape,
-            )
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (showStBadge) PresetMiniTag("ST")
-            }
-            Text(subtitle, fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.56f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (selected) {
-            Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(18.dp))
-        }
-    }
-}
-
-@Composable
-private fun PresetPillButton(
-    text: String,
-    primary: Boolean,
-    onClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(999.dp)
-    Box(
-        modifier = Modifier
-            .clip(shape)
-            .background(if (primary) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.06f))
-            .border(
-                width = 0.5.dp,
-                brush = if (primary) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
-                shape = shape,
-            )
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = Color.White,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun PresetActionCardButton(
-    title: String,
-    subtitle: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    primary: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(14.dp)
-    Surface(
-        onClick = onClick,
-        shape = shape,
-        color = if (primary) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.04f),
-        border = BorderStroke(
-            width = if (primary) 0.75.dp else 0.5.dp,
-            brush = if (primary) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
-        ),
-        modifier = modifier,
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-            Text(title, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-            Text(subtitle, fontSize = 11.sp, color = Color.White.copy(alpha = 0.56f))
-        }
-    }
-}
-
-@Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text = text,
-        fontSize = 11.5.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.6.sp,
-        color = Color.White.copy(alpha = 0.56f),
-        modifier = Modifier.padding(start = 4.dp),
-    )
-}
-
-@Composable
-private fun SummaryStatRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, fontSize = 12.sp, color = Color.White.copy(alpha = 0.65f))
-        Text(value, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-    }
-}
-
-private fun postProcessingDescription(mode: PromptPostProcessingMode): String = when (mode) {
-    PromptPostProcessingMode.NONE -> "Send prompt roles exactly as ordered."
-    PromptPostProcessingMode.MERGE_CONSECUTIVE -> "Combines back-to-back messages with the same role."
-    PromptPostProcessingMode.SEMI_STRICT -> "Recommended: keeps leading system prompts together and converts mid-chat system injections to user messages."
-    PromptPostProcessingMode.STRICT -> "Semi-Strict plus guarantees a user turn starts the chat before any assistant greeting."
-    PromptPostProcessingMode.SINGLE_USER -> "Flattens all messages into one combined user message."
-}
-
-@Composable
-private fun RegexSectionHeaderRow(
-    title: String,
-    count: Int,
-    onImport: () -> Unit,
-    onAdd: () -> Unit,
-    onExportAll: (() -> Unit)? = null,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.weight(1f),
-        ) {
-            SectionLabel(title)
-            if (count > 0) {
-                PresetMiniTag("$count")
-            }
-        }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (onExportAll != null) {
-                IconButton(
-                    onClick = onExportAll,
-                    modifier = Modifier.size(30.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FileUpload,
-                        contentDescription = "Export regex scripts",
-                        tint = Color.White.copy(alpha = 0.78f),
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            }
-            PresetPillButton(text = "Import ST", primary = false, onClick = onImport)
-            PresetPillButton(text = "+ Add", primary = true, onClick = onAdd)
-        }
-    }
-}
-
-@Composable
-private fun RegexEmptyCard(message: String) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.03f))
-            .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(14.dp))
-            .padding(14.dp),
-    ) {
-        Text(
-            text = message,
-            fontSize = 12.sp,
-            color = Color.White.copy(alpha = 0.54f),
-            lineHeight = 17.sp,
-        )
-    }
-}
-
-@Composable
-private fun PresetRegexRuleCard(
-    rule: PresetRegexRule,
-    scopeBadge: String,
-    onToggle: (Boolean) -> Unit,
-    onClick: () -> Unit,
-) {
-    val patternError = remember(rule.findRegex) {
-        SillyTavernRegexCodec.validateFindRegex(rule.findRegex)
-    }
-    val rowShape = RoundedCornerShape(14.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(rowShape)
-            .background(Color(0xFF000000))
-            .border(
-                width = 0.5.dp,
-                brush = LiquidGlassTokens.SpecularBorderSubtle,
-                shape = rowShape,
-            )
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = rule.scriptName.ifBlank { "Untitled Regex" },
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (rule.enabled) Color.White else Color.White.copy(alpha = 0.45f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                PresetMiniTag(
-                    when {
-                        rule.markdownOnly && !rule.promptOnly -> "Display"
-                        rule.promptOnly && !rule.markdownOnly -> "Prompt"
-                        rule.markdownOnly && rule.promptOnly -> "Both"
-                        else -> scopeBadge
-                    }
-                )
-            }
-            Text(
-                text = rule.findRegex.ifBlank { "Tap to set pattern" },
-                fontSize = 11.5.sp,
-                fontFamily = if (rule.findRegex.isNotBlank()) FontFamily.Monospace else FontFamily.Default,
-                color = if (patternError != null) DestructiveRed else Color.White.copy(alpha = 0.52f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        HapticSwitch(
-            checked = rule.enabled,
-            onCheckedChange = onToggle,
-        )
     }
 }
 
@@ -2580,16 +2469,50 @@ private fun RegexRuleEditorDialog(
 
     PresetGlassDialog(
         title = if (isCreating) "Add $scopeLabel" else "Edit $scopeLabel",
-        subtitle = "SillyTavern compatible (/pattern/gi, {{match}}, \$1, HTML/CSS)",
+        subtitle = "Supports /pattern/gi, {{match}}, \$1, and HTML/CSS",
         onDismiss = onDismiss,
+        footerLeft = if (onDelete != null || onExportSingle != null) {
+            {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (onDelete != null) {
+                        RedDeleteButton(text = "Delete", onClick = onDelete)
+                    }
+                    if (onExportSingle != null) {
+                        Surface(
+                            onClick = { onExportSingle(buildCurrentRule()) },
+                            shape = ActionBtnShape,
+                            color = PureBlack,
+                            border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
+                        ) {
+                            Box(
+                                modifier = Modifier.size(32.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.FileUpload,
+                                    contentDescription = "Export ST Regex JSON",
+                                    tint = Color.White.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        } else null,
+        footer = {
+            SettingActionButton("Cancel", primary = false, onClick = onDismiss)
+            SettingActionButton(
+                text = if (isCreating) "Add Rule" else "Save",
+                primary = true,
+                onClick = { onSave(buildCurrentRule()) },
+            )
+        },
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 480.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(11.dp),
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
                 value = scriptName,
                 onValueChange = { scriptName = it },
@@ -2598,11 +2521,11 @@ private fun RegexRuleEditorDialog(
                 singleLine = true,
                 keyboardOptions = SentenceCapitalizationKeyboardOptions,
                 modifier = Modifier.fillMaxWidth(),
-                shape = AppShapes.InputField,
+                shape = SettingFieldShape,
                 colors = appFieldColors(),
             )
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 OutlinedTextField(
                     value = findRegex,
                     onValueChange = { findRegex = it },
@@ -2616,14 +2539,15 @@ private fun RegexRuleEditorDialog(
                         color = Color.White,
                     ),
                     modifier = Modifier.fillMaxWidth(),
-                    shape = AppShapes.InputField,
+                    shape = SettingFieldShape,
                     colors = appFieldColors(),
                 )
                 if (regexError != null) {
                     Text(
                         text = "Invalid regex: $regexError",
                         fontSize = 11.sp,
-                        color = DestructiveRed,
+                        lineHeight = 14.sp,
+                        color = DestructiveRedSolid,
                         modifier = Modifier.padding(start = 4.dp),
                     )
                 }
@@ -2635,14 +2559,14 @@ private fun RegexRuleEditorDialog(
                 label = { Text("Replace With") },
                 placeholder = { Text("HTML, CSS, or replacement text (empty = strip match)") },
                 minLines = 3,
-                maxLines = 7,
+                maxLines = 6,
                 textStyle = MaterialTheme.typography.bodySmall.copy(
                     fontFamily = FontFamily.Monospace,
-                    lineHeight = 18.sp,
+                    lineHeight = 17.sp,
                     color = Color.White,
                 ),
                 modifier = Modifier.fillMaxWidth(),
-                shape = AppShapes.InputField,
+                shape = SettingFieldShape,
                 colors = appFieldColors(),
             )
 
@@ -2652,25 +2576,28 @@ private fun RegexRuleEditorDialog(
             ) {
                 listOf("{{match}}", "\$1", "\$2", "<details><summary>...</summary>{{match}}</details>").forEach { snippet ->
                     val label = if (snippet.startsWith("<details>")) "<details>" else snippet
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color.White.copy(alpha = 0.07f))
-                            .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(8.dp))
-                            .clickable {
-                                haptics.perform(HapticPattern.Pop)
-                                replaceString += snippet
-                            }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    Surface(
+                        onClick = {
+                            haptics.perform(HapticPattern.Pop)
+                            replaceString += snippet
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        color = PureBlack,
+                        border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
                     ) {
-                        Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.88f))
+                        Text(
+                            text = label,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White.copy(alpha = 0.88f),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
                     }
                 }
             }
 
-            // Applies To (ST placement)
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Applies To", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.6f))
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("Applies To", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.65f))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -2681,7 +2608,7 @@ private fun RegexRuleEditorDialog(
                         PresetRegexRule.PLACEMENT_REASONING to "Reasoning",
                     ).forEach { (code, label) ->
                         val selected = code in placements || (code == PresetRegexRule.PLACEMENT_USER_INPUT && 0 in placements)
-                        PresetPillButton(
+                        SettingActionButton(
                             text = label,
                             primary = selected,
                             onClick = {
@@ -2693,14 +2620,13 @@ private fun RegexRuleEditorDialog(
                 }
             }
 
-            // Mode toggles
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Mode", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.6f))
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("Mode", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.65f))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    PresetPillButton(
+                    SettingActionButton(
                         text = "Display Only",
                         primary = markdownOnly,
                         onClick = {
@@ -2708,7 +2634,7 @@ private fun RegexRuleEditorDialog(
                             markdownOnly = !markdownOnly
                         },
                     )
-                    PresetPillButton(
+                    SettingActionButton(
                         text = "Prompt Only",
                         primary = promptOnly,
                         onClick = {
@@ -2716,7 +2642,7 @@ private fun RegexRuleEditorDialog(
                             promptOnly = !promptOnly
                         },
                     )
-                    PresetPillButton(
+                    SettingActionButton(
                         text = "Run on Edit",
                         primary = runOnEdit,
                         onClick = {
@@ -2727,31 +2653,34 @@ private fun RegexRuleEditorDialog(
                 }
             }
 
-            // Collapsible Advanced (Depth & Trim Strings)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color.White.copy(alpha = 0.04f))
-                    .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(10.dp))
-                    .clickable {
-                        haptics.perform(HapticPattern.Pop)
-                        showAdvanced = !showAdvanced
-                    }
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+            Surface(
+                onClick = {
+                    haptics.perform(HapticPattern.Pop)
+                    showAdvanced = !showAdvanced
+                },
+                shape = ActionBtnShape,
+                color = PureBlack,
+                border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Advanced (Depth & Trim Strings)", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.78f))
-                Icon(
-                    imageVector = if (showAdvanced) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.65f),
-                    modifier = Modifier.size(18.dp),
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Advanced (Depth & Trim)", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.8f))
+                    Icon(
+                        imageVector = if (showAdvanced) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.7f),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
 
-            AnimatedVisibility(visible = showAdvanced) {
+            ExpandableContent(visible = showAdvanced) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -2765,7 +2694,7 @@ private fun RegexRuleEditorDialog(
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f),
-                            shape = AppShapes.InputField,
+                            shape = SettingFieldShape,
                             colors = appFieldColors(),
                         )
                         OutlinedTextField(
@@ -2776,7 +2705,7 @@ private fun RegexRuleEditorDialog(
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f),
-                            shape = AppShapes.InputField,
+                            shape = SettingFieldShape,
                             colors = appFieldColors(),
                         )
                     }
@@ -2784,7 +2713,7 @@ private fun RegexRuleEditorDialog(
                         value = trimStringsText,
                         onValueChange = { trimStringsText = it },
                         label = { Text("Trim Out (one per line)") },
-                        placeholder = { Text("Optional substrings to strip from {{match}}") },
+                        placeholder = { Text("Substrings to strip from {{match}}") },
                         minLines = 2,
                         maxLines = 4,
                         textStyle = MaterialTheme.typography.bodySmall.copy(
@@ -2792,64 +2721,605 @@ private fun RegexRuleEditorDialog(
                             color = Color.White,
                         ),
                         modifier = Modifier.fillMaxWidth(),
-                        shape = AppShapes.InputField,
+                        shape = SettingFieldShape,
                         colors = appFieldColors(),
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(2.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (onDelete != null) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(DestructiveRed.copy(alpha = 0.14f))
-                                .border(0.5.dp, DestructiveRed.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
-                                .clickable { onDelete() }
-                                .padding(horizontal = 11.dp, vertical = 7.dp),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(Icons.Rounded.Delete, null, tint = DestructiveRed, modifier = Modifier.size(14.dp))
-                                Text("Delete", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = DestructiveRed)
-                            }
-                        }
-                    }
-                    if (onExportSingle != null) {
-                        IconButton(
-                            onClick = { onExportSingle(buildCurrentRule()) },
-                            modifier = Modifier.size(32.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.FileUpload,
-                                contentDescription = "Export ST Regex JSON",
-                                tint = Color.White.copy(alpha = 0.8f),
-                                modifier = Modifier.size(17.dp),
-                            )
-                        }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PresetPillButton("Cancel", primary = false, onClick = onDismiss)
-                    PresetPillButton(
-                        text = if (isCreating) "Add Rule" else "Save",
-                        primary = true,
-                        onClick = { onSave(buildCurrentRule()) },
                     )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun ToggleableSamplerSlider(
+    title: String,
+    subtitle: String,
+    value: Float?,
+    defaultValue: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onToggle: (Boolean) -> Unit,
+    onValueChange: (Float) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = title,
+                        fontSize = 14.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                    )
+                    if (value != null) {
+                        PresetMiniTag(String.format(Locale.US, "%.2f", value))
+                    }
+                }
+                Text(
+                    text = subtitle,
+                    fontSize = 11.5.sp,
+                    lineHeight = 14.sp,
+                    color = Color.White.copy(alpha = 0.54f),
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            HapticSwitch(
+                checked = value != null,
+                onCheckedChange = onToggle,
+            )
+        }
+        ExpandableContent(visible = value != null) {
+            DomChatSlider(
+                value = (value ?: defaultValue).coerceIn(range.start, range.endInclusive),
+                onValueChange = { raw ->
+                    val snapped = (raw * 100f).roundToInt() / 100f
+                    onValueChange(snapped)
+                },
+                valueRange = range,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ToggleableIntSamplerSlider(
+    title: String,
+    subtitle: String,
+    value: Int?,
+    defaultValue: Int,
+    range: IntRange,
+    onToggle: (Boolean) -> Unit,
+    onValueChange: (Int) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = title,
+                        fontSize = 14.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                    )
+                    if (value != null) {
+                        PresetMiniTag("$value")
+                    }
+                }
+                Text(
+                    text = subtitle,
+                    fontSize = 11.5.sp,
+                    lineHeight = 14.sp,
+                    color = Color.White.copy(alpha = 0.54f),
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            HapticSwitch(
+                checked = value != null,
+                onCheckedChange = onToggle,
+            )
+        }
+        ExpandableContent(visible = value != null) {
+            DomChatSlider(
+                value = (value ?: defaultValue).coerceIn(range.first, range.last).toFloat(),
+                onValueChange = { raw -> onValueChange(raw.roundToInt().coerceIn(range.first, range.last)) },
+                valueRange = range.first.toFloat()..range.last.toFloat(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Pure black AMOLED glassy dialog matching `SettingPersonaPage`, with a fixed header,
+ * scrollable body, and PINNED action footer so buttons are always visible without scrolling.
+ */
+@Composable
+private fun PresetGlassDialog(
+    title: String,
+    subtitle: String,
+    onDismiss: () -> Unit,
+    footerLeft: (@Composable () -> Unit)? = null,
+    footer: @Composable () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    ApplyDialogWindowBlur()
+    val dialogShape = AppShapes.SettingDialog
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        containerColor = Color.Transparent,
+        confirmButton = {},
+        text = {
+            Surface(
+                shape = dialogShape,
+                color = PureBlack,
+                border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderBrush),
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .widthIn(max = 420.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    // Fixed Header
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = title,
+                                fontSize = 16.sp,
+                                lineHeight = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                            )
+                            Text(
+                                text = subtitle,
+                                fontSize = 12.sp,
+                                lineHeight = 15.sp,
+                                color = Color.White.copy(alpha = 0.58f),
+                            )
+                        }
+                        IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
+                        }
+                    }
+
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.09f), thickness = 0.5.dp)
+
+                    // Scrollable Body (capped height so footer is ALWAYS visible!)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 390.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        content()
+                    }
+
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.09f), thickness = 0.5.dp)
+
+                    // Pinned Action Footer
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (footerLeft != null) {
+                            footerLeft()
+                        } else {
+                            Spacer(Modifier.width(1.dp))
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            footer()
+                        }
+                    }
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun PresetSwitcherRow(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    showStBadge: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Surface(
+        onClick = onClick,
+        shape = shape,
+        color = PureBlack,
+        border = BorderStroke(
+            width = if (selected) 1.dp else 0.5.dp,
+            brush = if (selected) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = title,
+                        fontSize = 13.5.sp,
+                        lineHeight = 16.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (showStBadge) PresetMiniTag("ST")
+                }
+                Text(
+                    text = subtitle,
+                    fontSize = 11.5.sp,
+                    lineHeight = 14.5.sp,
+                    color = Color.White.copy(alpha = 0.56f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (selected) {
+                Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+/**
+ * Domchat Settings rectangular-rounded button (`12.dp` corners, pure black + specular border).
+ */
+@Composable
+private fun SettingActionButton(
+    text: String,
+    primary: Boolean,
+    icon: ImageVector? = null,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = ActionBtnShape,
+        color = if (primary) Color.White.copy(alpha = 0.14f) else PureBlack,
+        border = BorderStroke(
+            width = if (primary) 0.75.dp else 0.5.dp,
+            brush = if (primary) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
+        ),
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(15.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+            }
+            Text(
+                text = text,
+                fontSize = 12.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/**
+ * Solid red destructive button with pure white icon and pure white text.
+ */
+@Composable
+private fun RedDeleteButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = ActionBtnShape,
+        color = DestructiveRedSolid,
+        border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Delete,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(15.dp),
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = text,
+                fontSize = 12.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PresetStarterCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    highlighted: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = if (highlighted) Color.White.copy(alpha = 0.08f) else PureBlack,
+        border = BorderStroke(
+            width = if (highlighted) 0.75.dp else 0.5.dp,
+            brush = if (highlighted) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
+        ),
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.height(2.dp))
+            Text(title, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text(subtitle, fontSize = 11.sp, lineHeight = 14.sp, color = Color.White.copy(alpha = 0.56f))
+        }
+    }
+}
+
+@Composable
+private fun SummaryStatRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, fontSize = 12.5.sp, lineHeight = 16.sp, color = Color.White.copy(alpha = 0.62f))
+        Text(
+            text = value,
+            fontSize = 12.5.sp,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun RegexSectionHeaderRow(
+    title: String,
+    count: Int,
+    onImport: () -> Unit,
+    onAdd: () -> Unit,
+    onExportAll: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color.White.copy(alpha = 0.9f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (count > 0) {
+                PresetMiniTag("$count")
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (onExportAll != null) {
+                Surface(
+                    onClick = onExportAll,
+                    shape = ActionBtnShape,
+                    color = PureBlack,
+                    border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
+                ) {
+                    Box(
+                        modifier = Modifier.size(30.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FileUpload,
+                            contentDescription = "Export regex scripts",
+                            tint = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+            SettingActionButton(text = "Import ST", primary = false, onClick = onImport)
+            SettingActionButton(text = "Add", icon = Icons.Rounded.Add, primary = true, onClick = onAdd)
+        }
+    }
+}
+
+@Composable
+private fun RegexEmptyCard(message: String) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = PureBlack,
+        border = BorderStroke(0.5.dp, SettingCardBorder),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = message,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            color = Color.White.copy(alpha = 0.56f),
+            modifier = Modifier.padding(14.dp),
+        )
+    }
+}
+
+@Composable
+private fun PresetRegexRuleCard(
+    rule: PresetRegexRule,
+    scopeBadge: String,
+    onToggle: (Boolean) -> Unit,
+    onClick: () -> Unit,
+) {
+    val patternError = remember(rule.findRegex) {
+        SillyTavernRegexCodec.validateFindRegex(rule.findRegex)
+    }
+    val rowShape = RoundedCornerShape(16.dp)
+    Surface(
+        onClick = onClick,
+        shape = rowShape,
+        color = PureBlack,
+        border = BorderStroke(0.5.dp, SettingCardBorder),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 13.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = rule.scriptName.ifBlank { "Untitled Regex" },
+                        fontSize = 13.5.sp,
+                        lineHeight = 16.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (rule.enabled) Color.White else Color.White.copy(alpha = 0.45f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    PresetMiniTag(
+                        when {
+                            rule.markdownOnly && !rule.promptOnly -> "Display"
+                            rule.promptOnly && !rule.markdownOnly -> "Prompt"
+                            rule.markdownOnly && rule.promptOnly -> "Both"
+                            else -> scopeBadge
+                        }
+                    )
+                }
+                Text(
+                    text = rule.findRegex.ifBlank { "Tap to set pattern" },
+                    fontSize = 11.5.sp,
+                    lineHeight = 14.5.sp,
+                    fontFamily = if (rule.findRegex.isNotBlank()) FontFamily.Monospace else FontFamily.Default,
+                    color = if (patternError != null) DestructiveRedSolid else Color.White.copy(alpha = 0.52f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            HapticSwitch(
+                checked = rule.enabled,
+                onCheckedChange = onToggle,
+            )
+        }
+    }
+}
+
+private fun postProcessingDescription(mode: PromptPostProcessingMode): String = when (mode) {
+    PromptPostProcessingMode.NONE -> "Send prompt roles exactly as ordered."
+    PromptPostProcessingMode.MERGE_CONSECUTIVE -> "Combines back-to-back messages with the same role."
+    PromptPostProcessingMode.SEMI_STRICT -> "Recommended: keeps leading system prompts together and converts mid-chat system injections to user messages."
+    PromptPostProcessingMode.STRICT -> "Semi-Strict plus guarantees a user turn starts the chat before any assistant greeting."
+    PromptPostProcessingMode.SINGLE_USER -> "Flattens all messages into one combined user message."
 }
