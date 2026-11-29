@@ -161,9 +161,28 @@ fun TtsAutoplayMode.asEnabledMode(): TtsAutoplayMode {
 
 @Serializable
 enum class FontSource {
-    System,
-    SystemCode,
-    Custom
+    System,          // Legacy alias -> resolves to SfPro
+    SystemCode,      // Legacy alias -> resolves to SfMono
+    SfPro,
+    Geist,
+    GoogleSans,
+    NewYork,
+    GeistSerif,
+    InstrumentSerif,
+    SfMono,
+    GeistMono,
+    GoogleSansCode,
+    Custom;
+
+    fun resolvedAppSource(): FontSource = when (this) {
+        System, SystemCode, SfMono, GeistMono, GoogleSansCode -> SfPro
+        else -> this
+    }
+
+    fun resolvedCodeSource(): FontSource = when (this) {
+        SystemCode, System, SfPro, Geist, GoogleSans, NewYork, GeistSerif, InstrumentSerif -> SfMono
+        else -> this
+    }
 }
 
 @Serializable
@@ -185,12 +204,12 @@ data class FontFeature(
 
 @Serializable
 data class FontConfig(
-    val fontSource: FontSource = FontSource.System,
+    val fontSource: FontSource = FontSource.SfPro,
     val customFontPath: String? = null,
     val customFontName: String? = null,
     val weight: Float = 400f,
     val width: Float = 100f,
-    val roundness: Float = 100f,
+    val roundness: Float = 0f,
     val grade: Float = 0f,
     val slant: Float = 0f,
     val fontSize: Float = 1.0f,
@@ -201,15 +220,15 @@ data class FontConfig(
 ) {
     companion object {
         val DEFAULT_EXPRESSIVE = FontConfig(
-            fontSource = FontSource.System,
-            roundness = 100f
+            fontSource = FontSource.SfPro,
+            roundness = 0f
         )
         val DEFAULT_NORMAL = FontConfig(
-            fontSource = FontSource.System,
+            fontSource = FontSource.SfPro,
             roundness = 0f
         )
         val DEFAULT_CODE = FontConfig(
-            fontSource = FontSource.SystemCode,
+            fontSource = FontSource.SfMono,
             roundness = 0f,
             weight = 400f
         )

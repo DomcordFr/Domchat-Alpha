@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.view.WindowCompat
 import kotlinx.serialization.Serializable
@@ -30,6 +31,7 @@ private val ExtendDarkColors = darkExtendColors()
 val LocalExtendColors = compositionLocalOf { ExtendLightColors }
 
 val LocalDarkMode = compositionLocalOf { false }
+val LocalCodeFontFamily = compositionLocalOf<FontFamily> { SfMonoFontFamily }
 
 @Serializable
 enum class ColorMode {
@@ -83,15 +85,17 @@ fun DomchatTheme(
         }
     }
 
+    // Create typography and code font from font settings
+    val fontSettings = me.lucid.domchat.ui.hooks.rememberFontSettings()
+    val typography = rememberTypographyFromFontSettings(fontSettings)
+    val codeFontFamily = rememberCodeFontFamily(fontSettings)
+
     CompositionLocalProvider(
         LocalLayoutDirection provides LayoutDirection.Ltr,
         LocalDarkMode provides darkTheme,
-        LocalExtendColors provides extendColors
+        LocalExtendColors provides extendColors,
+        LocalCodeFontFamily provides codeFontFamily,
     ) {
-        // Create typography from font settings
-        val fontSettings = me.lucid.domchat.ui.hooks.rememberFontSettings()
-        val typography = rememberTypographyFromFontSettings(fontSettings)
-        
         MaterialTheme(
             colorScheme = colorSchemeConverted,
             typography = typography,

@@ -186,7 +186,7 @@ fun HighlightCodeBlock(
     val actionTextColor = colorScheme.onSurfaceVariant
     
     // Get code font from settings
-    val codeFontFamily = me.lucid.domchat.ui.theme.rememberFontFamilyFromConfig(effectiveDisplay.fontSettings.codeFont)
+    val codeFontFamily = me.lucid.domchat.ui.theme.rememberCodeFontFamily(effectiveDisplay.fontSettings)
 
     // Determine initial state based on generation status
     // When generating (!completeCodeBlock): Preview (show code with fade)

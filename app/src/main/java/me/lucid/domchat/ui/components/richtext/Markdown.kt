@@ -2058,12 +2058,13 @@ private fun MarkdownNode(
 
         MarkdownElementTypes.CODE_SPAN -> {
             val code = node.getTextInNode(content).trim('`')
+            val codeFont = me.lucid.domchat.ui.theme.LocalCodeFontFamily.current
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Text(
                     text = isolateLtr(code),
                     modifier = modifier,
                     style = LocalTextStyle.current.copy(
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = codeFont,
                         textDirection = TextDirection.ContentOrLtr
                     )
                 )
