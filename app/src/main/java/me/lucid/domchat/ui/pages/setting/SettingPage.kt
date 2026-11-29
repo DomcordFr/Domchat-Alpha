@@ -118,6 +118,17 @@ fun SettingPage(
     val haptics = rememberPremiumHaptics()
     val motionPolicy = LocalMotionPolicy.current
     val context = LocalContext.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var visitEpoch by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                visitEpoch++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val mainItemPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
 
@@ -304,14 +315,19 @@ fun SettingPage(
     ) { innerPadding ->
         val canScrollBack by remember { derivedStateOf { lazyListState.canScrollBackward } }
         val canScrollForward by remember { derivedStateOf { lazyListState.canScrollForward } }
-        val topFade by animateFloatAsState(if (canScrollBack) 1f else 0f, tween(200), label = "settings_top_fade")
-        val bottomFade by animateFloatAsState(if (canScrollForward) 1f else 0f, tween(200), label = "settings_bottom_fade")
+        val topFadeState = animateFloatAsState(if (canScrollBack) 1f else 0f, tween(200), label = "settings_top_fade")
+        val bottomFadeState = animateFloatAsState(if (canScrollForward) 1f else 0f, tween(200), label = "settings_bottom_fade")
 
         Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .fadeEdges(topProgress = topFade, bottomProgress = bottomFade, fadeHeight = 96f),
+                    .fadeEdges(
+                        topProgress = { topFadeState.value },
+                        bottomProgress = { bottomFadeState.value },
+                        fadeHeight = 96f,
+                        edgeColor = Color(0xFF000000),
+                    ),
                 state = lazyListState,
                 contentPadding = innerPadding,
                 verticalArrangement = Arrangement.spacedBy(0.dp)
@@ -431,17 +447,39 @@ fun SettingPage(
                     "System & About"
                 )
 
+                val groupedSettings = remember(allSettings) {
+                    allSettings.groupBy { it.category }
+                }
                 categories.forEachIndexed { catIdx, cat ->
-                    val itemsInCat = allSettings.filter { it.category == cat }
-                    item(key = "settings_cat_$cat") {
+                    val itemsInCat = groupedSettings[cat].orEmpty()
+                    item(key = "settings_cat_$cat", contentType = "settings_category_group") {
+                        val animProgress = remember(visitEpoch, cat) {
+                            androidx.compose.animation.core.Animatable(if (motionPolicy.reduceMotion) 1f else 0f)
+                        }
+                        androidx.compose.runtime.LaunchedEffect(visitEpoch, cat, motionPolicy.reduceMotion) {
+                            if (motionPolicy.reduceMotion) {
+                                animProgress.snapTo(1f)
+                            } else {
+                                animProgress.snapTo(0f)
+                                kotlinx.coroutines.delay((catIdx * 75L).coerceAtMost(320L))
+                                animProgress.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = androidx.compose.animation.core.spring(
+                                        dampingRatio = 0.88f,
+                                        stiffness = 145f,
+                                    ),
+                                )
+                            }
+                        }
                         Box(
-                            modifier = Modifier.entrance(
-                                key = "settings_hub_cat_$cat",
-                                motionPolicy = motionPolicy,
-                                from = EntranceDirection.UP,
-                                delayMs = catIdx * 55,
-                                distance = 18.dp,
-                            )
+                            modifier = Modifier.graphicsLayer {
+                                val p = animProgress.value
+                                alpha = p.coerceIn(0f, 1f)
+                                val s = 0.965f + 0.035f * p
+                                scaleX = s
+                                scaleY = s
+                                translationY = 26.dp.toPx() * (1f - p)
+                            }
                         ) {
                         SettingsGroup(title = cat) {
                             itemsInCat.forEach { item ->
@@ -491,7 +529,7 @@ fun SettingPage(
                 modifier = Modifier.align(Alignment.BottomCenter),
                 height = 72.dp,
                 fromTop = false,
-                alpha = bottomFade,
+                alpha = bottomFadeState.value,
             )
         }
     }

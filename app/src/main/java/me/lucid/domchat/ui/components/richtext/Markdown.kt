@@ -704,6 +704,7 @@ private const val POP_DIRECTIONAL_ISOLATE = '\u2069'
  * CompositionLocal for RP style rules - enables color customization throughout the markdown tree
  */
 val LocalRpStyleRules = compositionLocalOf<List<RpStyleRule>> { emptyList() }
+private val LocalMarkdownCssClassRules = compositionLocalOf<Map<String, Map<String, String>>> { emptyMap() }
 
 @Stable
 internal class StreamingRevealState {
@@ -1070,7 +1071,7 @@ fun MarkdownBlock(
     streamingPresentation.continuousFlow = continuousFlow
     streamingPresentation.speedScale = speedScale
     var displayContent by remember { mutableStateOf(if (startEmptyForFreshReveal) "" else content) }
-    var settleRanges by remember { mutableStateOf(emptyList<StreamingSettleRange>()) }
+    val revealState = remember { StreamingRevealState() }
     val streamingFrameMillis = remember { mutableLongStateOf(0L) }
     var isDrainingFinish by remember { mutableStateOf(false) }
     var wasStreaming by remember { mutableStateOf(streamingTextReveal) }
@@ -1202,14 +1203,16 @@ fun MarkdownBlock(
                     onExpandedStreamingCodeBlockChanged?.invoke()
                 }
             }
-            settleRanges = streamingPresentation.settleRanges
+            val currentRanges = streamingPresentation.settleRanges
+            revealState.rangesState.value = currentRanges
+            revealState.smoothedCharsPerSecond = streamingPresentation.smoothedCharsPerSecond
 
             // Check if one-shot reveal (e.g. user message) reached completion.
             // Do not break during an active assistant stream, because more chunks will arrive.
             if (oneShotReveal && streamingPresentation.displayContent == streamingPresentation.rawContent) {
                 wasStreaming = false
-                finishRanges = settleRanges
-                finishActive = settleRanges.isNotEmpty()
+                finishRanges = currentRanges
+                finishActive = currentRanges.isNotEmpty()
                 onRevealComplete?.invoke()
                 break
             }
@@ -1219,51 +1222,51 @@ fun MarkdownBlock(
                 isDrainingFinish = false
                 streamingPresentation.isDrainingFinish = false
                 wasStreaming = false
-                finishRanges = settleRanges
-                finishActive = settleRanges.isNotEmpty()
+                finishRanges = currentRanges
+                finishActive = currentRanges.isNotEmpty()
                 onRevealComplete?.invoke()
                 break
             }
         }
     }
 
-    // Keep the last non-empty settle ranges while revealing
-    var liveRanges by remember { mutableStateOf(emptyList<StreamingSettleRange>()) }
-    if (isActivelyRevealing && settleRanges.isNotEmpty()) {
-        liveRanges = settleRanges
-    }
-
     if (finishActive && !isActivelyRevealing) {
         LaunchedEffect(finishActive) {
+            revealState.rangesState.value = finishRanges
             while (finishActive && !isActivelyRevealing) {
                 val now = withFrameMillis { it }
                 streamingFrameMillis.longValue = now
                 if (finishRanges.none { now - it.revealedAtMillis < maxSettleDurationMillis }) {
                     finishActive = false
                     finishRanges = emptyList()
+                    revealState.rangesState.value = emptyList()
                     break
                 }
             }
         }
+    } else if (!isActivelyRevealing && !finishActive) {
+        revealState.rangesState.value = emptyList()
     }
 
-    val revealState = remember { StreamingRevealState() }
-    val revealRanges = if (isActivelyRevealing) settleRanges else finishRanges
+    revealState.nowMillisState = streamingFrameMillis
+    revealState.color = effectiveTextStyle.color.takeOrElse { Color.White }
+    revealState.blurEnabled = effectiveDisplay.enableBlurEffect
+    revealState.fadeInEnabled = fadeInEnabled
+    revealState.fadeDurationMs = fadeDurationMs
+    revealState.startAlpha = effectiveDisplay.streamingFadeStartAlpha
 
-    revealState.rangesState.value = revealRanges
-    if (revealRanges.isNotEmpty()) {
-        revealState.nowMillisState = streamingFrameMillis
-        revealState.color = effectiveTextStyle.color.takeOrElse { Color.White }
-        revealState.smoothedCharsPerSecond = streamingPresentation.smoothedCharsPerSecond
-        revealState.blurEnabled = effectiveDisplay.enableBlurEffect
-        revealState.fadeInEnabled = fadeInEnabled
-        revealState.fadeDurationMs = fadeDurationMs
-        revealState.startAlpha = effectiveDisplay.streamingFadeStartAlpha
+    val cssClassStyles = remember(preprocessed) {
+        if (preprocessed.contains("<style", ignoreCase = true)) {
+            RichHtmlDetector.extractCssClassRules(preprocessed)
+        } else {
+            emptyMap()
+        }
     }
 
-    // Provide rpStyleRules to entire tree via CompositionLocal
+    // Provide rpStyleRules and cssClassStyles once to entire tree via CompositionLocal
     CompositionLocalProvider(
         LocalRpStyleRules provides rpStyleRules,
+        LocalMarkdownCssClassRules provides cssClassStyles,
         LocalStreamingRevealState provides revealState,
         LocalMarkdownParagraphSpacing provides paragraphSpacing,
         LocalMarkdownWorkspaceId provides workspaceId,
@@ -2445,9 +2448,7 @@ private fun Paragraph(
     val paragraphStart = node.startOffset.coerceIn(0, content.length)
     val paragraphEnd = node.endOffset.coerceIn(paragraphStart, content.length)
     val paragraphSlice = content.substring(paragraphStart, paragraphEnd)
-    val cssClassStyles = remember(content) {
-        RichHtmlDetector.extractCssClassRules(content)
-    }
+    val cssClassStyles = LocalMarkdownCssClassRules.current
     val baseAnnotatedString = remember(
         paragraphSlice,
         node.startOffset,

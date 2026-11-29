@@ -1063,18 +1063,27 @@ fun ConversationListPage() {
 
     val current = remember { Conversation.ofId(Uuid.random()) }
 
-    Scaffold(
-        topBar = {
-            OneUITopAppBar(
-                title = "Conversations",
-                scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(),
-                navigationIcon = { BackButton() },
-            )
-        },
-        modifier = Modifier.fillMaxSize().layerBackdrop(homeBackdrop),
-    ) { padding ->
-        CompositionLocalProvider(LocalAppBackdrop provides homeBackdrop) {
-            ConversationList(
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Sibling backdrop source avoids self-sampling draw feedback loops from child glass search fields
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .layerBackdrop(homeBackdrop)
+        )
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                OneUITopAppBar(
+                    title = "Conversations",
+                    scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(),
+                    navigationIcon = { BackButton() },
+                )
+            },
+            modifier = Modifier.fillMaxSize(),
+        ) { padding ->
+            CompositionLocalProvider(LocalAppBackdrop provides homeBackdrop) {
+                ConversationList(
             current = current,
             conversations = conversations,
             conversationJobs = conversationJobs,
@@ -1105,6 +1114,7 @@ fun ConversationListPage() {
             getAssistant = { assistantMap[it] },
         )
         }
+        }
     }
 
     conversationToDelete?.let { conversation ->
@@ -1125,9 +1135,11 @@ fun ConversationListPage() {
     }
 }
 
+private val CONVERSATION_WHITESPACE_REGEX = Regex("\\s+")
+
 private fun truncateAfterWords(text: String, maxWords: Int = 3): String {
     val trimmed = text.trim()
-    val words = trimmed.split(Regex("\\s+"))
+    val words = trimmed.split(CONVERSATION_WHITESPACE_REGEX)
     return if (words.size > maxWords) {
         words.take(maxWords).joinToString(" ") + "..."
     } else {

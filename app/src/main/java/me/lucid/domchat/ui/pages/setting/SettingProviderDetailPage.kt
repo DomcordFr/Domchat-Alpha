@@ -221,7 +221,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.text.font.FontWeight
 import me.lucid.domchat.ui.components.chat.DomChatSheetDragHandle
 import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 
@@ -447,15 +446,12 @@ private fun iconFileExtension(context: android.content.Context, uri: android.net
 }
 
 private object ApiModelListCache {
-    private val lock = Any()
-    private val modelsByProvider = mutableMapOf<String, List<Model>>()
+    private val cache = android.util.LruCache<String, List<Model>>(16)
 
-    fun get(key: String): List<Model>? = synchronized(lock) {
-        modelsByProvider[key]
-    }
+    fun get(key: String): List<Model>? = cache.get(key)
 
-    fun put(key: String, models: List<Model>) = synchronized(lock) {
-        modelsByProvider[key] = models
+    fun put(key: String, models: List<Model>) {
+        cache.put(key, models)
     }
 }
 

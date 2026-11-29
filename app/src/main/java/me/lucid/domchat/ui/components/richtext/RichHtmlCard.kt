@@ -243,7 +243,7 @@ fun RichHtmlCard(
     val accentHex = remember(colorScheme) { colorScheme.primary.toRichCssHex() }
 
     var preparedDoc by remember { mutableStateOf<String?>(null) }
-    var measuredHeightPx by remember(html) { mutableIntStateOf(0) }
+    var measuredHeightPx by remember { mutableIntStateOf(0) }
     var showFullScreenReader by remember { mutableStateOf(false) }
 
     // Offload HTML/CSS sanitization and document construction off the main thread
@@ -368,7 +368,7 @@ fun RichHtmlCard(
                         .fillMaxWidth()
                         .height(displayHeightDp),
                     onCreated = { webView ->
-                        webView.setBackgroundColor(AndroidColor.TRANSPARENT)
+                        webView.setBackgroundColor(AndroidColor.BLACK)
                         webView.isHorizontalScrollBarEnabled = false
                         webView.overScrollMode = android.view.View.OVER_SCROLL_NEVER
                         val radiusPx = 16f * webView.resources.displayMetrics.density
@@ -380,22 +380,22 @@ fun RichHtmlCard(
                         webView.clipToOutline = true
                     },
                     onUpdated = { webView ->
-                        webView.setBackgroundColor(AndroidColor.TRANSPARENT)
-                        webView.isVerticalScrollBarEnabled = isOverflowingInline
-                        if (isOverflowingInline) {
-                            webView.setOnTouchListener { v, event ->
-                                when (event.actionMasked) {
-                                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE ->
-                                        v.parent?.requestDisallowInterceptTouchEvent(true)
-                                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
-                                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                        if (webView.isVerticalScrollBarEnabled != isOverflowingInline) {
+                            webView.isVerticalScrollBarEnabled = isOverflowingInline
+                            if (isOverflowingInline) {
+                                webView.setOnTouchListener { v, event ->
+                                    when (event.actionMasked) {
+                                        MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE ->
+                                            v.parent?.requestDisallowInterceptTouchEvent(true)
+                                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                                            v.parent?.requestDisallowInterceptTouchEvent(false)
+                                    }
+                                    false
                                 }
-                                false
+                            } else {
+                                webView.setOnTouchListener(null)
                             }
-                        } else {
-                            webView.setOnTouchListener(null)
                         }
-                        webView.evaluateJavascript("window.__domchatMeasure && window.__domchatMeasure();", null)
                     },
                 )
 

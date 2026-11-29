@@ -129,14 +129,16 @@ fun liquidGlassBorderBrush(): Brush {
     val specular = display.glassSpecularIntensity.coerceIn(0f, 1f)
     val depth = display.glassDepthScale.coerceIn(0f, 3.0f)
     val intensity = (specular * depth).coerceIn(0f, 1f)
-    return Brush.verticalGradient(
-        listOf(
-            Color.White.copy(alpha = 0.40f * intensity),
-            Color.White.copy(alpha = 0.12f * intensity),
-            Color.White.copy(alpha = 0.03f * intensity),
-            Color.Transparent
+    return remember(intensity) {
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = 0.40f * intensity),
+                Color.White.copy(alpha = 0.12f * intensity),
+                Color.White.copy(alpha = 0.03f * intensity),
+                Color.Transparent
+            )
         )
-    )
+    }
 }
 
 /**

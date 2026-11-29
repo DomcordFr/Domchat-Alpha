@@ -120,6 +120,7 @@ fun DomChatSheetHeader(
     showDivider: Boolean = true,
 ) {
     val dismiss = LocalSheetDismiss.current
+    val haptics = me.lucid.domchat.ui.hooks.rememberPremiumHaptics()
     Column(modifier = modifier) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -148,6 +149,7 @@ fun DomChatSheetHeader(
             actions?.invoke()
             IconButton(
                 onClick = {
+                    haptics.perform(me.lucid.domchat.ui.hooks.HapticPattern.Pop)
                     if (dismiss != null) {
                         dismiss()
                     } else {
@@ -347,10 +349,16 @@ fun DomChatInWindowBottomSheet(
     val offsetY = remember { Animatable(1200f) }
     val scrimAlpha = remember { Animatable(0f) }
     var isDismissing by remember { mutableStateOf(false) }
+    val sheetHaptics = me.lucid.domchat.ui.hooks.rememberPremiumHaptics()
+
+    LaunchedEffect(Unit) {
+        sheetHaptics.perform(me.lucid.domchat.ui.hooks.HapticPattern.Pop)
+    }
 
     fun dismissWithAnimation() {
         if (isDismissing) return
         isDismissing = true
+        sheetHaptics.perform(me.lucid.domchat.ui.hooks.HapticPattern.Tick)
         scope.launch {
             try {
                 launch {

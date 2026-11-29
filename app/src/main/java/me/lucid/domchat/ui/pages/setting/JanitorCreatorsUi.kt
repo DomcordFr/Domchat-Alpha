@@ -861,21 +861,24 @@ internal fun JanitorCreatorsTab(
             val qParam = if (query.isNotBlank()) "&q=${query.trim().urlEncode()}" else ""
             for (attempt in 0 until 3) {
                 try {
-                    val resp = withContext(Dispatchers.IO) {
-                        httpClient.execute(
+                    val parsed = withContext(Dispatchers.IO) {
+                        val resp = httpClient.execute(
                             PlatformHttpRequest(
                                 method = "GET",
                                 url = "$baseUrl/api/creators?sort=popular&page=1$qParam",
                             )
                         )
+                        if (resp.statusCode in 200..299) {
+                            JsonInstant.decodeFromString<JanitorCreatorsResponse>(String(resp.body, Charsets.UTF_8))
+                        } else {
+                            lastError = "Failed to load creators (HTTP ${resp.statusCode})"
+                            null
+                        }
                     }
-                    if (resp.statusCode in 200..299) {
-                        val parsed = JsonInstant.decodeFromString<JanitorCreatorsResponse>(String(resp.body, Charsets.UTF_8))
+                    if (parsed != null) {
                         creators = parsed.creators
                         lastError = null
                         break
-                    } else {
-                        lastError = "Failed to load creators (HTTP ${resp.statusCode})"
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
@@ -1005,10 +1008,10 @@ internal fun JanitorCreatorsTab(
                     targetState = subTab,
                     transitionSpec = {
                         val forward = targetState > initialState
-                        (slideInHorizontally(spring(dampingRatio = 0.86f, stiffness = 360f)) { if (forward) it / 3 else -it / 3 } +
-                            fadeIn(tween(180))) togetherWith
-                            (slideOutHorizontally(spring(dampingRatio = 0.86f, stiffness = 360f)) { if (forward) -it / 3 else it / 3 } +
-                                fadeOut(tween(140)))
+                        (slideInHorizontally(spring(dampingRatio = 0.88f, stiffness = 210f)) { if (forward) it / 3 else -it / 3 } +
+                            fadeIn(tween(300))) togetherWith
+                            (slideOutHorizontally(spring(dampingRatio = 0.88f, stiffness = 230f)) { if (forward) -it / 3 else it / 3 } +
+                                fadeOut(tween(220)))
                     },
                     label = "jai_creators_browse_blocked_slide",
                 ) { activeSubTab ->
@@ -1307,15 +1310,15 @@ internal fun JanitorFollowingTab(
         }
         isLoading = true
         try {
-            val reqBody = JsonInstant.encodeToString(
-                JanitorFollowingRequest(
-                    creators = followedCreators.map { JanitorFollowingCreatorRef(id = it.id, name = it.name) },
-                    page = 1,
-                    botsPerCreator = 12,
-                )
-            ).toByteArray()
-            val resp = withContext(Dispatchers.IO) {
-                httpClient.execute(
+            val result = withContext(Dispatchers.IO) {
+                val reqBody = JsonInstant.encodeToString(
+                    JanitorFollowingRequest(
+                        creators = followedCreators.map { JanitorFollowingCreatorRef(id = it.id, name = it.name) },
+                        page = 1,
+                        botsPerCreator = 12,
+                    )
+                ).toByteArray()
+                val resp = httpClient.execute(
                     PlatformHttpRequest(
                         method = "POST",
                         url = "$baseUrl/api/following",
@@ -1323,16 +1326,20 @@ internal fun JanitorFollowingTab(
                         mediaType = "application/json",
                     )
                 )
+                if (resp.statusCode in 200..299) {
+                    val parsed = JsonInstant.decodeFromString<JanitorFollowingResponse>(String(resp.body, Charsets.UTF_8))
+                    val feed = parsed.latestFeed.ifEmpty {
+                        parsed.creators.flatMap { it.recentBots }
+                            .distinctBy { it.id }
+                            .sortedByDescending { it.createdAt.orEmpty() }
+                    }
+                    Triple(parsed.creators, feed, parsed.hasMore)
+                } else null
             }
-            if (resp.statusCode in 200..299) {
-                val parsed = JsonInstant.decodeFromString<JanitorFollowingResponse>(String(resp.body, Charsets.UTF_8))
-                bundles = parsed.creators
-                latestFeed = parsed.latestFeed.ifEmpty {
-                    parsed.creators.flatMap { it.recentBots }
-                        .distinctBy { it.id }
-                        .sortedByDescending { it.createdAt.orEmpty() }
-                }
-                latestFeedHasMore = parsed.hasMore
+            if (result != null) {
+                bundles = result.first
+                latestFeed = result.second
+                latestFeedHasMore = result.third
             }
         } catch (_: Exception) {
         } finally {
@@ -1914,7 +1921,10 @@ internal fun JanitorLatestFeedOverlay(
                             items(displayedBots, key = { it.id }) { bot ->
                                 CharacterCard(
                                     character = bot,
-                                    onClick = { onSelectBot(bot) },
+                                    onClick = {
+                                        haptics.perform(HapticPattern.Pop)
+                                        onSelectBot(bot)
+                                    },
                                     modifier = Modifier.animateItem(),
                                 )
                             }
@@ -1929,15 +1939,16 @@ internal fun JanitorLatestFeedOverlay(
                                             isLoadingMore = true
                                             try {
                                                 val nextPage = pageNum + 1
-                                                val reqBody = JsonInstant.encodeToString(
-                                                    JanitorFollowingRequest(
-                                                        creators = followedCreators.map { JanitorFollowingCreatorRef(id = it.id, name = it.name) },
-                                                        page = nextPage,
-                                                        botsPerCreator = 12,
-                                                    )
-                                                ).toByteArray()
-                                                val resp = withContext(Dispatchers.IO) {
-                                                    httpClient.execute(
+                                                val currentBots = bots
+                                                val pageResult = withContext(Dispatchers.IO) {
+                                                    val reqBody = JsonInstant.encodeToString(
+                                                        JanitorFollowingRequest(
+                                                            creators = followedCreators.map { JanitorFollowingCreatorRef(id = it.id, name = it.name) },
+                                                            page = nextPage,
+                                                            botsPerCreator = 12,
+                                                        )
+                                                    ).toByteArray()
+                                                    val resp = httpClient.execute(
                                                         PlatformHttpRequest(
                                                             method = "POST",
                                                             url = "$baseUrl/api/following",
@@ -1945,18 +1956,23 @@ internal fun JanitorLatestFeedOverlay(
                                                             mediaType = "application/json",
                                                         )
                                                     )
+                                                    if (resp.statusCode in 200..299) {
+                                                        val parsed = JsonInstant.decodeFromString<JanitorFollowingResponse>(String(resp.body, Charsets.UTF_8))
+                                                        val newOnes = parsed.latestFeed.ifEmpty {
+                                                            parsed.creators.flatMap { it.recentBots }
+                                                        }
+                                                        val merged = if (newOnes.isEmpty()) null else (currentBots + newOnes).distinctBy { it.id }
+                                                        Pair(merged, parsed.hasMore)
+                                                    } else null
                                                 }
-                                                if (resp.statusCode in 200..299) {
-                                                    val parsed = JsonInstant.decodeFromString<JanitorFollowingResponse>(String(resp.body, Charsets.UTF_8))
-                                                    val newOnes = parsed.latestFeed.ifEmpty {
-                                                        parsed.creators.flatMap { it.recentBots }
-                                                    }
-                                                    if (newOnes.isEmpty()) {
+                                                if (pageResult != null) {
+                                                    val (merged, more) = pageResult
+                                                    if (merged == null) {
                                                         hasMore = false
                                                     } else {
-                                                        bots = (bots + newOnes).distinctBy { it.id }
+                                                        bots = merged
                                                         pageNum = nextPage
-                                                        hasMore = parsed.hasMore
+                                                        hasMore = more
                                                     }
                                                 }
                                             } catch (_: Exception) {
@@ -2005,8 +2021,8 @@ internal fun JanitorCreatorProfileOverlay(
 
     AnimatedVisibility(
         visible = target != null,
-        enter = slideInHorizontally(spring(dampingRatio = 0.88f, stiffness = 360f)) { it } + fadeIn(tween(180)),
-        exit = slideOutHorizontally(spring(dampingRatio = 0.92f, stiffness = 400f)) { it } + fadeOut(tween(160)),
+        enter = slideInHorizontally(spring(dampingRatio = 0.88f, stiffness = 220f)) { it } + fadeIn(tween(300)),
+        exit = slideOutHorizontally(spring(dampingRatio = 0.92f, stiffness = 260f)) { it } + fadeOut(tween(240)),
     ) {
         val activeTarget = target ?: lastTarget ?: return@AnimatedVisibility
         JanitorCreatorProfileScreen(
@@ -2059,20 +2075,27 @@ private fun JanitorCreatorProfileScreen(
             } else {
                 "name=${target.name.urlEncode()}"
             }
-            val resp = withContext(Dispatchers.IO) {
-                httpClient.execute(
+            val currentBots = if (append) bots else emptyList()
+            val loadResult = withContext(Dispatchers.IO) {
+                val resp = httpClient.execute(
                     PlatformHttpRequest(
                         method = "GET",
                         url = "$baseUrl/api/creator?$queryPart&sort=$sort&page=$pageNum",
                     )
                 )
+                if (resp.statusCode in 200..299) {
+                    val parsed = JsonInstant.decodeFromString<JanitorCreatorProfileResponse>(String(resp.body, Charsets.UTF_8))
+                    val mergedBots = if (append) (currentBots + parsed.bots).distinctBy { it.id } else parsed.bots
+                    Triple(parsed, mergedBots, null as String?)
+                } else {
+                    Triple(null, null, "Could not load creator profile (HTTP ${resp.statusCode})")
+                }
             }
-            if (resp.statusCode in 200..299) {
-                val parsed = JsonInstant.decodeFromString<JanitorCreatorProfileResponse>(String(resp.body, Charsets.UTF_8))
-                profile = parsed
-                bots = if (append) (bots + parsed.bots).distinctBy { it.id } else parsed.bots
-            } else if (!append) {
-                errorMsg = "Could not load creator profile (HTTP ${resp.statusCode})"
+            if (loadResult.first != null && loadResult.second != null) {
+                profile = loadResult.first
+                bots = loadResult.second!!
+            } else if (!append && loadResult.third != null) {
+                errorMsg = loadResult.third
             }
         } catch (e: Exception) {
             if (!append) errorMsg = e.message ?: "Failed to load creator profile"
@@ -2433,8 +2456,7 @@ private fun JanitorCreatorProfileScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                                .padding(top = 8.dp, bottom = 10.dp),
                         ) {
                             OutlinedTextField(
                                 value = botSearch,
@@ -2462,6 +2484,8 @@ private fun JanitorCreatorProfileScreen(
                                     .clip(AppShapes.SearchField)
                                     .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, AppShapes.SearchField),
                             )
+
+                            Spacer(Modifier.height(20.dp))
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -2637,16 +2661,25 @@ internal fun CreatorAvatarCircle(
             .border(0.75.dp, LiquidGlassTokens.SpecularBorderSubtle, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        if (avatarUrl.isNotBlank()) {
-            AsyncImage(
-                model = avatarUrl,
-                contentDescription = name,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                placeholder = painterResource(id = R.drawable.default_generical_pfp),
-                fallback = painterResource(id = R.drawable.default_generical_pfp),
-            )
-        } else {
+    if (avatarUrl.isNotBlank()) {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val px = with(androidx.compose.ui.platform.LocalDensity.current) { sizeDp.dp.roundToPx().coerceAtLeast(32) }
+        val request = remember(context, avatarUrl, px) {
+            coil3.request.ImageRequest.Builder(context)
+                .data(avatarUrl)
+                .size(px, px)
+                .precision(coil3.size.Precision.INEXACT)
+                .build()
+        }
+        AsyncImage(
+            model = request,
+            contentDescription = name,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+            placeholder = painterResource(id = R.drawable.default_generical_pfp),
+            fallback = painterResource(id = R.drawable.default_generical_pfp),
+        )
+    } else {
             Icon(
                 imageVector = Icons.Rounded.Person,
                 contentDescription = null,

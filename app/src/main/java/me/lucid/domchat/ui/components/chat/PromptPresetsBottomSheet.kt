@@ -260,8 +260,7 @@ fun PromptPresetsBottomSheet(
                 onSelect = { selectedTab = it },
                 height = 40.dp,
                 fontSize = 12.5.sp,
-                containerColor = Color(0xFF000000).copy(alpha = 0.25f),
-                useSubtleHighlightFill = true,
+                useRealLiquidGlass = true,
             )
 
             // Direction-aware horizontal sliding tab transition

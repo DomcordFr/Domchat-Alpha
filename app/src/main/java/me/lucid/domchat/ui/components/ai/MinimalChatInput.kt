@@ -56,7 +56,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.verticalScroll
 import androidx.core.net.toUri
-import androidx.compose.foundation.background
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.WindowInsets
@@ -193,7 +192,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -4143,8 +4141,7 @@ private fun MinimalPickerContent(
                 fontSize = 13.sp,
                 containerCornerRadius = 16.dp,
                 thumbCornerRadius = 12.dp,
-                containerColor = Color(0xFF000000).copy(alpha = 0.25f),
-                useSubtleHighlightFill = true,
+                useRealLiquidGlass = true,
             )
         }
 

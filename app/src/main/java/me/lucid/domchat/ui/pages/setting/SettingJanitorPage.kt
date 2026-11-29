@@ -28,6 +28,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -118,6 +119,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.Image
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import coil3.size.Precision
 import kotlin.text.Charsets
 import kotlin.text.Regex
 import kotlin.uuid.Uuid
@@ -173,6 +177,7 @@ import org.koin.androidx.compose.koinViewModel
 
 private const val JANITOR_BASE_URL = "https://yuki.domcord.org"
 private const val ELLA_CDN_BASE = "https://ella.janitorai.com/bot-avatars/"
+private val JANITOR_UUID_REGEX = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
 @Serializable
 data class JanitorCharacter(
@@ -437,29 +442,31 @@ fun SettingJanitorPage() {
         else -> null
     }
 
-    val sortedFilteredItems: List<JanitorCharacter> = when (activeState) {
-        is JanitorLoadState.Success -> {
-            val unblocked = activeState.items.filterNot { ch ->
-                val cid = ch.resolvedCreatorId()
-                val cname = ch.resolvedCreatorName()
-                blockedCreators.any { isCreatorMatch(it, cid, cname) }
-            }
-            val normalizedFilterTags = filterTags.map { normalizeTag(it) }.toSet()
-            val items = if (normalizedFilterTags.isEmpty()) {
-                unblocked
-            } else {
-                unblocked.filter { character ->
-                    val charNormalizedTags = character.tags.map { normalizeTag(it) }.toSet()
-                    normalizedFilterTags.all { it in charNormalizedTags }
+    val sortedFilteredItems: List<JanitorCharacter> = remember(activeState, blockedCreators, filterTags, sortMode) {
+        when (activeState) {
+            is JanitorLoadState.Success -> {
+                val unblocked = activeState.items.filterNot { ch ->
+                    val cid = ch.resolvedCreatorId()
+                    val cname = ch.resolvedCreatorName()
+                    blockedCreators.any { isCreatorMatch(it, cid, cname) }
+                }
+                val normalizedFilterTags = filterTags.map { normalizeTag(it) }.toSet()
+                val items = if (normalizedFilterTags.isEmpty()) {
+                    unblocked
+                } else {
+                    unblocked.filter { character ->
+                        val charNormalizedTags = character.tags.map { normalizeTag(it) }.toSet()
+                        normalizedFilterTags.all { it in charNormalizedTags }
+                    }
+                }
+                when (sortMode) {
+                    "Name A-Z" -> items.sortedBy { it.name.lowercase() }
+                    "Name Z-A" -> items.sortedByDescending { it.name.lowercase() }
+                    else -> items
                 }
             }
-            when (sortMode) {
-                "Name A-Z" -> items.sortedBy { it.name.lowercase() }
-                "Name Z-A" -> items.sortedByDescending { it.name.lowercase() }
-                else -> items
-            }
+            else -> emptyList()
         }
-        else -> emptyList()
     }
 
     fun loadBrowse(
@@ -487,35 +494,37 @@ fun SettingJanitorPage() {
                 var succeeded = false
                 for (attempt in 0 until 3) {
                     try {
-                        val response = withContext(Dispatchers.IO) {
-                            httpClient.execute(
+                        val existingSnapshot = if (append) (browseState as? JanitorLoadState.Success)?.items ?: emptyList() else emptyList()
+                        val result = withContext(Dispatchers.IO) {
+                            val response = httpClient.execute(
                                 PlatformHttpRequest(
                                     method = "GET",
                                     url = "$JANITOR_BASE_URL/api/browse?tab=$tab&page=$pageNum$tagsPart",
                                 )
                             )
+                            if (response.statusCode in 200..299) {
+                                val json = String(response.body, charset = Charsets.UTF_8)
+                                val list = JsonInstant.decodeFromString<JanitorListResponse>(json)
+                                val newItems = (list.bots + list.characters + list.results).distinctBy { it.id }
+                                val merged = if (append) (existingSnapshot + newItems).distinctBy { it.id } else newItems
+                                val resolvedNextPage = if (list.nextPage > pageNum) list.nextPage else pageNum + 1
+                                val resolvedHasMore = list.hasMore && newItems.isNotEmpty()
+                                Triple(merged, resolvedNextPage, resolvedHasMore)
+                            } else {
+                                lastErr = "HTTP ${response.statusCode}"
+                                null
+                            }
                         }
-                        if (response.statusCode in 200..299) {
-                            val json = String(response.body, charset = Charsets.UTF_8)
-                            val list = JsonInstant.decodeFromString<JanitorListResponse>(json)
-                            val newItems = (list.bots + list.characters + list.results).distinctBy { it.id }
-                            val resolvedNextPage = if (list.nextPage > pageNum) list.nextPage else pageNum + 1
-                            val resolvedHasMore = list.hasMore && newItems.isNotEmpty()
+                        if (result != null) {
+                            val (merged, resolvedNextPage, resolvedHasMore) = result
                             withContext(Dispatchers.Main) {
                                 nextBrowsePage = resolvedNextPage
                                 hasMoreBrowse = resolvedHasMore
-                                if (append) {
-                                    val existing = (browseState as? JanitorLoadState.Success)?.items ?: emptyList()
-                                    browseState = JanitorLoadState.Success((existing + newItems).distinctBy { it.id })
-                                    isLoadingMore = false
-                                } else {
-                                    browseState = JanitorLoadState.Success(newItems.distinctBy { it.id })
-                                }
+                                browseState = JanitorLoadState.Success(merged)
+                                if (append) isLoadingMore = false
                             }
                             succeeded = true
                             break
-                        } else {
-                            lastErr = "HTTP ${response.statusCode}"
                         }
                     } catch (e: CancellationException) {
                         throw e
@@ -563,7 +572,7 @@ fun SettingJanitorPage() {
             try {
                 searchState = JanitorLoadState.Loading
                 val trimmedQuery = searchQuery.trim()
-                val uuid = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}").find(trimmedQuery)?.value
+                val uuid = JANITOR_UUID_REGEX.find(trimmedQuery)?.value
                 var lastErr: String? = null
                 var succeeded = false
 
@@ -572,9 +581,9 @@ fun SettingJanitorPage() {
                     if (searchQuery.trim() != trimmedQuery) return@launch
                     try {
                         if (uuid != null) {
-                            val body = JsonInstant.encodeToString(JanitorExtractRequest(botId = uuid, characterId = uuid)).toByteArray()
-                            val response = withContext(Dispatchers.IO) {
-                                httpClient.execute(
+                            val parsedChar = withContext(Dispatchers.IO) {
+                                val body = JsonInstant.encodeToString(JanitorExtractRequest(botId = uuid, characterId = uuid)).toByteArray()
+                                val response = httpClient.execute(
                                     PlatformHttpRequest(
                                         method = "POST",
                                         url = "$JANITOR_BASE_URL/api/extract",
@@ -582,37 +591,39 @@ fun SettingJanitorPage() {
                                         mediaType = "application/json",
                                     )
                                 )
+                                if (response.statusCode in 200..299) {
+                                    val json = String(response.body, charset = Charsets.UTF_8)
+                                    val extract = JsonInstant.decodeFromString<JanitorExtractResponse>(json)
+                                    JanitorCharacter(
+                                        id = extract.id ?: "",
+                                        name = extract.name ?: "Imported Character",
+                                        creator = extract.creator ?: extract.creatorName,
+                                        creatorId = extract.creatorId,
+                                        creatorVerified = extract.creatorVerified,
+                                        bio = extract.bio,
+                                        description = extract.description,
+                                        characterVersion = extract.characterVersion,
+                                        tags = extract.tags,
+                                        avatarHash = extract.avatarHash ?: extract.avatarHash2,
+                                        systemPrompt = extract.systemPrompt,
+                                        firstMessage = extract.firstMessage,
+                                        alternateGreetings = extract.alternateGreetings,
+                                        chatCount = extract.chatCount,
+                                        messageCount = extract.messageCount,
+                                        totalTokens = extract.totalTokens,
+                                        isNsfw = extract.isNsfw,
+                                    )
+                                } else {
+                                    lastErr = "Failed to load character. Server returned HTTP ${response.statusCode}."
+                                    null
+                                }
                             }
-                            if (response.statusCode in 200..299) {
-                                val json = String(response.body, charset = Charsets.UTF_8)
-                                val extract = JsonInstant.decodeFromString<JanitorExtractResponse>(json)
+                            if (parsedChar != null) {
                                 withContext(Dispatchers.Main) {
-                                    searchState = JanitorLoadState.Success(listOf(
-                                        JanitorCharacter(
-                                            id = extract.id ?: "",
-                                            name = extract.name ?: "Imported Character",
-                                            creator = extract.creator ?: extract.creatorName,
-                                            creatorId = extract.creatorId,
-                                            creatorVerified = extract.creatorVerified,
-                                            bio = extract.bio,
-                                            description = extract.description,
-                                            characterVersion = extract.characterVersion,
-                                            tags = extract.tags,
-                                            avatarHash = extract.avatarHash ?: extract.avatarHash2,
-                                            systemPrompt = extract.systemPrompt,
-                                            firstMessage = extract.firstMessage,
-                                            alternateGreetings = extract.alternateGreetings,
-                                            chatCount = extract.chatCount,
-                                            messageCount = extract.messageCount,
-                                            totalTokens = extract.totalTokens,
-                                            isNsfw = extract.isNsfw,
-                                        )
-                                    ))
+                                    searchState = JanitorLoadState.Success(listOf(parsedChar))
                                 }
                                 succeeded = true
                                 break
-                            } else {
-                                lastErr = "Failed to load character. Server returned HTTP ${response.statusCode}."
                             }
                         } else {
                             val encodedQuery = trimmedQuery.urlEncode()
@@ -622,24 +633,28 @@ fun SettingJanitorPage() {
                                 "Trending 24h" -> "24h"
                                 else -> "latest"
                             }
-                            val response = withContext(Dispatchers.IO) {
-                                httpClient.execute(
+                            val parsedList = withContext(Dispatchers.IO) {
+                                val response = httpClient.execute(
                                     PlatformHttpRequest(
                                         method = "GET",
                                         url = "$JANITOR_BASE_URL/api/search?q=$encodedQuery&sort=$sortParam",
                                     )
                                 )
+                                if (response.statusCode in 200..299) {
+                                    val json = String(response.body, charset = Charsets.UTF_8)
+                                    val list = JsonInstant.decodeFromString<JanitorListResponse>(json)
+                                    (list.bots + list.characters + list.results).distinctBy { it.id }
+                                } else {
+                                    lastErr = "Search failed. Server returned HTTP ${response.statusCode}."
+                                    null
+                                }
                             }
-                            if (response.statusCode in 200..299) {
-                                val json = String(response.body, charset = Charsets.UTF_8)
-                                val list = JsonInstant.decodeFromString<JanitorListResponse>(json)
+                            if (parsedList != null) {
                                 withContext(Dispatchers.Main) {
-                                    searchState = JanitorLoadState.Success((list.bots + list.characters + list.results).distinctBy { it.id })
+                                    searchState = JanitorLoadState.Success(parsedList)
                                 }
                                 succeeded = true
                                 break
-                            } else {
-                                lastErr = "Search failed. Server returned HTTP ${response.statusCode}."
                             }
                         }
                     } catch (e: CancellationException) {
@@ -723,7 +738,7 @@ fun SettingJanitorPage() {
                 0 -> {
                     val botsGridState = rememberLazyGridState()
                     val botsCanScrollBack by remember { derivedStateOf { botsGridState.canScrollBackward } }
-                    val botsTopFade by animateFloatAsState(
+                    val botsTopFadeState = animateFloatAsState(
                         targetValue = if (botsCanScrollBack) 1f else 0f,
                         animationSpec = tween(200),
                         label = "bots_top_fade",
@@ -734,7 +749,11 @@ fun SettingJanitorPage() {
                         columns = GridCells.Fixed(2),
                         modifier = Modifier
                             .fillMaxSize()
-                            .fadeEdges(topProgress = botsTopFade, fadeHeight = 96f),
+                            .fadeEdges(
+                                topProgress = { botsTopFadeState.value },
+                                fadeHeight = 96f,
+                                edgeColor = Color(0xFF000000),
+                            ),
                         contentPadding = PaddingValues(
                             start = 16.dp,
                             end = 16.dp,
@@ -821,7 +840,10 @@ fun SettingJanitorPage() {
                                             .background(Color(0xFF000000))
                                             .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(20.dp)),
                                         color = Color.Transparent,
-                                        onClick = { feedMenuOpen = true },
+                                        onClick = {
+                                            haptics.perform(HapticPattern.Pop)
+                                            feedMenuOpen = true
+                                        },
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -902,7 +924,10 @@ fun SettingJanitorPage() {
                                                 .background(Color(0xFF000000))
                                                 .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(20.dp)),
                                             color = Color.Transparent,
-                                            onClick = { sortMenuOpen = true },
+                                            onClick = {
+                                                haptics.perform(HapticPattern.Pop)
+                                                sortMenuOpen = true
+                                            },
                                         ) {
                                             Row(
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -975,7 +1000,10 @@ fun SettingJanitorPage() {
                                             .background(Color(0xFF000000))
                                             .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(20.dp)),
                                         color = Color.Transparent,
-                                        onClick = { filterMenuOpen = true },
+                                        onClick = {
+                                            haptics.perform(HapticPattern.Pop)
+                                            filterMenuOpen = true
+                                        },
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -1103,6 +1131,7 @@ fun SettingJanitorPage() {
                             CharacterCard(
                                 character = character,
                                 onClick = {
+                                    haptics.perform(HapticPattern.Pop)
                                     selectedCharacter = character
                                 },
                                 modifier = Modifier.animateItem(),
@@ -1222,7 +1251,10 @@ fun SettingJanitorPage() {
                             fontWeight = FontWeight.Bold,
                             color = Color.White
                         )
-                        IconButton(onClick = { filterMenuOpen = false }) {
+                        IconButton(onClick = {
+                            haptics.perform(HapticPattern.Pop)
+                            filterMenuOpen = false
+                        }) {
                             Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White)
                         }
                     }
@@ -1262,10 +1294,16 @@ fun SettingJanitorPage() {
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End
                     ) {
-                        TextButton(onClick = { filterTags = emptySet() }) {
+                        TextButton(onClick = {
+                            haptics.perform(HapticPattern.Pop)
+                            filterTags = emptySet()
+                        }) {
                             Text("Reset", color = Color(0xFF8A8A96))
                         }
-                        TextButton(onClick = { filterMenuOpen = false }) {
+                        TextButton(onClick = {
+                            haptics.perform(HapticPattern.Success)
+                            filterMenuOpen = false
+                        }) {
                             Text("Apply", color = Color.White, fontWeight = FontWeight.Bold)
                         }
                     }
@@ -1399,10 +1437,14 @@ private fun JanitorCharacterInspectorSheet(
                             .fillMaxWidth()
                             .height(340.dp)
                             .then(
-                                if (imageUrl.isNotBlank()) Modifier.clickable { showFullScreenImage = true }
+                                if (imageUrl.isNotBlank()) Modifier.clickable {
+                                    haptics.perform(HapticPattern.Pop)
+                                    showFullScreenImage = true
+                                }
                                 else Modifier
                             )
                     ) {
+                        val heroPlaceholder = painterResource(id = R.drawable.placeholder_dark)
                         if (imageUrl.isNotBlank()) {
                             AsyncImage(
                                 model = imageUrl,
@@ -1410,23 +1452,17 @@ private fun JanitorCharacterInspectorSheet(
                                 modifier = Modifier.fillMaxSize(),
                                 alignment = Alignment.TopCenter,
                                 contentScale = ContentScale.Crop,
-                                placeholder = painterResource(id = R.drawable.default_generical_pfp),
-                                fallback = painterResource(id = R.drawable.default_generical_pfp),
+                                placeholder = heroPlaceholder,
+                                fallback = heroPlaceholder,
+                                error = heroPlaceholder,
                             )
                         } else {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(Color(0xFF000000)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Person,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(32.dp),
-                                    tint = Color.White.copy(alpha = 0.5f),
-                                )
-                            }
+                            Image(
+                                painter = heroPlaceholder,
+                                contentDescription = character.name,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                            )
                         }
                         Box(
                             modifier = Modifier
@@ -2480,30 +2516,34 @@ internal fun CharacterCard(
             .clickable(onClick = onClick),
     ) {
         // Full-bleed avatar background
+        val placeholderPainter = painterResource(id = R.drawable.placeholder_dark)
         if (imageUrl.isNotBlank()) {
+            val context = LocalContext.current
+            val imageRequest = remember(imageUrl, context) {
+                ImageRequest.Builder(context)
+                    .data(imageUrl)
+                    .size(360, 520)
+                    .precision(Precision.INEXACT)
+                    .crossfade(true)
+                    .build()
+            }
             AsyncImage(
-                model = imageUrl,
+                model = imageRequest,
                 contentDescription = character.name,
                 modifier = Modifier.fillMaxSize(),
                 alignment = Alignment.TopCenter,
                 contentScale = ContentScale.Crop,
-                placeholder = painterResource(id = R.drawable.default_generical_pfp),
-                fallback = painterResource(id = R.drawable.default_generical_pfp),
+                placeholder = placeholderPainter,
+                fallback = placeholderPainter,
+                error = placeholderPainter,
             )
         } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(cardBg),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Person,
-                    contentDescription = null,
-                    modifier = Modifier.size(32.dp),
-                    tint = Color.White.copy(alpha = 0.5f),
-                )
-            }
+            Image(
+                painter = placeholderPainter,
+                contentDescription = character.name,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
         }
 
         // Bottom vertical gradient scrim: transparent -> pure black
@@ -2598,12 +2638,14 @@ internal fun CharacterCard(
 
             Spacer(modifier = Modifier.height(2.dp))
 
-            // Horizontally scrollable tag pills — black glass, full words
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
+            // Horizontally scrollable tag pills — lightweight Row (no nested LazyLayout per card)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                items(character.tags, key = { it }) { tagId ->
+                character.tags.forEach { tagId ->
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(20.dp))
@@ -2686,6 +2728,15 @@ private fun extractCleanChatName(name: String): String {
     return clean.ifBlank { name.trim() }
 }
 
+private val BLURB_STYLE_REGEX = Regex("""<style\b[^>]*>[\s\S]*?</style>""", RegexOption.IGNORE_CASE)
+private val BLURB_MD_IMG_REGEX = Regex("""!\[.*?\]\(.*?\)""")
+private val BLURB_RAW_IMG_URL_REGEX = Regex("""https?://[^\s<>"]+\.(?:png|jpg|jpeg|webp|gif)(\?[^\s<>"]*)?""", RegexOption.IGNORE_CASE)
+private val BLURB_BR_REGEX = Regex("""(?i)<br\s*/?>""")
+private val BLURB_P_CLOSE_REGEX = Regex("""(?i)</p>""")
+private val BLURB_HTML_TAG_REGEX = Regex("""<[^>]*>""")
+private val BLURB_DEC_ENTITY_REGEX = Regex("""&#(\d+);""")
+private val BLURB_HEX_ENTITY_REGEX = Regex("""&#x([0-9a-fA-F]+);""")
+
 /**
  * Strips HTML tags, Markdown images, raw image URLs, and unescapes common entities,
  * returning clean plain text for blurb and card descriptions.
@@ -2695,12 +2746,12 @@ private fun cleanBlurbText(raw: String?): String {
     // Slice to first 6KB so 240KB custom-CSS notes never stall the UI thread just to compute a 3-line blurb
     val sample = if (raw.length > 6000) raw.substring(0, 6000) else raw
     return sample
-        .replace(Regex("""<style\b[^>]*>[\s\S]*?</style>""", RegexOption.IGNORE_CASE), "")
-        .replace(Regex("""!\[.*?\]\(.*?\)"""), "")
-        .replace(Regex("""https?://[^\s<>"]+\.(?:png|jpg|jpeg|webp|gif)(\?[^\s<>"]*)?""", RegexOption.IGNORE_CASE), "")
-        .replace(Regex("""(?i)<br\s*/?>"""), "\n")
-        .replace(Regex("""(?i)</p>"""), "\n\n")
-        .replace(Regex("""<[^>]*>"""), "")
+        .replace(BLURB_STYLE_REGEX, "")
+        .replace(BLURB_MD_IMG_REGEX, "")
+        .replace(BLURB_RAW_IMG_URL_REGEX, "")
+        .replace(BLURB_BR_REGEX, "\n")
+        .replace(BLURB_P_CLOSE_REGEX, "\n\n")
+        .replace(BLURB_HTML_TAG_REGEX, "")
         .replace("&nbsp;", " ")
         .replace("&amp;", "&")
         .replace("&lt;", "<")
@@ -2709,10 +2760,10 @@ private fun cleanBlurbText(raw: String?): String {
         .replace("&apos;", "'")
         .replace("&#39;", "'")
         .replace("&#x27;", "'")
-        .replace(Regex("""&#(\d+);""")) { match ->
+        .replace(BLURB_DEC_ENTITY_REGEX) { match ->
             match.groupValues[1].toIntOrNull()?.let { it.toChar() }?.toString() ?: ""
         }
-        .replace(Regex("""&#x([0-9a-fA-F]+);""")) { match ->
+        .replace(BLURB_HEX_ENTITY_REGEX) { match ->
             match.groupValues[1].toIntOrNull(16)?.let { it.toChar() }?.toString() ?: ""
         }
         .lines()

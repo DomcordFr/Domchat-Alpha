@@ -432,8 +432,9 @@ class RouteActivity : ComponentActivity() {
                 pendingShortcutAssistantId = intentAssistantId
             }
 
-            // Pre-warm EmojiData off main thread so EmojiPicker opens with zero dropped frames
+            // Pre-warm EmojiData off main thread after cold start settles so startup CPU isn't contended
             lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                kotlinx.coroutines.delay(4_500)
                 me.lucid.domchat.utils.EmojiUtils.loadEmoji(applicationContext)
             }
         } catch (e: Exception) {

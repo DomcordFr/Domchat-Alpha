@@ -281,7 +281,6 @@ import me.lucid.domchat.ui.theme.liquidGlassSurface
 import me.lucid.domchat.ui.motion.LocalMotionPolicy
 import me.lucid.domchat.ui.motion.EntranceDirection
 import me.lucid.domchat.ui.motion.entrance
-import androidx.compose.ui.draw.clip
 
 internal fun hasConversationMessages(conversation: Conversation): Boolean {
     return conversation.messageNodes.isNotEmpty()
@@ -408,13 +407,16 @@ private fun Modifier.progressiveEdgeBlur(
     var containerWidthPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var containerHeightPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
 
+    val horizShader = remember { android.graphics.RuntimeShader(PROGRESSIVE_EDGE_BLUR_AGSL) }
+    val vertShader = remember { android.graphics.RuntimeShader(PROGRESSIVE_EDGE_BLUR_AGSL) }
+
     val effect = remember(maxRadiusPx, topPx, bottomPx, containerWidthPx, containerHeightPx) {
         val w = containerWidthPx.toFloat()
         val h = containerHeightPx.toFloat()
         if (w <= 1f || h <= 1f || maxRadiusPx <= 0.5f) {
             null
         } else {
-            val horizShader = android.graphics.RuntimeShader(PROGRESSIVE_EDGE_BLUR_AGSL).apply {
+            horizShader.apply {
                 setFloatUniform("direction", 1f, 0f)
                 setFloatUniform("maxRadius", maxRadiusPx)
                 setFloatUniform("topHeight", topPx)
@@ -422,7 +424,7 @@ private fun Modifier.progressiveEdgeBlur(
                 setFloatUniform("height", h)
                 setFloatUniform("width", w)
             }
-            val vertShader = android.graphics.RuntimeShader(PROGRESSIVE_EDGE_BLUR_AGSL).apply {
+            vertShader.apply {
                 setFloatUniform("direction", 0f, 1f)
                 setFloatUniform("maxRadius", maxRadiusPx)
                 setFloatUniform("topHeight", topPx)
@@ -2066,11 +2068,6 @@ private fun ChatPageContent(
                             assistant = currentAssistant,
                             conversationId = conversation.id.toString(),
                             modifier = Modifier
-                                .progressiveEdgeBlur(
-                                    blurDp = barBlurDp,
-                                    topHeightDp = topBarBlurHeight,
-                                    bottomHeightDp = bottomBarBlurHeight,
-                                )
                                 .then(if (needsHazeBlurSource) Modifier.domChatBlurSource() else Modifier)
                                 .layerBackdrop(wallpaperBackdrop),
                             // Wallpaper bitmap decoded: invalidate all backdrops so all
@@ -2088,11 +2085,6 @@ private fun ChatPageContent(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .progressiveEdgeBlur(
-                                    blurDp = barBlurDp,
-                                    topHeightDp = topBarBlurHeight,
-                                    bottomHeightDp = bottomBarBlurHeight,
-                                )
                                 .background(MaterialTheme.colorScheme.background)
                                 .then(if (needsHazeBlurSource) Modifier.domChatBlurSource() else Modifier)
                                 .layerBackdrop(wallpaperBackdrop)

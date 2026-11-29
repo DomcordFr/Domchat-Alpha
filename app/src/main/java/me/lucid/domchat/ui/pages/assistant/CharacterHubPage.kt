@@ -2,6 +2,7 @@ package me.lucid.domchat.ui.pages.assistant
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.Animatable
@@ -179,16 +180,17 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import coil3.request.crossfade
 import androidx.compose.ui.graphics.SolidColor
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import coil3.size.Precision
+import me.lucid.domchat.R
 import me.lucid.domchat.utils.safeDrawableResId
-import kotlinx.coroutines.launch
 import kotlin.text.Regex
 import me.lucid.domchat.data.model.Avatar
 import me.lucid.domchat.ui.components.chat.CharacterNotesBottomSheet
@@ -250,11 +252,33 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
     val navController = LocalNavController.current
     val isDark = LocalDarkMode.current
 
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val toaster: AppToasterState? = LocalToaster.current
+    val haptics = rememberPremiumHaptics()
+
+    val hubPrefs = remember(context) {
+        context.getSharedPreferences("character_hub_prefs", android.content.Context.MODE_PRIVATE)
+    }
+
     var searchQuery by remember { mutableStateOf("") }
     var debouncedQuery by remember { mutableStateOf("") }
     var isGridView by remember { mutableStateOf(true) }
-    var sortOption by remember { mutableStateOf(CharacterSortOption.RECENT) }
+    var sortOption by remember {
+        mutableStateOf(
+            runCatching {
+                val saved = hubPrefs.getString("sort_option", CharacterSortOption.RECENT.name)
+                CharacterSortOption.valueOf(saved ?: CharacterSortOption.RECENT.name)
+            }.getOrDefault(CharacterSortOption.RECENT)
+        )
+    }
     var sortMenuOpen by remember { mutableStateOf(false) }
+    fun selectSortOption(option: CharacterSortOption) {
+        haptics.perform(HapticPattern.Pop)
+        sortOption = option
+        sortMenuOpen = false
+        hubPrefs.edit().putString("sort_option", option.name).apply()
+    }
     val sortArrowRotation by animateFloatAsState(
         targetValue = if (sortMenuOpen) 180f else 0f,
         animationSpec = spring(
@@ -287,11 +311,6 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
         kotlinx.coroutines.delay(120)
         isGroupTabsInitialized = true
     }
-
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val toaster: AppToasterState? = LocalToaster.current
-    val haptics = rememberPremiumHaptics()
 
     /**
      * Persists group names and character-to-group assignments to SharedPreferences
@@ -502,13 +521,20 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
         }
     }
 
-    // Group filter applied synchronously so cards update on the exact frame the group tab switches
-    val filteredAssistants = remember(baseFilteredAssistants, selectedGroupId, charGroupAssignments) {
-        if (selectedGroupId == null) {
+    // Group transition state: displayedGroupId swaps cleanly mid-transition so cards never flash before sliding!
+    var displayedGroupId by remember { mutableStateOf<String?>(null) }
+    var previousGroupId by remember { mutableStateOf<String?>(null) }
+    var hasSeenInitialGroup by remember { mutableStateOf(false) }
+    val groupCardsAlpha = remember { Animatable(1f) }
+    val groupCardsOffsetX = remember { Animatable(0f) }
+
+    // Group filter uses displayedGroupId so outgoing cards finish sliding out cleanly before new group cards slide in
+    val filteredAssistants = remember(baseFilteredAssistants, displayedGroupId, charGroupAssignments) {
+        if (displayedGroupId == null) {
             baseFilteredAssistants
         } else {
             baseFilteredAssistants.filter { char ->
-                charGroupAssignments[char.id.toString()] == selectedGroupId
+                charGroupAssignments[char.id.toString()] == displayedGroupId
             }
         }
     }
@@ -535,6 +561,7 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
                     ) {
+                        haptics.perform(HapticPattern.Pop)
                         scope.launch {
                             val newChar = Assistant(name = "New Character")
                             vm.addAssistant(newChar)
@@ -552,29 +579,41 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
             }
         }
     ) { padding ->
-        var previousGroupId by remember { mutableStateOf<String?>(null) }
-        var hasSeenInitialGroup by remember { mutableStateOf(false) }
-        val groupCardsAlpha = remember { Animatable(1f) }
-        val groupCardsOffsetX = remember { Animatable(0f) }
-
+        val slideDistPx = with(androidx.compose.ui.platform.LocalDensity.current) { 44.dp.toPx() }
         LaunchedEffect(selectedGroupId) {
             if (!hasSeenInitialGroup) {
                 hasSeenInitialGroup = true
                 previousGroupId = selectedGroupId
+                displayedGroupId = selectedGroupId
                 return@LaunchedEffect
             }
+            if (selectedGroupId == displayedGroupId) return@LaunchedEffect
             val allOrdered = listOf<String?>(null) + (groupOrder.filter { it in groupNames } + groupNames.keys.filter { it !in groupOrder })
             val prevIdx = allOrdered.indexOf(previousGroupId).let { if (it == -1) 0 else it }
             val nextIdx = allOrdered.indexOf(selectedGroupId).let { if (it == -1) 0 else it }
             previousGroupId = selectedGroupId
             val dir = if (nextIdx >= prevIdx) 1f else -1f
-            groupCardsOffsetX.snapTo(dir * 48f)
-            groupCardsAlpha.snapTo(0f)
+
+            // Phase 1: Glide outgoing group cards cleanly out in opposite direction
+            val exitOffset = launch {
+                groupCardsOffsetX.animateTo(-dir * slideDistPx * 0.55f, tween(160, easing = FastOutSlowInEasing))
+            }
+            val exitAlpha = launch {
+                groupCardsAlpha.animateTo(0f, tween(150, easing = FastOutSlowInEasing))
+            }
+            exitOffset.join()
+            exitAlpha.join()
+
+            // Swap group content cleanly while invisible
+            displayedGroupId = selectedGroupId
+            groupCardsOffsetX.snapTo(dir * slideDistPx)
+
+            // Phase 2: Smoothly glide incoming group cards into place
             launch {
-                groupCardsOffsetX.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 420f))
+                groupCardsOffsetX.animateTo(0f, spring(dampingRatio = 0.88f, stiffness = 210f))
             }
             launch {
-                groupCardsAlpha.animateTo(1f, tween(180, easing = LinearOutSlowInEasing))
+                groupCardsAlpha.animateTo(1f, tween(300, easing = LinearOutSlowInEasing))
             }
         }
 
@@ -670,7 +709,10 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                                                 RoundedCornerShape(20.dp)
                                             ),
                                         color = Color.Transparent,
-                                        onClick = { sortMenuOpen = true },
+                                        onClick = {
+                                            haptics.perform(HapticPattern.Pop)
+                                            sortMenuOpen = true
+                                        },
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -726,9 +768,7 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                                                 )
                                             },
                                             onClick = {
-                                                haptics.perform(HapticPattern.Pop)
-                                                sortOption = CharacterSortOption.RECENT
-                                                sortMenuOpen = false
+                                                selectSortOption(CharacterSortOption.RECENT)
                                             },
                                             trailingIcon = if (sortOption == CharacterSortOption.RECENT) {
                                                 {
@@ -750,9 +790,7 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                                                 )
                                             },
                                             onClick = {
-                                                haptics.perform(HapticPattern.Pop)
-                                                sortOption = CharacterSortOption.NAME
-                                                sortMenuOpen = false
+                                                selectSortOption(CharacterSortOption.NAME)
                                             },
                                             trailingIcon = if (sortOption == CharacterSortOption.NAME) {
                                                 {
@@ -774,9 +812,7 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                                                 )
                                             },
                                             onClick = {
-                                                haptics.perform(HapticPattern.Pop)
-                                                sortOption = CharacterSortOption.CREATOR
-                                                sortMenuOpen = false
+                                                selectSortOption(CharacterSortOption.CREATOR)
                                             },
                                             trailingIcon = if (sortOption == CharacterSortOption.CREATOR) {
                                                 {
@@ -798,9 +834,7 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                                                 )
                                             },
                                             onClick = {
-                                                haptics.perform(HapticPattern.Pop)
-                                                sortOption = CharacterSortOption.NEWEST
-                                                sortMenuOpen = false
+                                                selectSortOption(CharacterSortOption.NEWEST)
                                             },
                                             trailingIcon = if (sortOption == CharacterSortOption.NEWEST) {
                                                 {
@@ -822,9 +856,7 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                                                 )
                                             },
                                             onClick = {
-                                                haptics.perform(HapticPattern.Pop)
-                                                sortOption = CharacterSortOption.OLDEST
-                                                sortMenuOpen = false
+                                                selectSortOption(CharacterSortOption.OLDEST)
                                             },
                                             trailingIcon = if (sortOption == CharacterSortOption.OLDEST) {
                                                 {
@@ -850,7 +882,10 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                                             RoundedCornerShape(20.dp)
                                         ),
                                     color = Color.Transparent,
-                                    onClick = { filterMenuOpen = true }
+                                    onClick = {
+                                        haptics.perform(HapticPattern.Pop)
+                                        filterMenuOpen = true
+                                    }
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -891,7 +926,10 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                             )
 
                             Surface(
-                                onClick = { isGridView = !isGridView },
+                                onClick = {
+                                    haptics.perform(HapticPattern.Pop)
+                                    isGridView = !isGridView
+                                },
                                 shape = AppShapes.ButtonPill,
                                 color = Color(0xFF000000),
                                 border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle)
@@ -977,8 +1015,12 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                                 assistant = char,
                                 settings = settings,
                                 isDark = isDark,
-                                onClick = { inspectingAssistant = char },
+                                onClick = {
+                                    haptics.perform(HapticPattern.Pop)
+                                    inspectingAssistant = char
+                                },
                                 onLongClick = {
+                                    haptics.perform(HapticPattern.Pop)
                                     characterToMove = char
                                     showMoveToGroupDialog = true
                                 }
@@ -1062,7 +1104,10 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                                                 RoundedCornerShape(20.dp)
                                             ),
                                         color = Color.Transparent,
-                                        onClick = { sortMenuOpen = true },
+                                        onClick = {
+                                            haptics.perform(HapticPattern.Pop)
+                                            sortMenuOpen = true
+                                        },
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -1118,9 +1163,7 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                                                 )
                                             },
                                             onClick = {
-                                                haptics.perform(HapticPattern.Pop)
-                                                sortOption = CharacterSortOption.RECENT
-                                                sortMenuOpen = false
+                                                selectSortOption(CharacterSortOption.RECENT)
                                             },
                                             trailingIcon = if (sortOption == CharacterSortOption.RECENT) {
                                                 {
@@ -1142,9 +1185,7 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                                                 )
                                             },
                                             onClick = {
-                                                haptics.perform(HapticPattern.Pop)
-                                                sortOption = CharacterSortOption.NAME
-                                                sortMenuOpen = false
+                                                selectSortOption(CharacterSortOption.NAME)
                                             },
                                             trailingIcon = if (sortOption == CharacterSortOption.NAME) {
                                                 {
@@ -1166,9 +1207,7 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                                                 )
                                             },
                                             onClick = {
-                                                haptics.perform(HapticPattern.Pop)
-                                                sortOption = CharacterSortOption.CREATOR
-                                                sortMenuOpen = false
+                                                selectSortOption(CharacterSortOption.CREATOR)
                                             },
                                             trailingIcon = if (sortOption == CharacterSortOption.CREATOR) {
                                                 {
@@ -1190,9 +1229,7 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                                                 )
                                             },
                                             onClick = {
-                                                haptics.perform(HapticPattern.Pop)
-                                                sortOption = CharacterSortOption.NEWEST
-                                                sortMenuOpen = false
+                                                selectSortOption(CharacterSortOption.NEWEST)
                                             },
                                             trailingIcon = if (sortOption == CharacterSortOption.NEWEST) {
                                                 {
@@ -1214,9 +1251,7 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                                                 )
                                             },
                                             onClick = {
-                                                haptics.perform(HapticPattern.Pop)
-                                                sortOption = CharacterSortOption.OLDEST
-                                                sortMenuOpen = false
+                                                selectSortOption(CharacterSortOption.OLDEST)
                                             },
                                             trailingIcon = if (sortOption == CharacterSortOption.OLDEST) {
                                                 {
@@ -1242,7 +1277,10 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                                             RoundedCornerShape(20.dp)
                                         ),
                                     color = Color.Transparent,
-                                    onClick = { filterMenuOpen = true }
+                                    onClick = {
+                                        haptics.perform(HapticPattern.Pop)
+                                        filterMenuOpen = true
+                                    }
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -1283,7 +1321,10 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                             )
 
                             Surface(
-                                onClick = { isGridView = !isGridView },
+                                onClick = {
+                                    haptics.perform(HapticPattern.Pop)
+                                    isGridView = !isGridView
+                                },
                                 shape = AppShapes.ButtonPill,
                                 color = Color(0xFF000000),
                                 border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle)
@@ -1368,8 +1409,12 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                             CharacterListRow(
                                 assistant = char,
                                 isDark = isDark,
-                                onClick = { inspectingAssistant = char },
+                                onClick = {
+                                    haptics.perform(HapticPattern.Pop)
+                                    inspectingAssistant = char
+                                },
                                 onLongClick = {
+                                    haptics.perform(HapticPattern.Pop)
                                     characterToMove = char
                                     showMoveToGroupDialog = true
                                 }
@@ -1403,7 +1448,10 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                             fontWeight = FontWeight.Bold,
                             color = Color.White
                         )
-                        IconButton(onClick = { filterMenuOpen = false }) {
+                        IconButton(onClick = {
+                            haptics.perform(HapticPattern.Pop)
+                            filterMenuOpen = false
+                        }) {
                             Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White)
                         }
                     }
@@ -1450,12 +1498,16 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                         horizontalArrangement = Arrangement.End
                     ) {
                         TextButton(onClick = {
+                            haptics.perform(HapticPattern.Pop)
                             selectedTagIds = emptySet()
                             filterMenuOpen = false
                         }) {
                             Text("Reset", color = Color(0xFF8A8A96))
                         }
-                        TextButton(onClick = { filterMenuOpen = false }) {
+                        TextButton(onClick = {
+                            haptics.perform(HapticPattern.Pop)
+                            filterMenuOpen = false
+                        }) {
                             Text("Apply", color = Color.White, fontWeight = FontWeight.Bold)
                         }
                     }
@@ -1694,6 +1746,7 @@ fun FullCharacterCardImage(
         modifier = modifier,
         contentAlignment = Alignment.Center
     ) {
+        val placeholderPainter = painterResource(id = R.drawable.placeholder_dark)
         when (avatar) {
             is Avatar.Image -> {
                 val context = LocalContext.current
@@ -1701,9 +1754,10 @@ fun FullCharacterCardImage(
                 // avatar crash hub composition — fall back to a null model (AsyncImage is null-safe).
                 val request = remember(avatar.url) {
                     try {
-                        coil3.request.ImageRequest.Builder(context)
+                        ImageRequest.Builder(context)
                             .data(avatar.url)
                             .size(360, 520)
+                            .precision(Precision.INEXACT)
                             .crossfade(true)
                             .build()
                     } catch (_: Exception) {
@@ -1715,20 +1769,33 @@ fun FullCharacterCardImage(
                     contentDescription = name,
                     modifier = Modifier.fillMaxSize(),
                     alignment = Alignment.TopCenter,
-                    contentScale = ContentScale.Crop
+                    contentScale = ContentScale.Crop,
+                    placeholder = placeholderPainter,
+                    fallback = placeholderPainter,
+                    error = placeholderPainter,
                 )
             }
             is Avatar.Resource -> {
-                val context = androidx.compose.ui.platform.LocalContext.current
-                val safeId = androidx.compose.runtime.remember(avatar.id, context) {
-                    safeDrawableResId(context, avatar.id, me.lucid.domchat.R.drawable.default_generical_pfp)
+                val context = LocalContext.current
+                val safeId = remember(avatar.id, context) {
+                    safeDrawableResId(context, avatar.id, R.drawable.default_generical_pfp)
+                }
+                val request = remember(safeId, context) {
+                    ImageRequest.Builder(context)
+                        .data(safeId)
+                        .size(360, 520)
+                        .precision(Precision.INEXACT)
+                        .build()
                 }
                 AsyncImage(
-                    model = safeId,
+                    model = request,
                     contentDescription = name,
                     modifier = Modifier.fillMaxSize(),
                     alignment = Alignment.TopCenter,
-                    contentScale = ContentScale.Crop
+                    contentScale = ContentScale.Crop,
+                    placeholder = placeholderPainter,
+                    fallback = placeholderPainter,
+                    error = placeholderPainter,
                 )
             }
             is Avatar.Emoji -> {
@@ -3393,19 +3460,23 @@ private fun GroupTabsRow(
     onOpenReorder: () -> Unit = {},
 ) {
     // Stable display order: persisted order first, then any groups not yet recorded.
-    val orderedGroups = (groupOrder.filter { it in groupNames } + groupNames.keys.filter { it !in groupOrder }).toList()
+    val haptics = rememberPremiumHaptics()
+    val orderedGroups = remember(groupOrder, groupNames) {
+        (groupOrder.filter { it in groupNames } + groupNames.keys.filter { it !in groupOrder }).toList()
+    }
     var longPressedGroupId by remember { mutableStateOf<String?>(null) }
     var renameDraft by remember { mutableStateOf("") }
 
     val activeGroupBorder = remember {
         BorderStroke(
-            0.5.dp,
+            0.9.dp,
             LiquidGlassTokens.SpecularBorderBrush
         )
     }
     val inactiveGroupBorder = remember {
         BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle)
     }
+    val pillShape = remember { RoundedCornerShape(20.dp) }
 
     LazyRow(
         modifier = Modifier.fillMaxWidth(),
@@ -3413,15 +3484,24 @@ private fun GroupTabsRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // "All" tab
-        item(key = "__all_group__") {
+        item(key = "__all_group__", contentType = "group_tab") {
             val allLabel = "All"
             val isAllSelected = selectedGroupId == null
+            val textColor by animateColorAsState(
+                targetValue = if (isAllSelected) Color.White else Color.White.copy(alpha = 0.62f),
+                animationSpec = tween(260),
+                label = "all_tab_color",
+            )
             Surface(
-                onClick = { onGroupSelected(null) },
-                shape = RoundedCornerShape(20.dp),
-                color = Color.Transparent,
+                onClick = {
+                    haptics.perform(HapticPattern.Pop)
+                    onGroupSelected(null)
+                },
+                shape = pillShape,
+                color = Color(0xFF000000),
                 border = if (isAllSelected) activeGroupBorder else inactiveGroupBorder,
-                modifier = if (isInitialized) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null) else Modifier
+                modifier = (if (isInitialized) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null) else Modifier)
+                    .clip(pillShape)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
@@ -3430,25 +3510,35 @@ private fun GroupTabsRow(
                     Text(
                         text = allLabel,
                         style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White
+                        fontWeight = if (isAllSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = textColor
                     )
                 }
             }
         }
 
         // Custom group tabs (long-press opens the group action menu)
-        items(orderedGroups, key = { it }) { groupId ->
+        items(orderedGroups, key = { it }, contentType = { "group_tab" }) { groupId ->
             val label = groupNames[groupId] ?: "Group"
             val isSelected = selectedGroupId == groupId
+            val textColor by animateColorAsState(
+                targetValue = if (isSelected) Color.White else Color.White.copy(alpha = 0.62f),
+                animationSpec = tween(260),
+                label = "group_tab_color_$groupId",
+            )
             Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = Color.Transparent,
+                shape = pillShape,
+                color = Color(0xFF000000),
                 border = if (isSelected) activeGroupBorder else inactiveGroupBorder,
                 modifier = (if (isInitialized) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null) else Modifier)
+                    .clip(pillShape)
                     .combinedClickable(
-                        onClick = { onGroupSelected(groupId) },
+                        onClick = {
+                            haptics.perform(HapticPattern.Pop)
+                            onGroupSelected(groupId)
+                        },
                         onLongClick = {
+                            haptics.perform(HapticPattern.Thud)
                             longPressedGroupId = groupId
                             renameDraft = label
                         }
@@ -3461,21 +3551,25 @@ private fun GroupTabsRow(
                     Text(
                         text = label,
                         style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = textColor
                     )
                 }
             }
         }
 
         // "+ New" tab
-        item(key = "__new_group__") {
+        item(key = "__new_group__", contentType = "group_tab_new") {
             Surface(
-                onClick = onNewGroup,
-                shape = RoundedCornerShape(20.dp),
-                color = Color.Transparent,
-                border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
-                modifier = if (isInitialized) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null) else Modifier
+                onClick = {
+                    haptics.perform(HapticPattern.Pop)
+                    onNewGroup()
+                },
+                shape = pillShape,
+                color = Color(0xFF000000),
+                border = inactiveGroupBorder,
+                modifier = (if (isInitialized) Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null) else Modifier)
+                    .clip(pillShape)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),

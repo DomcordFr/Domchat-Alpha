@@ -61,15 +61,39 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import me.lucid.domchat.data.datastore.InterfaceStyle
+import me.lucid.domchat.data.model.LiquidGlassMode
+import me.lucid.domchat.ui.context.LocalDisplaySetting
 import me.lucid.domchat.ui.hooks.HapticPattern
 import me.lucid.domchat.ui.hooks.rememberPremiumHaptics
 import me.lucid.domchat.ui.modifier.domChatBlurEffect
 import me.lucid.domchat.ui.theme.LiquidGlassTokens
+import me.lucid.domchat.ui.theme.frostedGlassSurface
+import me.lucid.domchat.ui.theme.liquidGlassSurface
 
 private val MotionPureBlack = Color(0xFF000000)
+
+private val OpticalFadeFromTopBrush = Brush.verticalGradient(
+    colors = listOf(
+        MotionPureBlack,
+        MotionPureBlack.copy(alpha = 0.78f),
+        MotionPureBlack.copy(alpha = 0.36f),
+        Color.Transparent,
+    )
+)
+
+private val OpticalFadeFromBottomBrush = Brush.verticalGradient(
+    colors = listOf(
+        Color.Transparent,
+        MotionPureBlack.copy(alpha = 0.36f),
+        MotionPureBlack.copy(alpha = 0.78f),
+        MotionPureBlack,
+    )
+)
 
 /**
  * Shared 5dp optical bar gradient blur fade chin for Settings headers, footers, and popovers,
@@ -84,21 +108,7 @@ fun SettingsOpticalFadeEdge(
 ) {
     val clamped = alpha.coerceIn(0f, 1f)
     if (clamped <= 0.01f) return
-    val colors = if (fromTop) {
-        listOf(
-            MotionPureBlack.copy(alpha = clamped),
-            MotionPureBlack.copy(alpha = 0.78f * clamped),
-            MotionPureBlack.copy(alpha = 0.36f * clamped),
-            Color.Transparent,
-        )
-    } else {
-        listOf(
-            Color.Transparent,
-            MotionPureBlack.copy(alpha = 0.36f * clamped),
-            MotionPureBlack.copy(alpha = 0.78f * clamped),
-            MotionPureBlack.copy(alpha = clamped),
-        )
-    }
+    val brush = if (fromTop) OpticalFadeFromTopBrush else OpticalFadeFromBottomBrush
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -108,7 +118,7 @@ fun SettingsOpticalFadeEdge(
                 containerColor = Color.Transparent,
                 blurRadius = 5.dp,
             )
-            .background(Brush.verticalGradient(colors = colors))
+            .background(brush)
     )
 }
 
@@ -129,19 +139,49 @@ fun LiquidGlassSegmentedTabs(
     containerColor: Color = MotionPureBlack,
     thumbColor: Color = MotionPureBlack,
     useSubtleHighlightFill: Boolean = false,
+    useRealLiquidGlass: Boolean = false,
 ) {
     if (tabs.isEmpty()) return
     val haptics = rememberPremiumHaptics()
     val safeIndex = selectedIndex.coerceIn(0, tabs.lastIndex)
     val railShape = RoundedCornerShape(containerCornerRadius)
     val pillShape = RoundedCornerShape(thumbCornerRadius)
+    val isFrosted = if (useRealLiquidGlass) {
+        LocalDisplaySetting.current.interfaceStyle == InterfaceStyle.FROSTED
+    } else {
+        false
+    }
 
-    Surface(
-        shape = railShape,
-        color = containerColor,
-        border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
-        modifier = modifier.fillMaxWidth(),
-    ) {
+    val railModifier = if (useRealLiquidGlass) {
+        if (isFrosted) {
+            modifier
+                .fillMaxWidth()
+                .frostedGlassSurface(
+                    shape = railShape,
+                    borderWidth = 0.5.dp,
+                    specularBrush = LiquidGlassTokens.SpecularBorderSubtle,
+                    fillColor = Color.Transparent,
+                )
+        } else {
+            modifier
+                .fillMaxWidth()
+                .liquidGlassSurface(
+                    shape = railShape,
+                    borderWidth = 0.5.dp,
+                    specularBrush = LiquidGlassTokens.SpecularBorderSubtle,
+                    fillColor = Color.Transparent,
+                    glassMode = LiquidGlassMode.BALANCED_BLEND,
+                )
+        }
+    } else {
+        modifier
+            .fillMaxWidth()
+            .clip(railShape)
+            .background(containerColor)
+            .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, railShape)
+    }
+
+    Box(modifier = railModifier) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
@@ -149,16 +189,38 @@ fun LiquidGlassSegmentedTabs(
                 .padding(3.dp),
         ) {
             val tabWidth = maxWidth / tabs.size
-            val thumbOffset by animateDpAsState(
+            val thumbOffsetState = animateDpAsState(
                 targetValue = tabWidth * safeIndex,
                 animationSpec = spring(dampingRatio = 0.86f, stiffness = 190f),
                 label = "liquid_glass_tab_thumb_x",
             )
 
-            // Gliding glass pill thumb
-            Box(
-                modifier = Modifier
-                    .offset(x = thumbOffset)
+            // Gliding glass pill thumb: placement-phase offset avoids relayout AND keeps
+            // real Liquid Glass backdrop coordinates accurate while gliding across tabs.
+            val thumbModifier = if (useRealLiquidGlass) {
+                val positioned = Modifier
+                    .offset { IntOffset(thumbOffsetState.value.roundToPx(), 0) }
+                    .width(tabWidth)
+                    .fillMaxHeight()
+                if (isFrosted) {
+                    positioned.frostedGlassSurface(
+                        shape = pillShape,
+                        borderWidth = 1.dp,
+                        specularBrush = LiquidGlassTokens.SpecularBorderBrush,
+                        fillColor = Color.Transparent,
+                    )
+                } else {
+                    positioned.liquidGlassSurface(
+                        shape = pillShape,
+                        borderWidth = 1.dp,
+                        specularBrush = LiquidGlassTokens.SpecularBorderBrush,
+                        fillColor = Color.Transparent,
+                        glassMode = LiquidGlassMode.BALANCED_BLEND,
+                    )
+                }
+            } else {
+                Modifier
+                    .graphicsLayer { translationX = thumbOffsetState.value.toPx() }
                     .width(tabWidth)
                     .fillMaxHeight()
                     .clip(pillShape)
@@ -170,7 +232,8 @@ fun LiquidGlassSegmentedTabs(
                         brush = LiquidGlassTokens.SpecularBorderBrush,
                         shape = pillShape,
                     )
-            )
+            }
+            Box(modifier = thumbModifier)
 
             // Tab labels layered cleanly above the gliding thumb
             Row(modifier = Modifier.fillMaxSize()) {
@@ -256,6 +319,7 @@ fun AnimatedCheckmarkPath(
     durationMs: Int = 520,
 ) {
     val progress = remember { Animatable(0f) }
+    val reusablePath = remember { Path() }
     LaunchedEffect(Unit) {
         progress.animateTo(
             targetValue = 1f,
@@ -274,21 +338,20 @@ fun AnimatedCheckmarkPath(
         val firstSeg = (p / 0.42f).coerceIn(0f, 1f)
         val secondSeg = ((p - 0.42f) / 0.58f).coerceIn(0f, 1f)
 
-        val path = Path().apply {
-            moveTo(start.x, start.y)
-            lineTo(
-                start.x + (mid.x - start.x) * firstSeg,
-                start.y + (mid.y - start.y) * firstSeg,
+        reusablePath.rewind()
+        reusablePath.moveTo(start.x, start.y)
+        reusablePath.lineTo(
+            start.x + (mid.x - start.x) * firstSeg,
+            start.y + (mid.y - start.y) * firstSeg,
+        )
+        if (secondSeg > 0f) {
+            reusablePath.lineTo(
+                mid.x + (end.x - mid.x) * secondSeg,
+                mid.y + (end.y - mid.y) * secondSeg,
             )
-            if (secondSeg > 0f) {
-                lineTo(
-                    mid.x + (end.x - mid.x) * secondSeg,
-                    mid.y + (end.y - mid.y) * secondSeg,
-                )
-            }
         }
         drawPath(
-            path = path,
+            path = reusablePath,
             color = color,
             style = Stroke(
                 width = strokeWidth.toPx(),
@@ -301,6 +364,7 @@ fun AnimatedCheckmarkPath(
 
 /**
  * Thin rotating specular ring ideal for Send->Stop generation border, thinking halos, and sync icons.
+ * Zero recompositions and zero Brush allocations at 60/120Hz (angle read exclusively in graphicsLayer).
  */
 @Composable
 fun OrbitalStatusRing(
@@ -310,7 +374,7 @@ fun OrbitalStatusRing(
     durationMs: Int = 1650,
 ) {
     val infinite = rememberInfiniteTransition(label = "orbital_status_ring")
-    val angle by infinite.animateFloat(
+    val angleState = infinite.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
@@ -319,20 +383,23 @@ fun OrbitalStatusRing(
         ),
         label = "orbital_ring_angle",
     )
+    val sweepBrush = remember(color) {
+        Brush.sweepGradient(
+            colors = listOf(
+                color.copy(alpha = 0.95f),
+                color.copy(alpha = 0.35f),
+                Color.Transparent,
+                Color.Transparent,
+                color.copy(alpha = 0.70f),
+            )
+        )
+    }
     Box(
         modifier = modifier
-            .graphicsLayer { rotationZ = angle }
+            .graphicsLayer { rotationZ = angleState.value }
             .border(
                 width = strokeWidth,
-                brush = Brush.sweepGradient(
-                    colors = listOf(
-                        color.copy(alpha = 0.95f),
-                        color.copy(alpha = 0.35f),
-                        Color.Transparent,
-                        Color.Transparent,
-                        color.copy(alpha = 0.70f),
-                    )
-                ),
+                brush = sweepBrush,
                 shape = CircleShape,
             )
     )
