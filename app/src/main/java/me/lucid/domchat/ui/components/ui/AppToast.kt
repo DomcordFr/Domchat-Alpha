@@ -361,14 +361,8 @@ private fun ToastContent(
         contentColor = contentColor,
         tonalElevation = 0.dp,
         border = androidx.compose.foundation.BorderStroke(
-            width = 0.65.dp,
-            brush = if (isRestartToast || toast.type == ToastType.Success) {
-                androidx.compose.ui.graphics.SolidColor(Color(0xFF34C759).copy(alpha = 0.55f))
-            } else if (toast.type == ToastType.Error) {
-                androidx.compose.ui.graphics.SolidColor(Color(0xFFFF453A).copy(alpha = 0.55f))
-            } else {
-                me.lucid.domchat.ui.theme.LiquidGlassTokens.SpecularBorderBrush
-            }
+            width = 0.5.dp,
+            brush = me.lucid.domchat.ui.theme.LiquidGlassTokens.SpecularBorderSubtle
         ),
         modifier = Modifier
             .fillMaxWidth()
@@ -385,8 +379,8 @@ private fun ToastContent(
                 .fillMaxWidth()
                 .specularSweepOnTrigger(
                     triggerKey = sweepTrigger,
-                    tint = contentColor,
-                    peakAlpha = 0.14f,
+                    tint = Color.White,
+                    peakAlpha = 0.12f,
                     durationMs = 520,
                 )
         ) {
@@ -486,7 +480,7 @@ private fun getToastColors(type: ToastType): Triple<Color, Color, ImageVector?> 
             )
         }
         ToastType.Success -> Triple(
-            Color(0xFF092014),
+            base,
             Color(0xFF34D399),
             Icons.Default.CheckCircle
         )

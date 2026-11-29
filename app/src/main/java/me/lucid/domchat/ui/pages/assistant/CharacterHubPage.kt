@@ -686,7 +686,7 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     me.lucid.domchat.ui.motion.RollingCounterText(
                                         count = filteredAssistants.size,
-                                        style = androidx.compose.ui.text.TextStyle(
+                                        style = MaterialTheme.typography.bodyMedium.copy(
                                             fontSize = 12.sp,
                                             color = Color.White,
                                             fontWeight = FontWeight.Medium,
@@ -694,9 +694,11 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                                     )
                                     Text(
                                         text = if (filteredAssistants.size == 1) " Character" else " Characters",
-                                        fontSize = 12.sp,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Medium,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontSize = 12.sp,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Medium,
+                                        ),
                                     )
                                 }
                             }
@@ -1091,7 +1093,7 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     me.lucid.domchat.ui.motion.RollingCounterText(
                                         count = filteredAssistants.size,
-                                        style = androidx.compose.ui.text.TextStyle(
+                                        style = MaterialTheme.typography.bodyMedium.copy(
                                             fontSize = 12.sp,
                                             color = Color.White,
                                             fontWeight = FontWeight.Medium,
@@ -1099,9 +1101,11 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                                     )
                                     Text(
                                         text = if (filteredAssistants.size == 1) " Character" else " Characters",
-                                        fontSize = 12.sp,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Medium,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontSize = 12.sp,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Medium,
+                                        ),
                                     )
                                 }
                             }

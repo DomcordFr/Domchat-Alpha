@@ -166,6 +166,8 @@ import me.lucid.domchat.data.datastore.getActivePersona
 import me.lucid.domchat.data.datastore.getActiveRegexRules
 import me.lucid.ai.core.MessageRole as AIMessageRole
 
+private val BUBBLE_NAME_WHITESPACE_REGEX = Regex("\\s+")
+
 private val rpFormattedTextCache = object : android.util.LruCache<String, String>(2 * 1024 * 1024) {
     override fun sizeOf(key: String, value: String): Int =
         ((key.length + value.length) * 2).coerceAtLeast(256)
@@ -2062,6 +2064,10 @@ private fun AssistantMessageTurn(
     
     // Get avatar info
     val avatarName = assistant?.effectiveChatName ?: model?.displayName ?: defaultAssistantName
+    val displayBubbleName = remember(avatarName) {
+        val words = avatarName.trim().split(BUBBLE_NAME_WHITESPACE_REGEX).filter { it.isNotEmpty() }
+        if (words.size > 3) words.take(3).joinToString(" ") + "..." else avatarName
+    }
     val avatarValue = assistant?.avatar ?: Avatar.Dummy
     var previewBotAvatarUrl by remember { mutableStateOf<String?>(null) }
     val onBotAvatarClick: () -> Unit = {
@@ -2400,7 +2406,9 @@ private fun AssistantMessageTurn(
                             blurRadius = 3f
                         )
                         Text(
-                            text = avatarName,
+                            text = displayBubbleName,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 shadow = textShadow
@@ -2494,7 +2502,9 @@ private fun AssistantMessageTurn(
                                 blurRadius = 3f
                             )
                             Text(
-                                text = avatarName,
+                                text = displayBubbleName,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                     shadow = textShadow
@@ -2540,7 +2550,9 @@ private fun AssistantMessageTurn(
                     }
                     if (showModelName) {
                         Text(
-                            text = avatarName,
+                            text = displayBubbleName,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.graphicsLayer { alpha = nameAlpha }

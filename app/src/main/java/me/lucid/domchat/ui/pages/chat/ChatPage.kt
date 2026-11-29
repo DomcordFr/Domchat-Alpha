@@ -1841,6 +1841,7 @@ private fun ChatPageContent(
         assistantMemories,
         activePersistenceMode,
         setting.displaySetting.contextBudgetConfig,
+        conversation.perChatContextBudget,
     ) {
         if (!showContextSummary) {
             value = null

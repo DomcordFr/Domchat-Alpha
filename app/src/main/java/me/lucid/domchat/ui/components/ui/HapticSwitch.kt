@@ -80,7 +80,7 @@ fun HapticSwitch(
         if (fractionAnim.targetValue != target) {
             fractionAnim.animateTo(
                 targetValue = target,
-                animationSpec = spring(dampingRatio = 0.52f, stiffness = 240f),
+                animationSpec = spring(dampingRatio = 0.45f, stiffness = 230f),
             )
         }
     }
@@ -125,15 +125,15 @@ fun HapticSwitch(
             ),
         contentAlignment = Alignment.CenterStart,
     ) {
-        // Pure-black glassy track both OFF and ON with subtle elastic recoil
+        // Pure-black glassy track both OFF and ON with enhanced elastic recoil
         Box(
             modifier = Modifier
                 .graphicsLayer {
                     val fClamped = fractionAnim.value.coerceIn(0f, 1f)
                     val press = pressAnim.value.coerceIn(0f, 1f)
                     val midTravel = kotlin.math.sin(fClamped * kotlin.math.PI).toFloat()
-                    scaleX = 1f + 0.045f * press + 0.03f * midTravel
-                    scaleY = 1f - 0.025f * midTravel + 0.02f * press
+                    scaleX = 1f + 0.055f * press + 0.04f * midTravel
+                    scaleY = 1f - 0.032f * midTravel + 0.025f * press
                 }
                 .size(trackWidthDp, trackHeightDp)
                 .clip(CircleShape)
@@ -155,9 +155,9 @@ fun HapticSwitch(
                     val press = pressAnim.value.coerceIn(0f, 1f)
                     val midTravel = kotlin.math.sin(fClamped * kotlin.math.PI).toFloat()
                     val dir = if (isLtr) 1f else -1f
-                    translationX = dir * (padPx + travelPx * rawF.coerceIn(-0.08f, 1.08f))
-                    scaleX = (1f + 0.38f * midTravel + 0.24f * press - 0.22f * overshoot).coerceIn(0.88f, 1.48f)
-                    scaleY = (1f - 0.14f * midTravel + 0.08f * press + 0.18f * overshoot).coerceIn(0.82f, 1.18f)
+                    translationX = dir * (padPx + travelPx * rawF.coerceIn(-0.10f, 1.10f))
+                    scaleX = (1f + 0.44f * midTravel + 0.28f * press - 0.26f * overshoot).coerceIn(0.84f, 1.54f)
+                    scaleY = (1f - 0.17f * midTravel + 0.09f * press + 0.22f * overshoot).coerceIn(0.78f, 1.22f)
                     alpha = if (enabled) (0.76f + 0.24f * fClamped) else 0.35f
                 }
                 .size(thumbWidthDp, thumbHeightDp)

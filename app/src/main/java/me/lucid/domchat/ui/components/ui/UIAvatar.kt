@@ -104,8 +104,8 @@ private fun AvatarContent(
                 val avatarRequest = remember(value.url, context) {
                     coil3.request.ImageRequest.Builder(context)
                         .data(value.url)
-                        .size(168, 168)
-                        .precision(coil3.size.Precision.INEXACT)
+                        .size(256, 256)
+                        .precision(coil3.size.Precision.EXACT)
                         .crossfade(false)
                         .build()
                 }
@@ -114,6 +114,7 @@ private fun AvatarContent(
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
+                    filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
                 )
             }
 
@@ -137,8 +138,8 @@ private fun AvatarContent(
                 val resRequest = remember(safeId, context) {
                     coil3.request.ImageRequest.Builder(context)
                         .data(safeId)
-                        .size(168, 168)
-                        .precision(coil3.size.Precision.INEXACT)
+                        .size(256, 256)
+                        .precision(coil3.size.Precision.EXACT)
                         .crossfade(false)
                         .build()
                 }
@@ -147,6 +148,7 @@ private fun AvatarContent(
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
+                    filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
                 )
             }
 

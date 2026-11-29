@@ -26,6 +26,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clipToBounds
 import me.lucid.domchat.ui.components.ui.HapticSwitch
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -387,7 +389,7 @@ fun SettingPersonaPage(vm: SettingVM = koinViewModel()) {
                         .specularSweepOnTrigger(
                             triggerKey = if (isActive) persona.id else null,
                             peakAlpha = 0.16f,
-                            durationMs = 560,
+                            durationMs = 1050,
                         )
                         .clickable {
                             if (!isActive) {
@@ -597,6 +599,7 @@ fun SettingPersonaPage(vm: SettingVM = koinViewModel()) {
                             ) {
                                 IconButton(
                                     onClick = {
+                                        haptics.perform(HapticPattern.Pop)
                                         formLorebookIds = pickerSelectedIds
                                         editorStep = EditorStep.Persona
                                     },
@@ -638,14 +641,16 @@ fun SettingPersonaPage(vm: SettingVM = koinViewModel()) {
                         },
                         label = "persona_body_step_anim"
                     ) { step ->
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .fillMaxHeight(),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            when (step) {
+                        when (step) {
                         EditorStep.Persona -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .fillMaxHeight()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(bottom = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
                             // Built-in Avatar Picker with Square Crop
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -751,9 +756,16 @@ fun SettingPersonaPage(vm: SettingVM = koinViewModel()) {
                                     )
                                 }
                             }
+                            }
                         }
 
                         EditorStep.LorebookPicker -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .fillMaxHeight(),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
                             val allLorebooks = settings.lorebooks
                             val filteredLorebooks = remember(allLorebooks, pickerQuery) {
                                 if (pickerQuery.isBlank()) allLorebooks
@@ -842,15 +854,16 @@ fun SettingPersonaPage(vm: SettingVM = koinViewModel()) {
                                     }
                                 }
                             }
+                            }
                         }
                     }
                 }
             }
-        }
-    },
+        },
             confirmButton = {
                 Button(
                     onClick = {
+                        haptics.perform(HapticPattern.Pop)
                         when (editorStep) {
                             EditorStep.Persona -> savePersona()
                             EditorStep.LorebookPicker -> {
@@ -872,6 +885,7 @@ fun SettingPersonaPage(vm: SettingVM = koinViewModel()) {
             dismissButton = {
                 Button(
                     onClick = {
+                        haptics.perform(HapticPattern.Pop)
                         when (editorStep) {
                             EditorStep.Persona -> showEditor = false
                             EditorStep.LorebookPicker -> editorStep = EditorStep.Persona

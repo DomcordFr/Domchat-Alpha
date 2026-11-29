@@ -285,7 +285,11 @@ fun RollingCounterText(
     count: Int,
     modifier: Modifier = Modifier,
     formatter: (Int) -> String = { it.toString() },
-    style: TextStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color.White),
+    style: TextStyle = androidx.compose.material3.LocalTextStyle.current.copy(
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium,
+        color = Color.White,
+    ),
 ) {
     AnimatedContent(
         targetState = count,

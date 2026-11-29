@@ -47,6 +47,12 @@ class AssistantVM(
         }
     }
 
+    fun updateSettings(transform: (Settings) -> Settings) {
+        viewModelScope.launch {
+            settingsStore.update(transform)
+        }
+    }
+
     fun updateAssistant(assistant: Assistant) {
         viewModelScope.launch {
             try {

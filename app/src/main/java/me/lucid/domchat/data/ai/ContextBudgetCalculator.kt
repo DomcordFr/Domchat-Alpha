@@ -39,7 +39,17 @@ object ContextBudgetCalculator {
         requestUsage: ContextUsageBreakdown?,
         isGenerating: Boolean = false,
     ): ContextUsageBreakdown? {
-        val activeModel = model?.takeIf { (it.contextCapacityTokens ?: 0) > 0 } ?: return null
+        val rawModel = model?.takeIf { (it.contextCapacityTokens ?: 0) > 0 } ?: return null
+        val configuredBudget = conversation.perChatContextBudget ?: settings.displaySetting.contextBudgetConfig
+        val configuredLimit = configuredBudget.maxContextTokens.takeIf { it > 0 }
+        val activeModel = if (rawModel.customContextLimitTokens != null) {
+            rawModel
+        } else if (configuredLimit != null) {
+            val capped = minOf(rawModel.contextCapacityTokens ?: configuredLimit, configuredLimit)
+            rawModel.copy(customContextLimitTokens = capped)
+        } else {
+            rawModel
+        }
         val hasPendingInput = pendingParts.any { part ->
             part !is UIMessagePart.Text || part.text.isNotBlank()
         }

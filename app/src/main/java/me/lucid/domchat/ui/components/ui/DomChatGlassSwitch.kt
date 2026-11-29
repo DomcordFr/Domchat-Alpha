@@ -84,7 +84,7 @@ fun DomChatGlassSwitch(
     LaunchedEffect(checked) {
         val target = if (checked) 1f else 0f
         if (fractionAnim.targetValue != target) {
-            fractionAnim.animateTo(target, spring(dampingRatio = 0.52f, stiffness = 240f))
+            fractionAnim.animateTo(target, spring(dampingRatio = 0.45f, stiffness = 230f))
         }
     }
 
@@ -135,15 +135,15 @@ fun DomChatGlassSwitch(
             ),
         contentAlignment = Alignment.CenterStart
     ) {
-        // Track with subtle elastic recoil
+        // Track with enhanced elastic recoil
         Box(
             modifier = Modifier
                 .graphicsLayer {
                     val fClamped = fractionAnim.value.coerceIn(0f, 1f)
                     val press = pressProgressAnim.value.coerceIn(0f, 1f)
                     val midTravel = kotlin.math.sin(fClamped * kotlin.math.PI).toFloat()
-                    scaleX = 1f + 0.045f * press + 0.03f * midTravel
-                    scaleY = 1f - 0.025f * midTravel + 0.02f * press
+                    scaleX = 1f + 0.055f * press + 0.04f * midTravel
+                    scaleY = 1f - 0.032f * midTravel + 0.025f * press
                 }
                 .clip(CircleShape)
                 .drawBehind {
@@ -172,8 +172,8 @@ fun DomChatGlassSwitch(
                 val overshoot = kotlin.math.abs(rawF - fClamped)
                 val press = pressProgressAnim.value.coerceIn(0f, 1f)
                 val midTravel = kotlin.math.sin(fClamped * kotlin.math.PI).toFloat()
-                scaleX = (1f + 0.36f * midTravel + 0.24f * press - 0.20f * overshoot).coerceIn(0.88f, 1.46f)
-                scaleY = (1f - 0.14f * midTravel + 0.08f * press + 0.16f * overshoot).coerceIn(0.82f, 1.18f)
+                scaleX = (1f + 0.42f * midTravel + 0.28f * press - 0.24f * overshoot).coerceIn(0.84f, 1.52f)
+                scaleY = (1f - 0.17f * midTravel + 0.09f * press + 0.20f * overshoot).coerceIn(0.78f, 1.22f)
                 if (!enabled) {
                     alpha = 0.38f
                 }
@@ -194,7 +194,7 @@ fun DomChatGlassSwitch(
             modifier = Modifier
                 .graphicsLayer {
                     val paddingPx = paddingDp.toPx()
-                    val fraction = fractionAnim.value.coerceIn(-0.08f, 1.08f)
+                    val fraction = fractionAnim.value.coerceIn(-0.10f, 1.10f)
                     translationX = if (isLtr) {
                         lerp(paddingPx, paddingPx + dragWidthPx, fraction)
                     } else {

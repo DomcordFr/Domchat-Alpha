@@ -119,26 +119,36 @@ fun SettingPage(
     val haptics = rememberPremiumHaptics()
     val motionPolicy = LocalMotionPolicy.current
     val context = LocalContext.current
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    var visitEpoch by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
-        var wasPaused = false
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            when (event) {
-                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> {
-                    wasPaused = true
+    var hasPlayedEntrance by rememberSaveable { mutableStateOf(false) }
+    val categoryCardAnims = remember {
+        List(5) {
+            androidx.compose.animation.core.Animatable(
+                if (hasPlayedEntrance || motionPolicy.reduceMotion) 1f else 0f
+            )
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (hasPlayedEntrance || motionPolicy.reduceMotion) {
+            categoryCardAnims.forEach { it.snapTo(1f) }
+            hasPlayedEntrance = true
+            return@LaunchedEffect
+        }
+        hasPlayedEntrance = true
+        kotlinx.coroutines.delay(45L)
+        kotlinx.coroutines.coroutineScope {
+            categoryCardAnims.forEachIndexed { idx, anim ->
+                kotlinx.coroutines.launch {
+                    kotlinx.coroutines.delay(idx * 95L)
+                    anim.animateTo(
+                        targetValue = 1f,
+                        animationSpec = androidx.compose.animation.core.spring(
+                            dampingRatio = 0.88f,
+                            stiffness = 135f,
+                        ),
+                    )
                 }
-                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
-                    if (wasPaused) {
-                        wasPaused = false
-                        visitEpoch++
-                    }
-                }
-                else -> Unit
             }
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val mainItemPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
@@ -463,33 +473,16 @@ fun SettingPage(
 
                 categories.forEachIndexed { catIdx, cat ->
                     val itemsInCat = groupedSettings[cat].orEmpty()
+                    val cardAnim = categoryCardAnims[catIdx.coerceIn(0, categoryCardAnims.lastIndex)]
                     item(key = "settings_cat_$cat", contentType = "settings_category_group") {
-                        val animProgress = remember(visitEpoch, cat) {
-                            androidx.compose.animation.core.Animatable(if (motionPolicy.reduceMotion) 1f else 0f)
-                        }
-                        androidx.compose.runtime.LaunchedEffect(visitEpoch, cat, motionPolicy.reduceMotion) {
-                            if (motionPolicy.reduceMotion) {
-                                animProgress.snapTo(1f)
-                            } else {
-                                animProgress.snapTo(0f)
-                                kotlinx.coroutines.delay((catIdx * 75L).coerceAtMost(320L))
-                                animProgress.animateTo(
-                                    targetValue = 1f,
-                                    animationSpec = androidx.compose.animation.core.spring(
-                                        dampingRatio = 0.88f,
-                                        stiffness = 145f,
-                                    ),
-                                )
-                            }
-                        }
                         Box(
                             modifier = Modifier.graphicsLayer {
-                                val p = animProgress.value
+                                val p = cardAnim.value
                                 alpha = p.coerceIn(0f, 1f)
-                                val s = 0.965f + 0.035f * p
+                                val s = 0.96f + 0.04f * p
                                 scaleX = s
                                 scaleY = s
-                                translationY = 26.dp.toPx() * (1f - p)
+                                translationY = 30.dp.toPx() * (1f - p)
                             }
                         ) {
                         SettingsGroup(title = cat) {

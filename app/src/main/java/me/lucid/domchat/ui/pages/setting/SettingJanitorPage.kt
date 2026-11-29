@@ -352,51 +352,59 @@ fun SettingJanitorPage() {
     val blockedCreators = settings.displaySetting.blockedJanitorCreators
 
     fun toggleFollowCreator(creator: SavedJanitorCreator) {
-        val already = followedCreators.any { isCreatorMatch(it, creator.id, creator.name) }
-        val updatedFollowed = if (already) {
-            followedCreators.filterNot { isCreatorMatch(it, creator.id, creator.name) }
-        } else {
-            followedCreators + creator
-        }
-        val updatedBlocked = if (!already) {
-            blockedCreators.filterNot { isCreatorMatch(it, creator.id, creator.name) }
-        } else blockedCreators
-        assistantVM.updateSettings(
-            settings.copy(
-                displaySetting = settings.displaySetting.copy(
+        assistantVM.updateSettings { current ->
+            val curFollowed = current.displaySetting.followedJanitorCreators
+            val curBlocked = current.displaySetting.blockedJanitorCreators
+            val targetFollow = curFollowed.none { isCreatorMatch(it, creator.id, creator.name) }
+            val updatedFollowed = if (targetFollow) {
+                curFollowed + creator
+            } else {
+                curFollowed.filterNot { isCreatorMatch(it, creator.id, creator.name) }
+            }
+            val updatedBlocked = if (targetFollow) {
+                curBlocked.filterNot { isCreatorMatch(it, creator.id, creator.name) }
+            } else curBlocked
+            scope.launch(Dispatchers.Main) {
+                toaster.show(
+                    message = if (targetFollow) "Following ${creator.name}" else "Unfollowed ${creator.name}",
+                    type = if (targetFollow) ToastType.Success else ToastType.Error,
+                )
+            }
+            current.copy(
+                displaySetting = current.displaySetting.copy(
                     followedJanitorCreators = updatedFollowed,
                     blockedJanitorCreators = updatedBlocked,
                 )
             )
-        )
-        toaster.show(
-            message = if (already) "Unfollowed ${creator.name}" else "Following ${creator.name}",
-            type = ToastType.Info,
-        )
+        }
     }
 
     fun toggleBlockCreator(creator: SavedJanitorCreator) {
-        val already = blockedCreators.any { isCreatorMatch(it, creator.id, creator.name) }
-        val updatedBlocked = if (already) {
-            blockedCreators.filterNot { isCreatorMatch(it, creator.id, creator.name) }
-        } else {
-            blockedCreators + creator
-        }
-        val updatedFollowed = if (!already) {
-            followedCreators.filterNot { isCreatorMatch(it, creator.id, creator.name) }
-        } else followedCreators
-        assistantVM.updateSettings(
-            settings.copy(
-                displaySetting = settings.displaySetting.copy(
+        assistantVM.updateSettings { current ->
+            val curFollowed = current.displaySetting.followedJanitorCreators
+            val curBlocked = current.displaySetting.blockedJanitorCreators
+            val targetBlock = curBlocked.none { isCreatorMatch(it, creator.id, creator.name) }
+            val updatedBlocked = if (targetBlock) {
+                curBlocked + creator
+            } else {
+                curBlocked.filterNot { isCreatorMatch(it, creator.id, creator.name) }
+            }
+            val updatedFollowed = if (targetBlock) {
+                curFollowed.filterNot { isCreatorMatch(it, creator.id, creator.name) }
+            } else curFollowed
+            scope.launch(Dispatchers.Main) {
+                toaster.show(
+                    message = if (targetBlock) "Blocked ${creator.name}" else "Unblocked ${creator.name}",
+                    type = if (targetBlock) ToastType.Error else ToastType.Info,
+                )
+            }
+            current.copy(
+                displaySetting = current.displaySetting.copy(
                     followedJanitorCreators = updatedFollowed,
                     blockedJanitorCreators = updatedBlocked,
                 )
             )
-        )
-        toaster.show(
-            message = if (already) "Unblocked ${creator.name}" else "Blocked ${creator.name}",
-            type = ToastType.Info,
-        )
+        }
     }
 
     var searchQuery by remember { mutableStateOf("") }
@@ -776,7 +784,7 @@ fun SettingJanitorPage() {
                             onSelectTab = { hubTab = it },
                         )
 
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(22.dp))
 
                         // Search bar (full width, text queries and Janitor bot URLs)
                         OutlinedTextField(

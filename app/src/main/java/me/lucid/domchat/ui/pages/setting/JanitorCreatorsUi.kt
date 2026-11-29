@@ -655,21 +655,35 @@ internal fun AnimatedFollowButton(
     val haptics = rememberPremiumHaptics()
     val scope = rememberCoroutineScope()
     var visualFollowing by remember { mutableStateOf(isFollowing) }
+    var pendingTarget by remember { mutableStateOf<Boolean?>(null) }
     var sweepTick by remember { mutableIntStateOf(0) }
     val scaleAnim = remember { Animatable(1f) }
 
     LaunchedEffect(isFollowing) {
-        visualFollowing = isFollowing
+        val pending = pendingTarget
+        if (pending == null) {
+            visualFollowing = isFollowing
+        } else if (isFollowing == pending) {
+            pendingTarget = null
+            visualFollowing = isFollowing
+        }
+    }
+    LaunchedEffect(pendingTarget) {
+        if (pendingTarget != null) {
+            delay(900)
+            pendingTarget = null
+            visualFollowing = isFollowing
+        }
     }
 
     val bgColor by animateColorAsState(
         targetValue = if (visualFollowing) JaiPureBlack else Color.White,
-        animationSpec = tween(540, easing = FastOutSlowInEasing),
+        animationSpec = tween(420, easing = FastOutSlowInEasing),
         label = "follow_bg",
     )
     val contentColor by animateColorAsState(
         targetValue = if (visualFollowing) Color.White else JaiPureBlack,
-        animationSpec = tween(540, easing = FastOutSlowInEasing),
+        animationSpec = tween(420, easing = FastOutSlowInEasing),
         label = "follow_fg",
     )
 
@@ -677,12 +691,13 @@ internal fun AnimatedFollowButton(
         onClick = {
             val nextFollowing = !visualFollowing
             visualFollowing = nextFollowing
+            pendingTarget = nextFollowing
             sweepTick++
             haptics.perform(if (nextFollowing) HapticPattern.Success else HapticPattern.Tick)
             scope.launch {
                 scaleAnim.stop()
-                scaleAnim.animateTo(0.93f, tween(95, easing = FastOutSlowInEasing))
-                scaleAnim.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 260f))
+                scaleAnim.animateTo(0.93f, tween(80, easing = FastOutSlowInEasing))
+                scaleAnim.animateTo(1f, spring(dampingRatio = 0.60f, stiffness = 280f))
             }
             onClick()
         },
@@ -706,16 +721,16 @@ internal fun AnimatedFollowButton(
                 .specularSweepOnTrigger(
                     triggerKey = sweepTick,
                     tint = if (visualFollowing) Color.White else Color.Black,
-                    peakAlpha = 0.22f,
-                    durationMs = 780,
+                    peakAlpha = 0.20f,
+                    durationMs = 740,
                 ),
             contentAlignment = Alignment.Center,
         ) {
             AnimatedContent(
                 targetState = visualFollowing,
                 transitionSpec = {
-                    (fadeIn(tween(380, easing = FastOutSlowInEasing)) + slideInHorizontally(spring(0.86f, 200f)) { if (targetState) it / 4 else -it / 4 }) togetherWith
-                        (fadeOut(tween(260, easing = FastOutSlowInEasing)) + slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { if (targetState) -it / 4 else it / 4 })
+                    (fadeIn(tween(240, delayMillis = 50, easing = FastOutSlowInEasing))) togetherWith
+                        (fadeOut(tween(150, easing = FastOutSlowInEasing)))
                 },
                 label = "follow_btn_content",
             ) { following ->
@@ -771,16 +786,30 @@ internal fun AnimatedBlockButton(
     val haptics = rememberPremiumHaptics()
     val scope = rememberCoroutineScope()
     var visualBlocked by remember { mutableStateOf(isBlocked) }
+    var pendingTarget by remember { mutableStateOf<Boolean?>(null) }
     var sweepTick by remember { mutableIntStateOf(0) }
     val scaleAnim = remember { Animatable(1f) }
 
     LaunchedEffect(isBlocked) {
-        visualBlocked = isBlocked
+        val pending = pendingTarget
+        if (pending == null) {
+            visualBlocked = isBlocked
+        } else if (isBlocked == pending) {
+            pendingTarget = null
+            visualBlocked = isBlocked
+        }
+    }
+    LaunchedEffect(pendingTarget) {
+        if (pendingTarget != null) {
+            delay(900)
+            pendingTarget = null
+            visualBlocked = isBlocked
+        }
     }
 
     val bgColor by animateColorAsState(
         targetValue = if (visualBlocked) Color(0xFF8C1111) else JaiSolidRed,
-        animationSpec = tween(540, easing = FastOutSlowInEasing),
+        animationSpec = tween(420, easing = FastOutSlowInEasing),
         label = "block_bg",
     )
 
@@ -788,12 +817,13 @@ internal fun AnimatedBlockButton(
         onClick = {
             val nextBlocked = !visualBlocked
             visualBlocked = nextBlocked
+            pendingTarget = nextBlocked
             sweepTick++
             haptics.perform(if (nextBlocked) HapticPattern.Thud else HapticPattern.Tick)
             scope.launch {
                 scaleAnim.stop()
-                scaleAnim.animateTo(0.93f, tween(95, easing = FastOutSlowInEasing))
-                scaleAnim.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 260f))
+                scaleAnim.animateTo(0.93f, tween(80, easing = FastOutSlowInEasing))
+                scaleAnim.animateTo(1f, spring(dampingRatio = 0.60f, stiffness = 280f))
             }
             onClick()
         },
@@ -812,16 +842,16 @@ internal fun AnimatedBlockButton(
                 .specularSweepOnTrigger(
                     triggerKey = sweepTick,
                     tint = Color.White,
-                    peakAlpha = 0.24f,
-                    durationMs = 780,
+                    peakAlpha = 0.22f,
+                    durationMs = 740,
                 ),
             contentAlignment = Alignment.Center,
         ) {
             AnimatedContent(
                 targetState = visualBlocked,
                 transitionSpec = {
-                    (fadeIn(tween(380, easing = FastOutSlowInEasing)) + slideInHorizontally(spring(0.86f, 200f)) { if (targetState) it / 4 else -it / 4 }) togetherWith
-                        (fadeOut(tween(260, easing = FastOutSlowInEasing)) + slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { if (targetState) -it / 4 else it / 4 })
+                    (fadeIn(tween(240, delayMillis = 50, easing = FastOutSlowInEasing))) togetherWith
+                        (fadeOut(tween(150, easing = FastOutSlowInEasing)))
                 },
                 label = "block_btn_content",
             ) { blocked ->
@@ -960,7 +990,7 @@ internal fun JanitorCreatorsTab(
                         selectedTab = hubTab,
                         onSelectTab = onSelectHubTab,
                     )
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(22.dp))
 
                     OutlinedTextField(
                         value = creatorSearch,
@@ -1417,7 +1447,7 @@ internal fun JanitorFollowingTab(
                         selectedTab = hubTab,
                         onSelectTab = onSelectHubTab,
                     )
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(22.dp))
 
                     OutlinedTextField(
                         value = searchQuery,
