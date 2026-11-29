@@ -19,7 +19,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -2627,16 +2629,23 @@ private fun ProfileStatChip(
                 if (loading) {
                     JanitorGlassSweepPill(modifier = Modifier.width(38.dp).height(15.dp), cornerRadius = 6.dp)
                 } else {
-                    me.lucid.domchat.ui.motion.RollingCounterText(
-                        text = value,
-                        style = androidx.compose.ui.text.TextStyle(
+                    AnimatedContent(
+                        targetState = value,
+                        transitionSpec = {
+                            (slideInVertically(spring(dampingRatio = 0.82f, stiffness = 420f)) { -it / 2 } + fadeIn(tween(180))) togetherWith
+                                (slideOutVertically(tween(140)) { it / 2 } + fadeOut(tween(140)))
+                        },
+                        label = "stat_chip_value_roll",
+                    ) { displayVal ->
+                        Text(
+                            text = displayVal,
                             fontSize = 13.sp,
                             lineHeight = 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
-                        ),
-                        color = Color.White,
-                    )
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
             Text(

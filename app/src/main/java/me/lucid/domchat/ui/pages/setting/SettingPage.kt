@@ -541,13 +541,13 @@ fun SettingPage(
                     }
                 }
             }
+        }
             me.lucid.domchat.ui.motion.SettingsOpticalFadeEdge(
                 modifier = Modifier.align(Alignment.BottomCenter),
                 height = 72.dp,
                 fromTop = false,
                 alpha = bottomFade,
             )
-        }
         }
     }
 }
