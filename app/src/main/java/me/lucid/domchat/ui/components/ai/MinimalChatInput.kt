@@ -1303,6 +1303,12 @@ fun MinimalChatInput(
                                                     ),
                                                 contentAlignment = Alignment.Center
                                             ) {
+                                                me.lucid.domchat.ui.motion.OrbitalStatusRing(
+                                                    modifier = Modifier.matchParentSize(),
+                                                    strokeWidth = 1.6.dp,
+                                                    color = Color(0xFFFF5A5A),
+                                                    durationMs = 1150,
+                                                )
                                                 Box(
                                                     modifier = Modifier
                                                         .size(13.dp)
@@ -1661,6 +1667,12 @@ fun MinimalChatInput(
                                                     ),
                                                 contentAlignment = Alignment.Center
                                             ) {
+                                                me.lucid.domchat.ui.motion.OrbitalStatusRing(
+                                                    modifier = Modifier.matchParentSize(),
+                                                    strokeWidth = 1.6.dp,
+                                                    color = Color(0xFFFF5A5A),
+                                                    durationMs = 1150,
+                                                )
                                                 Box(
                                                     modifier = Modifier
                                                         .size(13.dp)
@@ -4121,45 +4133,20 @@ private fun MinimalPickerContent(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 6.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .liquidGlassSurface(
-                        shape = RoundedCornerShape(16.dp),
-                        fillColor = Color(0xFF000000).copy(alpha = 0.25f),
-                        borderWidth = 0.5.dp,
-                        specularBrush = LiquidGlassTokens.SpecularBorderSubtle,
-                    )
-            ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                pickerTabs.forEachIndexed { index, tabTitle ->
-                    val selected = pagerState.currentPage == index
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (selected) Color.White.copy(alpha = 0.16f) else Color.Transparent)
-                            .clickable {
-                                haptics.perform(HapticPattern.Tick)
-                                importScope.launch { pagerState.animateScrollToPage(index) }
-                            }
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = tabTitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) Color.White else Color.White.copy(alpha = 0.55f)
-                        )
-                    }
-                }
-            }
+            me.lucid.domchat.ui.motion.LiquidGlassSegmentedTabs(
+                tabs = pickerTabs,
+                selectedIndex = pagerState.targetPage,
+                onSelect = { index ->
+                    importScope.launch { pagerState.animateScrollToPage(index) }
+                },
+                height = 42.dp,
+                fontSize = 13.sp,
+                containerCornerRadius = 16.dp,
+                thumbCornerRadius = 12.dp,
+                containerColor = Color(0xFF000000).copy(alpha = 0.25f),
+                useSubtleHighlightFill = true,
+            )
         }
-    }
 
         val targetPagerHeight by androidx.compose.animation.core.animateDpAsState(
             targetValue = if (pagerState.targetPage == 0) 232.dp else 400.dp,

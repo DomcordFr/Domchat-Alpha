@@ -175,12 +175,12 @@ enum class FontSource {
     Custom;
 
     fun resolvedAppSource(): FontSource = when (this) {
-        System, SystemCode, SfMono, GeistMono, GoogleSansCode -> SfPro
+        System, SystemCode, SfMono, GeistMono, GoogleSansCode -> GeistSerif
         else -> this
     }
 
     fun resolvedCodeSource(): FontSource = when (this) {
-        SystemCode, System, SfPro, Geist, GoogleSans, NewYork, GeistSerif, InstrumentSerif -> SfMono
+        SystemCode, System, SfPro, Geist, GoogleSans, NewYork, GeistSerif, InstrumentSerif -> GeistMono
         else -> this
     }
 }
@@ -204,7 +204,7 @@ data class FontFeature(
 
 @Serializable
 data class FontConfig(
-    val fontSource: FontSource = FontSource.SfPro,
+    val fontSource: FontSource = FontSource.GeistSerif,
     val customFontPath: String? = null,
     val customFontName: String? = null,
     val weight: Float = 400f,
@@ -220,15 +220,15 @@ data class FontConfig(
 ) {
     companion object {
         val DEFAULT_EXPRESSIVE = FontConfig(
-            fontSource = FontSource.SfPro,
+            fontSource = FontSource.GeistSerif,
             roundness = 0f
         )
         val DEFAULT_NORMAL = FontConfig(
-            fontSource = FontSource.SfPro,
+            fontSource = FontSource.GeistSerif,
             roundness = 0f
         )
         val DEFAULT_CODE = FontConfig(
-            fontSource = FontSource.SfMono,
+            fontSource = FontSource.GeistMono,
             roundness = 0f,
             weight = 400f
         )

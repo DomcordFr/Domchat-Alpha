@@ -334,10 +334,20 @@ fun HighlightCodeBlock(
                 ),
             verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
+            var copySweepTrigger by remember { mutableIntStateOf(0) }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(headerColor)
+                    .then(
+                        me.lucid.domchat.ui.motion.run {
+                            Modifier.specularSweepOnTrigger(
+                                triggerKey = copySweepTrigger,
+                                peakAlpha = 0.18f,
+                                durationMs = 460,
+                            )
+                        }
+                    )
                     .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
                 CodeBlockHeader(
@@ -351,6 +361,7 @@ fun HighlightCodeBlock(
                         )
                     },
                     onCopy = {
+                        copySweepTrigger++
                         scope.launch {
                             clipboardManager.setClipEntry(ClipEntry(ClipData.newPlainText("code", code)))
                         }
@@ -459,6 +470,13 @@ private fun CodeBlockHeaderActions(
     onPreview: () -> Unit,
     hapticsEnabled: Boolean,
 ) {
+    var justCopied by remember { mutableStateOf(false) }
+    LaunchedEffect(justCopied) {
+        if (justCopied) {
+            kotlinx.coroutines.delay(1400)
+            justCopied = false
+        }
+    }
     CodeBlockActionButton(
         icon = Icons.Rounded.Download,
         onClick = onSave,
@@ -466,13 +484,31 @@ private fun CodeBlockHeaderActions(
         tint = actionTextColor,
         hapticsEnabled = hapticsEnabled
     )
-    CodeBlockActionButton(
-        icon = Icons.Rounded.ContentCopy,
-        onClick = onCopy,
-        contentDescription = stringResource(id = R.string.code_block_copy),
-        tint = actionTextColor,
-        hapticsEnabled = hapticsEnabled
-    )
+    if (justCopied) {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            me.lucid.domchat.ui.motion.AnimatedCheckmarkPath(
+                modifier = Modifier.size(15.dp),
+                color = Color(0xFF34C759),
+                strokeWidth = 2.dp,
+            )
+        }
+    } else {
+        CodeBlockActionButton(
+            icon = Icons.Rounded.ContentCopy,
+            onClick = {
+                justCopied = true
+                onCopy()
+            },
+            contentDescription = stringResource(id = R.string.code_block_copy),
+            tint = actionTextColor,
+            hapticsEnabled = hapticsEnabled
+        )
+    }
     if (showPreview) {
         CodeBlockActionButton(
             icon = Icons.Rounded.PlayArrow,

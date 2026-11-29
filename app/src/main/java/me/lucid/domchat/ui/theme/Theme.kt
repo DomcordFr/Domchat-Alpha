@@ -31,7 +31,7 @@ private val ExtendDarkColors = darkExtendColors()
 val LocalExtendColors = compositionLocalOf { ExtendLightColors }
 
 val LocalDarkMode = compositionLocalOf { false }
-val LocalCodeFontFamily = compositionLocalOf<FontFamily> { SfMonoFontFamily }
+val LocalCodeFontFamily = compositionLocalOf<FontFamily> { GeistMonoFontFamily }
 
 @Serializable
 enum class ColorMode {

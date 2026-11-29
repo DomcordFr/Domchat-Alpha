@@ -84,9 +84,12 @@ fun ChatMessageBranchSelector(
                     .size(16.dp)
             )
 
-            Text(
-                text = "${position + 1}/${versionIndices.size}",
-                style = MaterialTheme.typography.bodySmall
+            me.lucid.domchat.ui.motion.RollingCounterText(
+                count = position + 1,
+                formatter = { "$it/${versionIndices.size}" },
+                style = MaterialTheme.typography.bodySmall.copy(
+                    color = androidx.compose.material3.LocalContentColor.current
+                ),
             )
 
             Icon(

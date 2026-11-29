@@ -244,6 +244,8 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
         )
     }
 
+    var saveFlashCount by remember { mutableIntStateOf(0) }
+
     fun saveDraft() {
         val current = draftPreset ?: return
         val stamped = current.copy(updatedAt = System.currentTimeMillis())
@@ -252,6 +254,7 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
             newActiveId = normalizedDisplay.activeChatPresetId,
         )
         draftPreset = stamped
+        saveFlashCount++
         haptics.perform(HapticPattern.Success)
         toaster.show("Saved \"${stamped.name}\"", type = ToastType.Success)
     }
@@ -569,8 +572,22 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                 }
             }
 
-            // Active Preset unified black glassy SettingsGroup
+            // Active Preset unified black glassy SettingsGroup (flashes specular green on save!)
             Spacer(Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        me.lucid.domchat.ui.motion.run {
+                            Modifier.specularSweepOnTrigger(
+                                triggerKey = saveFlashCount,
+                                tint = Color(0xFF34C759),
+                                peakAlpha = 0.22f,
+                                durationMs = 600,
+                            )
+                        }
+                    )
+            ) {
             SettingsGroup(title = "Active Preset") {
                 val switcherArrowRotation by animateFloatAsState(
                     targetValue = if (showPresetSwitcher) 180f else 0f,
@@ -856,6 +873,7 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                     }
                 }
             }
+            }
                 }
             }
 
@@ -992,8 +1010,8 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                     BottomFadeChin(modifier = Modifier.align(Alignment.BottomCenter))
                 }
             } else {
-                // Sticky 4-tab bar: stays pinned on pure black right below top bar, never faded out!
-                val tabs = listOf("Prompts", "Regexes", "Samplers", "Export")
+                // Sticky 4-tab bar with gliding Liquid Glass pill thumb, never faded out!
+                val tabs = remember { listOf("Prompts", "Regexes", "Samplers", "Export") }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1001,54 +1019,13 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                         .padding(horizontal = 16.dp)
                         .padding(top = 10.dp, bottom = 10.dp),
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = PureBlack,
-                        border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(3.dp),
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            tabs.forEachIndexed { idx, label ->
-                                val isSelected = selectedTab == idx
-                                val tabShape = RoundedCornerShape(11.dp)
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(tabShape)
-                                        .background(if (isSelected) PureBlack else Color.Transparent)
-                                        .then(
-                                            if (isSelected) {
-                                                Modifier.border(1.dp, LiquidGlassTokens.SpecularBorderBrush, tabShape)
-                                            } else {
-                                                Modifier
-                                            }
-                                        )
-                                        .clickable {
-                                            haptics.perform(HapticPattern.Pop)
-                                            selectedTab = idx
-                                        }
-                                        .padding(vertical = 8.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = label,
-                                        fontSize = 12.sp,
-                                        lineHeight = 14.sp,
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                        color = if (isSelected) Color.White else Color.White.copy(alpha = 0.56f),
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    me.lucid.domchat.ui.motion.LiquidGlassSegmentedTabs(
+                        tabs = tabs,
+                        selectedIndex = selectedTab,
+                        onSelect = { selectedTab = it },
+                        height = 40.dp,
+                        fontSize = 12.sp,
+                    )
                 }
 
                 // Sliding AnimatedContent across all 4 tabs

@@ -381,7 +381,17 @@ fun SettingPersonaPage(vm: SettingVM = koinViewModel()) {
                     border = BorderStroke(borderWidth, borderBrush),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .animateItem()
                         .clip(cardShape)
+                        .then(
+                            me.lucid.domchat.ui.motion.run {
+                                Modifier.specularSweepOnTrigger(
+                                    triggerKey = if (isActive) persona.id else null,
+                                    peakAlpha = 0.16f,
+                                    durationMs = 560,
+                                )
+                            }
+                        )
                         .clickable {
                             if (!isActive) {
                                 setActive(persona.id)
@@ -393,13 +403,22 @@ fun SettingPersonaPage(vm: SettingVM = koinViewModel()) {
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            val avatarHaloWidth by animateDpAsState(
+                                targetValue = if (isActive) 1.5.dp else 0.5.dp,
+                                animationSpec = tween(220),
+                                label = "persona_avatar_halo",
+                            )
                             UIAvatar(
                                 name = persona.name,
                                 value = persona.avatar,
                                 modifier = Modifier
                                     .size(52.dp)
                                     .clip(CircleShape)
-                                    .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, CircleShape)
+                                    .border(
+                                        avatarHaloWidth,
+                                        if (isActive) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
+                                        CircleShape,
+                                    )
                             )
 
                             Spacer(modifier = Modifier.width(14.dp))

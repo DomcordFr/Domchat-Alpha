@@ -246,25 +246,25 @@ val GoogleSansCodeFontFamily: FontFamily = createVariableWeightFamily(R.font.goo
  * Instant cached FontFamily lookup for any built-in FontSource.
  */
 fun builtinFontFamilyFor(source: FontSource): FontFamily = when (source) {
-    FontSource.System, FontSource.SfPro -> SfProFontFamily
+    FontSource.System, FontSource.GeistSerif -> GeistSerifFontFamily
+    FontSource.SfPro -> SfProFontFamily
     FontSource.Geist -> GeistFontFamily
     FontSource.GoogleSans -> GoogleSansFontFamily
     FontSource.NewYork -> NewYorkFontFamily
-    FontSource.GeistSerif -> GeistSerifFontFamily
     FontSource.InstrumentSerif -> InstrumentSerifFontFamily
-    FontSource.SystemCode, FontSource.SfMono -> SfMonoFontFamily
-    FontSource.GeistMono -> GeistMonoFontFamily
+    FontSource.SystemCode, FontSource.GeistMono -> GeistMonoFontFamily
+    FontSource.SfMono -> SfMonoFontFamily
     FontSource.GoogleSansCode -> GoogleSansCodeFontFamily
-    FontSource.Custom -> SfProFontFamily
+    FontSource.Custom -> GeistSerifFontFamily
 }
 
 fun createTypography(fontFamily: FontFamily): Typography = buildDomChatTypography(fontFamily)
 
-// Default Typography uses SF Pro
-val Typography = createTypography(SfProFontFamily)
+// Default Typography uses Geist Serif (Heart)
+val Typography = createTypography(GeistSerifFontFamily)
 
-// Normal Typography uses SF Pro
-val TypographyNormal = createTypography(SfProFontFamily)
+// Normal Typography uses Geist Serif (Heart)
+val TypographyNormal = createTypography(GeistSerifFontFamily)
 
 /**
  * Create a FontFamily from FontConfig with proper variation settings.
@@ -281,14 +281,14 @@ fun rememberFontFamilyFromConfig(config: FontConfig): FontFamily {
         config.customAxes
     ) {
         when (config.fontSource) {
-            FontSource.System, FontSource.SfPro -> SfProFontFamily
+            FontSource.System, FontSource.GeistSerif -> GeistSerifFontFamily
+            FontSource.SfPro -> SfProFontFamily
             FontSource.Geist -> GeistFontFamily
             FontSource.GoogleSans -> GoogleSansFontFamily
             FontSource.NewYork -> NewYorkFontFamily
-            FontSource.GeistSerif -> GeistSerifFontFamily
             FontSource.InstrumentSerif -> InstrumentSerifFontFamily
-            FontSource.SystemCode, FontSource.SfMono -> SfMonoFontFamily
-            FontSource.GeistMono -> GeistMonoFontFamily
+            FontSource.SystemCode, FontSource.GeistMono -> GeistMonoFontFamily
+            FontSource.SfMono -> SfMonoFontFamily
             FontSource.GoogleSansCode -> GoogleSansCodeFontFamily
             FontSource.Custom -> {
                 // Custom font from file
@@ -318,12 +318,12 @@ fun rememberFontFamilyFromConfig(config: FontConfig): FontFamily {
                                 )
                             }
                         } else {
-                            SfProFontFamily
+                            GeistSerifFontFamily
                         }
                     } catch (e: Exception) {
-                        SfProFontFamily
+                        GeistSerifFontFamily
                     }
-                } ?: SfProFontFamily
+                } ?: GeistSerifFontFamily
             }
         }
     }

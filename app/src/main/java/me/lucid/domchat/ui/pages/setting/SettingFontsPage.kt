@@ -140,17 +140,17 @@ private data class BuiltinMonoFontOption(
 )
 
 private val BuiltinAppFontOptions = listOf(
-    BuiltinAppFontOption(FontSource.SfPro, "SF Pro", "Sans", isDefault = true),
+    BuiltinAppFontOption(FontSource.GeistSerif, "Geist Serif", "Serif", isDefault = true),
+    BuiltinAppFontOption(FontSource.SfPro, "SF Pro", "Sans"),
     BuiltinAppFontOption(FontSource.Geist, "Geist", "Sans"),
     BuiltinAppFontOption(FontSource.GoogleSans, "Google Sans", "Sans"),
     BuiltinAppFontOption(FontSource.NewYork, "New York", "Serif"),
-    BuiltinAppFontOption(FontSource.GeistSerif, "Geist Serif", "Serif"),
     BuiltinAppFontOption(FontSource.InstrumentSerif, "Instrument Serif", "Serif"),
 )
 
 private val BuiltinMonoFontOptions = listOf(
-    BuiltinMonoFontOption(FontSource.SfMono, "SF Mono", isDefault = true),
-    BuiltinMonoFontOption(FontSource.GeistMono, "Geist Mono"),
+    BuiltinMonoFontOption(FontSource.GeistMono, "Geist Mono", isDefault = true),
+    BuiltinMonoFontOption(FontSource.SfMono, "SF Mono"),
     BuiltinMonoFontOption(FontSource.GoogleSansCode, "Google Sans Code"),
 )
 
@@ -613,55 +613,17 @@ private fun AppFontSelectorSection(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Segmented Category Filter (All | Sans | Serif)
-            val categories = listOf("All (6)", "Sans (3)", "Serif (3)")
-            Surface(
-                shape = RoundedCornerShape(13.dp),
-                color = FontsPureBlack,
-                border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    categories.forEachIndexed { idx, label ->
-                        val active = categoryTab == idx
-                        val pillShape = RoundedCornerShape(10.dp)
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(pillShape)
-                                .background(FontsPureBlack)
-                                .then(
-                                    if (active) {
-                                        Modifier.border(0.85.dp, LiquidGlassTokens.SpecularBorderBrush, pillShape)
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .clickable {
-                                    if (!active) {
-                                        haptics.perform(HapticPattern.Pop)
-                                        categoryTab = idx
-                                    }
-                                }
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = label,
-                                fontSize = 12.sp,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (active) Color.White else Color.White.copy(alpha = 0.56f),
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-            }
+            // Gliding Liquid Glass Category Filter (All | Sans | Serif)
+            val categories = remember { listOf("All (6)", "Sans (3)", "Serif (3)") }
+            me.lucid.domchat.ui.motion.LiquidGlassSegmentedTabs(
+                tabs = categories,
+                selectedIndex = categoryTab,
+                onSelect = { categoryTab = it },
+                height = 38.dp,
+                fontSize = 12.sp,
+                containerCornerRadius = 13.dp,
+                thumbCornerRadius = 10.dp,
+            )
 
             // Smooth horizontal slide between All / Sans / Serif
             AnimatedContent(
@@ -754,7 +716,7 @@ private fun AppFontSelectorSection(
             config.customFontPath?.let { fontManager.deleteFont(it) }
             onConfigChange(
                 config.copy(
-                    fontSource = FontSource.SfPro,
+                    fontSource = FontSource.GeistSerif,
                     customFontPath = null,
                     customFontName = null,
                     customAxes = emptyList(),
@@ -1012,7 +974,7 @@ private fun CodeFontSelectorSection(
             config.customFontPath?.let { fontManager.deleteFont(it) }
             onConfigChange(
                 config.copy(
-                    fontSource = FontSource.SfMono,
+                    fontSource = FontSource.GeistMono,
                     customFontPath = null,
                     customFontName = null,
                     customAxes = emptyList(),

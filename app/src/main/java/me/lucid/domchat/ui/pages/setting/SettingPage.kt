@@ -1,7 +1,23 @@
 package me.lucid.domchat.ui.pages.setting
 
 import me.lucid.domchat.ui.theme.appFieldColors
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.unit.sp
+import me.lucid.domchat.data.datastore.FontSource
+import me.lucid.domchat.ui.modifier.fadeEdges
+import me.lucid.domchat.ui.motion.EntranceDirection
+import me.lucid.domchat.ui.motion.LocalMotionPolicy
+import me.lucid.domchat.ui.motion.entrance
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.BorderStroke
@@ -100,9 +116,38 @@ fun SettingPage(
     val settings by vm.settings.collectAsStateWithLifecycle()
     val lazyListState = rememberLazyListState()
     val haptics = rememberPremiumHaptics()
+    val motionPolicy = LocalMotionPolicy.current
     val context = LocalContext.current
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val mainItemPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
+
+    // Live active status badges for Settings Hub rows
+    val disp = settings.displaySetting
+    val activeFontBadge = remember(disp.fontSettings) {
+        if (disp.fontSettings.usePhoneSystemFont) "System"
+        else when (disp.fontSettings.headerFont.fontSource) {
+            FontSource.Custom -> disp.fontSettings.headerFont.customFontName?.take(12) ?: "Custom"
+            FontSource.SfPro -> "SF Pro"
+            FontSource.Geist -> "Geist"
+            FontSource.GoogleSans -> "Google Sans"
+            FontSource.NewYork -> "New York"
+            FontSource.InstrumentSerif -> "Instrument"
+            else -> "Geist Serif"
+        }
+    }
+    val activePresetBadge = remember(disp.chatPresets, disp.activeChatPresetId) {
+        disp.chatPresets.firstOrNull { it.id == disp.activeChatPresetId }?.name?.take(14) ?: "Default"
+    }
+    fun liveBadgeFor(target: Screen): String? = when (target) {
+        Screen.SettingPersonas -> disp.personas.size.takeIf { it > 0 }?.let { "$it" }
+        Screen.SettingJanitor -> disp.followedJanitorCreators.size.takeIf { it > 0 }?.let { "$it following" }
+        Screen.CharacterHub -> settings.assistants.size.takeIf { it > 0 }?.let { "$it" }
+        Screen.SettingLorebooks -> settings.lorebooks.size.takeIf { it > 0 }?.let { "$it" }
+        Screen.SettingPresets -> activePresetBadge
+        Screen.SettingFonts -> activeFontBadge
+        Screen.SettingProvider -> settings.providers.count { it.enabled }.takeIf { it > 0 }?.let { "$it active" }
+        else -> null
+    }
 
     val allSettings = remember {
         listOf(
@@ -285,14 +330,21 @@ fun SettingPage(
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
     ) { innerPadding ->
+        val canScrollBack by remember { derivedStateOf { lazyListState.canScrollBackward } }
+        val canScrollForward by remember { derivedStateOf { lazyListState.canScrollForward } }
+        val topFade by animateFloatAsState(if (canScrollBack) 1f else 0f, tween(200), label = "settings_top_fade")
+        val bottomFade by animateFloatAsState(if (canScrollForward) 1f else 0f, tween(200), label = "settings_bottom_fade")
+
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .fadeEdges(topProgress = topFade, bottomProgress = bottomFade, fadeHeight = 96f),
             state = lazyListState,
             contentPadding = innerPadding,
             verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             // Live Search Bar
-            item {
+            item(key = "settings_search_bar") {
                 val searchFieldShape = me.lucid.domchat.ui.theme.AppShapes.SearchField
                 Box(
                     modifier = Modifier
@@ -317,7 +369,11 @@ fun SettingPage(
                             )
                         },
                         trailingIcon = {
-                            if (searchQuery.isNotBlank()) {
+                            AnimatedVisibility(
+                                visible = searchQuery.isNotBlank(),
+                                enter = scaleIn(spring(dampingRatio = 0.68f, stiffness = 420f)) + fadeIn(tween(140)),
+                                exit = scaleOut(tween(110)) + fadeOut(tween(110)),
+                            ) {
                                 IconButton(onClick = { searchQuery = "" }) {
                                     Icon(Icons.Rounded.Close, contentDescription = "Clear")
                                 }
@@ -402,11 +458,21 @@ fun SettingPage(
                     "System & About"
                 )
 
-                categories.forEach { cat ->
+                categories.forEachIndexed { catIdx, cat ->
                     val itemsInCat = allSettings.filter { it.category == cat }
-                    item {
+                    item(key = "settings_cat_$cat") {
+                        Box(
+                            modifier = Modifier.entrance(
+                                key = "settings_hub_cat_$cat",
+                                motionPolicy = motionPolicy,
+                                from = EntranceDirection.UP,
+                                delayMs = catIdx * 34,
+                                distance = 16.dp,
+                            )
+                        ) {
                         SettingsGroup(title = cat) {
                             itemsInCat.forEach { item ->
+                                val badgeText = liveBadgeFor(item.target)
                                 SettingGroupItem(
                                     title = item.title,
                                     subtitle = item.subtitle,
@@ -427,12 +493,38 @@ fun SettingPage(
                                         }
                                     },
                                     trailing = {
-                                        Icon(
-                                            Icons.Rounded.ChevronRight,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp),
-                                            tint = Color.White.copy(alpha = 0.65f)
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            if (badgeText != null) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                                                        .background(Color(0xFF000000))
+                                                        .border(
+                                                            0.5.dp,
+                                                            me.lucid.domchat.ui.theme.LiquidGlassTokens.SpecularBorderSubtle,
+                                                            androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+                                                        )
+                                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                                ) {
+                                                    Text(
+                                                        text = badgeText,
+                                                        fontSize = 11.sp,
+                                                        color = Color.White.copy(alpha = 0.78f),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                            }
+                                            Icon(
+                                                Icons.Rounded.ChevronRight,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                                tint = Color.White.copy(alpha = 0.65f)
+                                            )
+                                        }
                                     },
                                     contentPadding = mainItemPadding,
                                     onClick = {
@@ -443,6 +535,7 @@ fun SettingPage(
                             }
 
 
+                        }
                         }
                     }
                 }

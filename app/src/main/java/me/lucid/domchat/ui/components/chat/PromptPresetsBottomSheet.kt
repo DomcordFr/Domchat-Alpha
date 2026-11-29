@@ -249,56 +249,20 @@ fun PromptPresetsBottomSheet(
                 onCloseClick = onDismissRequest,
             )
 
-            // Liquid Glass segmented tab bar
-            val tabShellShape = RoundedCornerShape(14.dp)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .chatPopoverGlass(shape = tabShellShape, isFrosted = isFrosted)
-                    .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                val tabs = listOf(
-                    "Presets",
-                    if (activeBlocks.isNotEmpty()) "Prompts (${activeBlocks.count { it.enabled }})" else "Prompts",
-                )
-                tabs.forEachIndexed { idx, label ->
-                    val isSelected = selectedTab == idx
-                    val pillShape = RoundedCornerShape(11.dp)
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .then(
-                                if (isSelected) {
-                                    Modifier.chatPopoverGlass(
-                                        shape = pillShape,
-                                        isFrosted = isFrosted,
-                                        highlighted = true,
-                                    )
-                                } else {
-                                    Modifier
-                                }
-                            )
-                            .clip(pillShape)
-                            .clickable {
-                                haptics.perform(HapticPattern.Pop)
-                                selectedTab = idx
-                            }
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = label,
-                            fontSize = 12.5.sp,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (isSelected) Color.White else Color.White.copy(alpha = 0.62f),
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
+            // Gliding Liquid Glass segmented tab bar
+            val tabs = listOf(
+                "Presets",
+                if (activeBlocks.isNotEmpty()) "Prompts (${activeBlocks.count { it.enabled }})" else "Prompts",
+            )
+            me.lucid.domchat.ui.motion.LiquidGlassSegmentedTabs(
+                tabs = tabs,
+                selectedIndex = selectedTab,
+                onSelect = { selectedTab = it },
+                height = 40.dp,
+                fontSize = 12.5.sp,
+                containerColor = Color(0xFF000000).copy(alpha = 0.25f),
+                useSubtleHighlightFill = true,
+            )
 
             // Direction-aware horizontal sliding tab transition
             AnimatedContent(

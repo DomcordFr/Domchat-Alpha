@@ -210,28 +210,31 @@ private fun AppToastItem(
     val unlockThresholdPx = with(density) { 80.dp.toPx() }
     val screenWidthPx = with(density) { 800.dp.toPx() }
     
-    // All animation state - manual control
+    // Dynamic Island pill animation state
     val offsetX = remember { Animatable(0f) }
-    val offsetY = remember { Animatable(-200f) } // Start above screen
-    val scale = remember { Animatable(0.8f) }
+    val offsetY = remember { Animatable(-120f) } // Start tucked cleanly above status bar
+    val scaleXAnim = remember { Animatable(0.72f) }
+    val scaleYAnim = remember { Animatable(0.84f) }
     val alpha = remember { Animatable(0f) }
     var isUnlocked by remember { mutableStateOf(false) }
     var isFlying by remember { mutableStateOf(false) }
     var isDismissed by remember { mutableStateOf(false) }
-    
-    // Entry animation
+
+    // Entry animation: Dynamic Island horizontal bloom + vertical spring settle
     LaunchedEffect(Unit) {
-        launch { offsetY.animateTo(0f, spring(dampingRatio = 0.6f, stiffness = 300f)) }
-        launch { scale.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 300f)) }
-        launch { alpha.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 300f)) }
+        launch { offsetY.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 380f)) }
+        launch { scaleXAnim.animateTo(1f, spring(dampingRatio = 0.68f, stiffness = 360f)) }
+        launch { scaleYAnim.animateTo(1f, spring(dampingRatio = 0.74f, stiffness = 400f)) }
+        launch { alpha.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = 420f)) }
     }
-    
+
     val dismissWithAnimation = {
         if (!isFlying && !isDismissed) {
             scope.launch {
-                launch { offsetY.animateTo(-200f, spring(dampingRatio = 1f, stiffness = 500f)) }
-                launch { scale.animateTo(0.8f, spring(dampingRatio = 1f, stiffness = 500f)) }
-                launch { alpha.animateTo(0f, spring(dampingRatio = 1f, stiffness = 500f)) }
+                launch { offsetY.animateTo(-120f, spring(dampingRatio = 0.95f, stiffness = 520f)) }
+                launch { scaleXAnim.animateTo(0.74f, spring(dampingRatio = 0.95f, stiffness = 520f)) }
+                launch { scaleYAnim.animateTo(0.84f, spring(dampingRatio = 0.95f, stiffness = 520f)) }
+                launch { alpha.animateTo(0f, spring(dampingRatio = 1f, stiffness = 520f)) }
                 delay(200)
                 isDismissed = true
                 onDismiss()
@@ -273,8 +276,8 @@ private fun AppToastItem(
             modifier = modifier
                 .offset { IntOffset(offsetX.value.roundToInt(), offsetY.value.roundToInt()) }
                 .graphicsLayer {
-                    scaleX = scale.value
-                    scaleY = scale.value
+                    scaleX = scaleXAnim.value
+                    scaleY = scaleYAnim.value
                     this.alpha = alpha.value
                 }
                 .pointerInput(Unit) {
@@ -344,45 +347,74 @@ private fun ToastContent(
     var isExpanded by remember { mutableStateOf(false) }
     val isLongMessage = toast.message.length > 80
 
+    var sweepTrigger by remember(toast.id) { mutableStateOf(false) }
+    LaunchedEffect(toast.id) {
+        delay(90)
+        sweepTrigger = true
+    }
+
+    val pillShape = if (isExpanded) RoundedCornerShape(22.dp) else RoundedCornerShape(26.dp)
     Surface(
-        shape = me.lucid.domchat.ui.theme.AppShapes.Dialog,
-        color = containerColor,
+        shape = pillShape,
+        color = Color(0xFF000000),
         contentColor = contentColor,
         tonalElevation = 0.dp,
         border = androidx.compose.foundation.BorderStroke(
-            width = 0.5.dp,
+            width = 0.65.dp,
             brush = if (isRestartToast || toast.type == ToastType.Success) {
-                androidx.compose.ui.graphics.SolidColor(Color(0xFF34C759).copy(alpha = 0.5f))
+                androidx.compose.ui.graphics.SolidColor(Color(0xFF34C759).copy(alpha = 0.55f))
+            } else if (toast.type == ToastType.Error) {
+                androidx.compose.ui.graphics.SolidColor(Color(0xFFFF453A).copy(alpha = 0.55f))
             } else {
-                me.lucid.domchat.ui.theme.LiquidGlassTokens.SpecularBorderSubtle
+                me.lucid.domchat.ui.theme.LiquidGlassTokens.SpecularBorderBrush
             }
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = 18.dp)
             .animateContentSize(
                 animationSpec = spring(
-                    dampingRatio = 0.7f,
-                    stiffness = 300f
+                    dampingRatio = 0.78f,
+                    stiffness = 340f
                 )
             )
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    me.lucid.domchat.ui.motion.run {
+                        Modifier.specularSweepOnTrigger(
+                            triggerKey = sweepTrigger,
+                            tint = contentColor,
+                            peakAlpha = 0.14f,
+                            durationMs = 520,
+                        )
+                    }
+                )
+        ) {
         Row(
             modifier = Modifier.padding(
-                start = 20.dp,
-                end = if (isLongMessage && !isExpanded) 8.dp else 20.dp,
-                top = 14.dp,
-                bottom = 14.dp
+                start = 18.dp,
+                end = if (isLongMessage && !isExpanded) 10.dp else 18.dp,
+                top = 12.dp,
+                bottom = 12.dp
             ),
             verticalAlignment = if (isExpanded) Alignment.Top else Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(11.dp)
         ) {
-            // Icon
-            if (icon != null) {
+            // Animated checkmark draw for Success, crisp icon otherwise
+            if (toast.type == ToastType.Success) {
+                me.lucid.domchat.ui.motion.AnimatedCheckmarkPath(
+                    modifier = Modifier.size(18.dp),
+                    color = contentColor,
+                    strokeWidth = 2.2.dp,
+                )
+            } else if (icon != null) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(19.dp),
                     tint = contentColor
                 )
             }
@@ -433,6 +465,7 @@ private fun ToastContent(
                     }
                 }
             }
+        }
         }
     }
 }

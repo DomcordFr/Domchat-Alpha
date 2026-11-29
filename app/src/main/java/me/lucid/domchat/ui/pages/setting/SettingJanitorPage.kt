@@ -1811,7 +1811,7 @@ private fun JanitorCharacterInspectorSheet(
                     ) {
                         AnimatedContent(
                             targetState = importStatus,
-                            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(150)) },
+                            transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(140)) },
                             label = "ImportButtonContent",
                         ) { status ->
                             when (status) {
@@ -1820,11 +1820,10 @@ private fun JanitorCharacterInspectorSheet(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = "Imported",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(20.dp),
+                                        me.lucid.domchat.ui.motion.AnimatedCheckmarkPath(
+                                            modifier = Modifier.size(19.dp),
+                                            color = Color.White,
+                                            strokeWidth = 2.4.dp,
                                         )
                                         Text("Imported!", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.White)
                                     }
@@ -1845,11 +1844,17 @@ private fun JanitorCharacterInspectorSheet(
                                 }
                                 else -> {
                                     if (isImporting) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(22.dp),
-                                            color = Color.Black,
-                                            strokeWidth = 2.5.dp
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(9.dp)
+                                        ) {
+                                            me.lucid.domchat.ui.motion.OrbitalStatusRing(
+                                                modifier = Modifier.size(18.dp),
+                                                strokeWidth = 2.dp,
+                                                color = Color.Black,
+                                            )
+                                            Text("Importing...", fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = Color.Black)
+                                        }
                                     } else {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,

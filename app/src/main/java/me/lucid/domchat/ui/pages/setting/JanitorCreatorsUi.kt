@@ -223,56 +223,15 @@ internal fun JanitorHubMainTabBar(
     onSelectTab: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val haptics = rememberPremiumHaptics()
     val mainHubTabs = remember { listOf("Bots", "Creators", "Following") }
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = JaiPureBlack,
-        border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            mainHubTabs.forEachIndexed { idx, label ->
-                val isSelected = selectedTab == idx
-                val pillShape = RoundedCornerShape(11.dp)
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(pillShape)
-                        .background(if (isSelected) JaiPureBlack else Color.Transparent)
-                        .then(
-                            if (isSelected) {
-                                Modifier.border(0.85.dp, LiquidGlassTokens.SpecularBorderBrush, pillShape)
-                            } else {
-                                Modifier
-                            }
-                        )
-                        .clickable {
-                            if (!isSelected) {
-                                haptics.perform(HapticPattern.Pop)
-                                onSelectTab(idx)
-                            }
-                        }
-                        .padding(vertical = 9.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        fontSize = 12.5.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSelected) Color.White else Color.White.copy(alpha = 0.56f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-    }
+    me.lucid.domchat.ui.motion.LiquidGlassSegmentedTabs(
+        tabs = mainHubTabs,
+        selectedIndex = selectedTab,
+        onSelect = onSelectTab,
+        modifier = modifier,
+        height = 42.dp,
+        fontSize = 12.5.sp,
+    )
 }
 
 /**
