@@ -378,7 +378,7 @@ fun RichHtmlCard(
                     },
                 )
 
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = measuredHeightPx <= 0,
                     enter = fadeIn(tween(120)),
                     exit = fadeOut(tween(220)),
