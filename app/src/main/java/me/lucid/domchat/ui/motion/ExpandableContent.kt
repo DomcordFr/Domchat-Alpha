@@ -31,11 +31,11 @@ internal fun MotionPolicy.sectionExpandEnter(): EnterTransition {
             expandFrom = Alignment.Top,
             animationSpec = sectionVerticalSpring(),
         ) + scaleIn(
-            initialScale = 0.975f,
+            initialScale = 0.96f,
             transformOrigin = TransformOrigin(0.5f, 0f),
-            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+            animationSpec = tween(durationMillis = 440, easing = FastOutSlowInEasing),
         ) + fadeIn(
-            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+            animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
         )
     }
 }
@@ -46,13 +46,13 @@ internal fun MotionPolicy.sectionExpandExit(): ExitTransition {
     } else {
         shrinkVertically(
             shrinkTowards = Alignment.Top,
-            animationSpec = sectionVerticalSpring(),
+            animationSpec = sectionVerticalCollapseSpring(),
         ) + scaleOut(
-            targetScale = 0.975f,
+            targetScale = 0.96f,
             transformOrigin = TransformOrigin(0.5f, 0f),
-            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+            animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
         ) + fadeOut(
-            animationSpec = tween(durationMillis = 150),
+            animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
         )
     }
 }
@@ -74,6 +74,11 @@ fun ExpandableContent(
 }
 
 private fun sectionVerticalSpring() = spring<IntSize>(
-    dampingRatio = 0.86f,
-    stiffness = 340f,
+    dampingRatio = 0.92f,
+    stiffness = 140f,
+)
+
+private fun sectionVerticalCollapseSpring() = spring<IntSize>(
+    dampingRatio = 0.92f,
+    stiffness = 175f,
 )

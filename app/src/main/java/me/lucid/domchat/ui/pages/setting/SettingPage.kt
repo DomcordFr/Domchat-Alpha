@@ -121,34 +121,6 @@ fun SettingPage(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val mainItemPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
 
-    // Live active status badges for Settings Hub rows
-    val disp = settings.displaySetting
-    val activeFontBadge = remember(disp.fontSettings) {
-        if (disp.fontSettings.usePhoneSystemFont) "System"
-        else when (disp.fontSettings.headerFont.fontSource) {
-            FontSource.Custom -> disp.fontSettings.headerFont.customFontName?.take(12) ?: "Custom"
-            FontSource.SfPro -> "SF Pro"
-            FontSource.Geist -> "Geist"
-            FontSource.GoogleSans -> "Google Sans"
-            FontSource.NewYork -> "New York"
-            FontSource.InstrumentSerif -> "Instrument"
-            else -> "Geist Serif"
-        }
-    }
-    val activePresetBadge = remember(disp.chatPresets, disp.activeChatPresetId) {
-        disp.chatPresets.firstOrNull { it.id == disp.activeChatPresetId }?.name?.take(14) ?: "Default"
-    }
-    fun liveBadgeFor(target: Screen): String? = when (target) {
-        Screen.SettingPersonas -> disp.personas.size.takeIf { it > 0 }?.let { "$it" }
-        Screen.SettingJanitor -> disp.followedJanitorCreators.size.takeIf { it > 0 }?.let { "$it following" }
-        Screen.CharacterHub -> settings.assistants.size.takeIf { it > 0 }?.let { "$it" }
-        Screen.SettingLorebooks -> settings.lorebooks.size.takeIf { it > 0 }?.let { "$it" }
-        Screen.SettingPresets -> activePresetBadge
-        Screen.SettingFonts -> activeFontBadge
-        Screen.SettingProvider -> settings.providers.count { it.enabled }.takeIf { it > 0 }?.let { "$it active" }
-        else -> null
-    }
-
     val allSettings = remember {
         listOf(
             // Roleplay & Characters
@@ -467,13 +439,12 @@ fun SettingPage(
                                 key = "settings_hub_cat_$cat",
                                 motionPolicy = motionPolicy,
                                 from = EntranceDirection.UP,
-                                delayMs = catIdx * 34,
-                                distance = 16.dp,
+                                delayMs = catIdx * 55,
+                                distance = 18.dp,
                             )
                         ) {
                         SettingsGroup(title = cat) {
                             itemsInCat.forEach { item ->
-                                val badgeText = liveBadgeFor(item.target)
                                 SettingGroupItem(
                                     title = item.title,
                                     subtitle = item.subtitle,
@@ -494,38 +465,12 @@ fun SettingPage(
                                         }
                                     },
                                     trailing = {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            if (badgeText != null) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-                                                        .background(Color(0xFF000000))
-                                                        .border(
-                                                            0.5.dp,
-                                                            me.lucid.domchat.ui.theme.LiquidGlassTokens.SpecularBorderSubtle,
-                                                            androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-                                                        )
-                                                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                                                ) {
-                                                    Text(
-                                                        text = badgeText,
-                                                        fontSize = 11.sp,
-                                                        color = Color.White.copy(alpha = 0.78f),
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                }
-                                            }
-                                            Icon(
-                                                Icons.Rounded.ChevronRight,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp),
-                                                tint = Color.White.copy(alpha = 0.65f)
-                                            )
-                                        }
+                                        Icon(
+                                            Icons.Rounded.ChevronRight,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                            tint = Color.White.copy(alpha = 0.65f)
+                                        )
                                     },
                                     contentPadding = mainItemPadding,
                                     onClick = {

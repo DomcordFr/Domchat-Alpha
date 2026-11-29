@@ -653,25 +653,25 @@ internal fun AnimatedFollowButton(
     val haptics = rememberPremiumHaptics()
     var bounceTrigger by remember { mutableIntStateOf(0) }
     val scale by animateFloatAsState(
-        targetValue = if (bounceTrigger % 2 == 1) 0.93f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        targetValue = if (bounceTrigger % 2 == 1) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 200f),
         label = "follow_bounce",
     )
     LaunchedEffect(bounceTrigger) {
         if (bounceTrigger % 2 == 1) {
-            delay(110)
+            delay(180)
             bounceTrigger++
         }
     }
 
     val bgColor by animateColorAsState(
         targetValue = if (isFollowing) JaiPureBlack else Color.White,
-        animationSpec = tween(240, easing = FastOutSlowInEasing),
+        animationSpec = tween(540, easing = FastOutSlowInEasing),
         label = "follow_bg",
     )
     val contentColor by animateColorAsState(
         targetValue = if (isFollowing) Color.White else JaiPureBlack,
-        animationSpec = tween(240, easing = FastOutSlowInEasing),
+        animationSpec = tween(540, easing = FastOutSlowInEasing),
         label = "follow_fg",
     )
 
@@ -684,7 +684,7 @@ internal fun AnimatedFollowButton(
         shape = JaiActionBtnShape,
         color = bgColor,
         border = BorderStroke(
-            width = if (isFollowing) 0.95.dp else 0.5.dp,
+            width = if (isFollowing) 0.85.dp else 0.5.dp,
             brush = if (isFollowing) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
         ),
         modifier = modifier
@@ -694,14 +694,14 @@ internal fun AnimatedFollowButton(
                 triggerKey = isFollowing,
                 tint = if (isFollowing) Color.White else Color.Black,
                 peakAlpha = 0.22f,
-                durationMs = 460,
+                durationMs = 780,
             ),
     ) {
         AnimatedContent(
             targetState = isFollowing,
             transitionSpec = {
-                (fadeIn(tween(200)) + slideInHorizontally(spring(0.82f, 420f)) { if (targetState) it / 4 else -it / 4 }) togetherWith
-                    (fadeOut(tween(140)) + slideOutHorizontally(tween(140)) { if (targetState) -it / 4 else it / 4 })
+                (fadeIn(tween(380, easing = FastOutSlowInEasing)) + slideInHorizontally(spring(0.86f, 200f)) { if (targetState) it / 4 else -it / 4 }) togetherWith
+                    (fadeOut(tween(260, easing = FastOutSlowInEasing)) + slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { if (targetState) -it / 4 else it / 4 })
             },
             label = "follow_btn_content",
         ) { following ->
@@ -718,7 +718,7 @@ internal fun AnimatedFollowButton(
                         modifier = Modifier.size(if (compact) 14.dp else 16.dp),
                         color = contentColor,
                         strokeWidth = 2.dp,
-                        durationMs = 300,
+                        durationMs = 520,
                     )
                 } else {
                     Icon(
@@ -743,8 +743,8 @@ internal fun AnimatedFollowButton(
 
 /**
  * Agency-grade animated Block / Blocked button:
- * - Solid red -> deep crimson transition
- * - Symmetrical specular border-lock trace drawing smoothly around the pill when blocked
+ * - Smooth, unhurried solid red <-> deep crimson transition matching Follow & Import pacing
+ * - Clean diagonal glass sheen sweep that fades completely away (normal subtle glassy border only)
  */
 @Composable
 internal fun AnimatedBlockButton(
@@ -756,26 +756,20 @@ internal fun AnimatedBlockButton(
     val haptics = rememberPremiumHaptics()
     var bounceTrigger by remember { mutableIntStateOf(0) }
     val scale by animateFloatAsState(
-        targetValue = if (bounceTrigger % 2 == 1) 0.93f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        targetValue = if (bounceTrigger % 2 == 1) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 200f),
         label = "block_bounce",
     )
     LaunchedEffect(bounceTrigger) {
         if (bounceTrigger % 2 == 1) {
-            delay(110)
+            delay(180)
             bounceTrigger++
         }
     }
 
-    val lockTrace by animateFloatAsState(
-        targetValue = if (isBlocked) 1f else 0f,
-        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
-        label = "block_border_lock_trace",
-    )
-
     val bgColor by animateColorAsState(
-        targetValue = if (isBlocked) Color(0xFF9F1212) else JaiSolidRed,
-        animationSpec = tween(240),
+        targetValue = if (isBlocked) Color(0xFF8C1111) else JaiSolidRed,
+        animationSpec = tween(540, easing = FastOutSlowInEasing),
         label = "block_bg",
     )
 
@@ -794,70 +788,40 @@ internal fun AnimatedBlockButton(
             .specularSweepOnTrigger(
                 triggerKey = isBlocked,
                 tint = Color.White,
-                peakAlpha = 0.20f,
-                durationMs = 420,
+                peakAlpha = 0.24f,
+                durationMs = 780,
             ),
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            // Symmetrical top-center -> bottom-center specular rim lock trace
-            if (lockTrace > 0.01f) {
-                androidx.compose.foundation.Canvas(modifier = Modifier.matchParentSize()) {
-                    val strokeW = 1.4.dp.toPx()
-                    val half = strokeW / 2f
-                    val corner = 12.dp.toPx()
-                    val w = size.width - strokeW
-                    val h = size.height - strokeW
-                    val topHalf = (w / 2f) * (lockTrace * 2.2f).coerceIn(0f, 1f)
-                    val sideFrac = ((lockTrace - 0.35f) / 0.40f).coerceIn(0f, 1f)
-                    val botFrac = ((lockTrace - 0.70f) / 0.30f).coerceIn(0f, 1f)
-                    val rimColor = Color.White.copy(alpha = 0.72f * lockTrace)
-                    // Top symmetrical rays
-                    drawLine(rimColor, Offset(size.width / 2f, half), Offset(size.width / 2f - topHalf, half), strokeW)
-                    drawLine(rimColor, Offset(size.width / 2f, half), Offset(size.width / 2f + topHalf, half), strokeW)
-                    // Left & right downward rays
-                    if (sideFrac > 0f) {
-                        drawLine(rimColor, Offset(half, half + corner * 0.35f), Offset(half, half + h * sideFrac), strokeW)
-                        drawLine(rimColor, Offset(size.width - half, half + corner * 0.35f), Offset(size.width - half, half + h * sideFrac), strokeW)
-                    }
-                    // Bottom closing rays
-                    if (botFrac > 0f) {
-                        val botLen = (w / 2f) * botFrac
-                        drawLine(rimColor, Offset(half, size.height - half), Offset(half + botLen, size.height - half), strokeW)
-                        drawLine(rimColor, Offset(size.width - half, size.height - half), Offset(size.width - half - botLen, size.height - half), strokeW)
-                    }
-                }
-            }
-            AnimatedContent(
-                targetState = isBlocked,
-                transitionSpec = {
-                    (fadeIn(tween(180)) + slideInHorizontally(spring(0.82f, 420f)) { if (targetState) it / 4 else -it / 4 }) togetherWith
-                        (fadeOut(tween(140)) + slideOutHorizontally(tween(140)) { if (targetState) -it / 4 else it / 4 })
-                },
-                label = "block_btn_content",
-            ) { blocked ->
-                Row(
-                    modifier = Modifier.padding(
-                        horizontal = if (compact) 11.dp else 14.dp,
-                        vertical = if (compact) 7.dp else 10.dp,
-                    ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Block,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(if (compact) 14.dp else 16.dp),
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        text = if (blocked) "Blocked" else "Block",
-                        fontSize = if (compact) 11.5.sp else 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                    )
-                }
+        AnimatedContent(
+            targetState = isBlocked,
+            transitionSpec = {
+                (fadeIn(tween(380, easing = FastOutSlowInEasing)) + slideInHorizontally(spring(0.86f, 200f)) { if (targetState) it / 4 else -it / 4 }) togetherWith
+                    (fadeOut(tween(260, easing = FastOutSlowInEasing)) + slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { if (targetState) -it / 4 else it / 4 })
+            },
+            label = "block_btn_content",
+        ) { blocked ->
+            Row(
+                modifier = Modifier.padding(
+                    horizontal = if (compact) 11.dp else 14.dp,
+                    vertical = if (compact) 7.dp else 10.dp,
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Block,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(if (compact) 14.dp else 16.dp),
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = if (blocked) "Blocked" else "Block",
+                    fontSize = if (compact) 11.5.sp else 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                )
             }
         }
     }
@@ -958,7 +922,7 @@ internal fun JanitorCreatorsTab(
                 top = topPadding + 28.dp,
                 bottom = bottomPadding + 120.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             // Unified non-sticky header: 3 Hub Tabs -> Search Bar -> Browse | Blocked sub-tabs
             item(key = "creators_unified_header") {
@@ -990,7 +954,7 @@ internal fun JanitorCreatorsTab(
                             .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, AppShapes.SearchField),
                     )
 
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(20.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1443,7 +1407,7 @@ internal fun JanitorFollowingTab(
                             .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, AppShapes.SearchField),
                     )
 
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(20.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),

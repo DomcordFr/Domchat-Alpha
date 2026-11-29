@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastForEachIndexed
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.uuid.Uuid
@@ -208,7 +209,7 @@ fun MessageRegexSettingsCard(
         Column(
             modifier = Modifier
                 .padding(16.dp)
-                .animateContentSize(animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f)),
+                .animateContentSize(animationSpec = spring(dampingRatio = 0.90f, stiffness = 155f)),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -336,7 +337,10 @@ fun MessageRegexSettingsCard(
                         val isFresh = regex.id == lastAddedRegexId
                         var revealed by remember(regex.id) { mutableStateOf(!isFresh) }
                         LaunchedEffect(regex.id) {
-                            if (!revealed) revealed = true
+                            if (!revealed) {
+                                delay(24)
+                                revealed = true
+                            }
                         }
                         ExpandableContent(visible = revealed) {
                             RegexEditorCard(

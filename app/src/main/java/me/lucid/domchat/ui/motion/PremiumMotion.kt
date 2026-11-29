@@ -151,7 +151,7 @@ fun LiquidGlassSegmentedTabs(
             val tabWidth = maxWidth / tabs.size
             val thumbOffset by animateDpAsState(
                 targetValue = tabWidth * safeIndex,
-                animationSpec = spring(dampingRatio = 0.80f, stiffness = 420f),
+                animationSpec = spring(dampingRatio = 0.86f, stiffness = 190f),
                 label = "liquid_glass_tab_thumb_x",
             )
 
@@ -178,7 +178,7 @@ fun LiquidGlassSegmentedTabs(
                     val isSelected = idx == safeIndex
                     val textColor by animateColorAsState(
                         targetValue = if (isSelected) Color.White else Color.White.copy(alpha = 0.56f),
-                        animationSpec = tween(180),
+                        animationSpec = tween(320),
                         label = "tab_label_color_$idx",
                     )
                     Box(
@@ -229,10 +229,10 @@ fun RollingCounterText(
         targetState = count,
         transitionSpec = {
             val increasing = targetState >= initialState
-            (slideInVertically(spring(dampingRatio = 0.82f, stiffness = 460f)) { if (increasing) it / 2 else -it / 2 } +
-                fadeIn(tween(150))) togetherWith
-                (slideOutVertically(spring(dampingRatio = 0.86f, stiffness = 460f)) { if (increasing) -it / 2 else it / 2 } +
-                    fadeOut(tween(120)))
+            (slideInVertically(spring(dampingRatio = 0.86f, stiffness = 220f)) { if (increasing) it / 2 else -it / 2 } +
+                fadeIn(tween(280))) togetherWith
+                (slideOutVertically(spring(dampingRatio = 0.88f, stiffness = 240f)) { if (increasing) -it / 2 else it / 2 } +
+                    fadeOut(tween(220)))
         },
         label = "rolling_counter_text",
         modifier = modifier,
@@ -253,7 +253,7 @@ fun AnimatedCheckmarkPath(
     modifier: Modifier = Modifier,
     color: Color = Color.White,
     strokeWidth: Dp = 2.2.dp,
-    durationMs: Int = 340,
+    durationMs: Int = 520,
 ) {
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
@@ -307,7 +307,7 @@ fun OrbitalStatusRing(
     modifier: Modifier = Modifier,
     strokeWidth: Dp = 1.5.dp,
     color: Color = Color.White,
-    durationMs: Int = 1250,
+    durationMs: Int = 1650,
 ) {
     val infinite = rememberInfiniteTransition(label = "orbital_status_ring")
     val angle by infinite.animateFloat(
@@ -345,7 +345,7 @@ fun Modifier.specularSweepOnTrigger(
     triggerKey: Any?,
     tint: Color = Color.White,
     peakAlpha: Float = 0.16f,
-    durationMs: Int = 560,
+    durationMs: Int = 780,
 ): Modifier = composed {
     val progress = remember { Animatable(2f) }
     var initialized by remember { mutableStateOf(false) }

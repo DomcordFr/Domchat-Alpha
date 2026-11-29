@@ -1062,31 +1062,47 @@ private fun AppStorageHeroCard(
             }
             AnimatedVisibility(
                 visible = !snapshot.isScanning,
-                enter = fadeIn(tween(300)) + expandVertically(spring(dampingRatio = 0.85f, stiffness = 300f)),
-                exit = fadeOut(tween(200)) + shrinkVertically(spring(dampingRatio = 0.85f, stiffness = 300f))
+                enter = fadeIn(tween(420)) + expandVertically(
+                    expandFrom = Alignment.Top,
+                    animationSpec = spring(dampingRatio = 0.92f, stiffness = 145f),
+                ),
+                exit = fadeOut(tween(280)) + shrinkVertically(
+                    shrinkTowards = Alignment.Top,
+                    animationSpec = spring(dampingRatio = 0.92f, stiffness = 175f),
+                )
             ) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    StorageStatPill(
-                        text = stringResource(
-                            R.string.setting_chat_storage_stat_app,
-                            snapshot.appBytes.fileSizeToString()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        StorageStatPill(
+                            text = stringResource(
+                                R.string.setting_chat_storage_stat_app,
+                                snapshot.appBytes.fileSizeToString()
+                            ),
+                            modifier = Modifier.weight(1f, fill = false),
                         )
-                    )
-                    StorageStatPill(
-                        text = stringResource(
-                            R.string.setting_chat_storage_stat_data,
-                            snapshot.dataBytes.fileSizeToString()
+                        StorageStatPill(
+                            text = stringResource(
+                                R.string.setting_chat_storage_stat_data,
+                                snapshot.dataBytes.fileSizeToString()
+                            ),
+                            modifier = Modifier.weight(1f, fill = false),
                         )
-                    )
-                    StorageStatPill(
-                        text = stringResource(
-                            R.string.setting_chat_storage_stat_cache,
-                            snapshot.cacheBytes.fileSizeToString()
+                        StorageStatPill(
+                            text = stringResource(
+                                R.string.setting_chat_storage_stat_cache,
+                                snapshot.cacheBytes.fileSizeToString()
+                            ),
+                            modifier = Modifier.weight(1f, fill = false),
                         )
-                    )
+                    }
                     if (chatSummary.overview.duplicateSizeBytes > 0L) {
                         StorageStatPill(
                             text = stringResource(
@@ -1105,8 +1121,10 @@ private fun AppStorageHeroCard(
 @Composable
 private fun StorageStatPill(
     text: String,
+    modifier: Modifier = Modifier,
 ) {
     Surface(
+        modifier = modifier,
         shape = CircleShape,
         color = Color(0xFF000000),
         contentColor = if (LocalDarkMode.current) Color.White else Color(0xFFFFFFFF),
@@ -1114,9 +1132,12 @@ private fun StorageStatPill(
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelMedium,
             color = Color(0xFFFFFFFF),
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
         )
     }
 }

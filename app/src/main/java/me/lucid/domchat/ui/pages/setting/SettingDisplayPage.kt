@@ -349,11 +349,11 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                             enter = if (userToggledAdvanced) {
                                 expandVertically(
                                     expandFrom = Alignment.Top,
-                                    animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
-                                ) + fadeIn(tween(220)) + scaleIn(
-                                    initialScale = 0.98f,
+                                    animationSpec = spring(dampingRatio = 0.92f, stiffness = 140f),
+                                ) + fadeIn(tween(420)) + scaleIn(
+                                    initialScale = 0.96f,
                                     transformOrigin = TransformOrigin(0.5f, 0f),
-                                    animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
+                                    animationSpec = spring(dampingRatio = 0.92f, stiffness = 140f),
                                 )
                             } else {
                                 androidx.compose.animation.EnterTransition.None
@@ -361,11 +361,11 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                             exit = if (userToggledAdvanced) {
                                 shrinkVertically(
                                     shrinkTowards = Alignment.Top,
-                                    animationSpec = spring(dampingRatio = 0.90f, stiffness = 400f),
-                                ) + fadeOut(tween(150)) + scaleOut(
-                                    targetScale = 0.98f,
+                                    animationSpec = spring(dampingRatio = 0.92f, stiffness = 175f),
+                                ) + fadeOut(tween(300)) + scaleOut(
+                                    targetScale = 0.96f,
                                     transformOrigin = TransformOrigin(0.5f, 0f),
-                                    animationSpec = tween(150),
+                                    animationSpec = tween(300),
                                 )
                             } else {
                                 androidx.compose.animation.ExitTransition.None
@@ -423,12 +423,12 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                                     visible = uiIsGlass,
                                     enter = expandVertically(
                                         expandFrom = Alignment.Top,
-                                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
-                                    ) + fadeIn(tween(200)),
+                                        animationSpec = spring(dampingRatio = 0.92f, stiffness = 140f),
+                                    ) + fadeIn(tween(400)),
                                     exit = shrinkVertically(
                                         shrinkTowards = Alignment.Top,
-                                        animationSpec = spring(dampingRatio = 0.90f, stiffness = 400f),
-                                    ) + fadeOut(tween(140)),
+                                        animationSpec = spring(dampingRatio = 0.92f, stiffness = 175f),
+                                    ) + fadeOut(tween(280)),
                                 ) {
                                     glassSliderRow(
                                         label = "UI Glass Depth / Refraction",
@@ -451,12 +451,12 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                                     visible = uiIsGlass,
                                     enter = expandVertically(
                                         expandFrom = Alignment.Top,
-                                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
-                                    ) + fadeIn(tween(200)),
+                                        animationSpec = spring(dampingRatio = 0.92f, stiffness = 140f),
+                                    ) + fadeIn(tween(400)),
                                     exit = shrinkVertically(
                                         shrinkTowards = Alignment.Top,
-                                        animationSpec = spring(dampingRatio = 0.90f, stiffness = 400f),
-                                    ) + fadeOut(tween(140)),
+                                        animationSpec = spring(dampingRatio = 0.92f, stiffness = 175f),
+                                    ) + fadeOut(tween(280)),
                                 ) {
                                     glassSliderRow(
                                         label = "UI Glass Specular Highlight",
@@ -578,12 +578,12 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                                     visible = uiIsGlass,
                                     enter = expandVertically(
                                         expandFrom = Alignment.Top,
-                                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
-                                    ) + fadeIn(tween(200)),
+                                        animationSpec = spring(dampingRatio = 0.92f, stiffness = 140f),
+                                    ) + fadeIn(tween(400)),
                                     exit = shrinkVertically(
                                         shrinkTowards = Alignment.Top,
-                                        animationSpec = spring(dampingRatio = 0.90f, stiffness = 400f),
-                                    ) + fadeOut(tween(140)),
+                                        animationSpec = spring(dampingRatio = 0.92f, stiffness = 175f),
+                                    ) + fadeOut(tween(280)),
                                 ) {
                                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         HorizontalDivider(
@@ -716,11 +716,11 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                             enter = if (userToggledAdvanced) {
                                 expandVertically(
                                     expandFrom = Alignment.Top,
-                                    animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
-                                ) + fadeIn(tween(220)) + scaleIn(
-                                    initialScale = 0.98f,
+                                    animationSpec = spring(dampingRatio = 0.92f, stiffness = 140f),
+                                ) + fadeIn(tween(420)) + scaleIn(
+                                    initialScale = 0.96f,
                                     transformOrigin = TransformOrigin(0.5f, 0f),
-                                    animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
+                                    animationSpec = spring(dampingRatio = 0.92f, stiffness = 140f),
                                 )
                             } else {
                                 androidx.compose.animation.EnterTransition.None
@@ -728,11 +728,11 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                             exit = if (userToggledAdvanced) {
                                 shrinkVertically(
                                     shrinkTowards = Alignment.Top,
-                                    animationSpec = spring(dampingRatio = 0.90f, stiffness = 400f),
-                                ) + fadeOut(tween(150)) + scaleOut(
-                                    targetScale = 0.98f,
+                                    animationSpec = spring(dampingRatio = 0.92f, stiffness = 175f),
+                                ) + fadeOut(tween(300)) + scaleOut(
+                                    targetScale = 0.96f,
                                     transformOrigin = TransformOrigin(0.5f, 0f),
-                                    animationSpec = tween(150),
+                                    animationSpec = tween(300),
                                 )
                             } else {
                                 androidx.compose.animation.ExitTransition.None
@@ -790,12 +790,12 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                                     visible = bubbleIsGlass,
                                     enter = expandVertically(
                                         expandFrom = Alignment.Top,
-                                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
-                                    ) + fadeIn(tween(200)),
+                                        animationSpec = spring(dampingRatio = 0.92f, stiffness = 140f),
+                                    ) + fadeIn(tween(400)),
                                     exit = shrinkVertically(
                                         shrinkTowards = Alignment.Top,
-                                        animationSpec = spring(dampingRatio = 0.90f, stiffness = 400f),
-                                    ) + fadeOut(tween(140)),
+                                        animationSpec = spring(dampingRatio = 0.92f, stiffness = 175f),
+                                    ) + fadeOut(tween(280)),
                                 ) {
                                     glassSliderRow(
                                         label = "Bubble Depth / Refraction",
@@ -818,12 +818,12 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                                     visible = bubbleIsGlass,
                                     enter = expandVertically(
                                         expandFrom = Alignment.Top,
-                                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
-                                    ) + fadeIn(tween(200)),
+                                        animationSpec = spring(dampingRatio = 0.92f, stiffness = 140f),
+                                    ) + fadeIn(tween(400)),
                                     exit = shrinkVertically(
                                         shrinkTowards = Alignment.Top,
-                                        animationSpec = spring(dampingRatio = 0.90f, stiffness = 400f),
-                                    ) + fadeOut(tween(140)),
+                                        animationSpec = spring(dampingRatio = 0.92f, stiffness = 175f),
+                                    ) + fadeOut(tween(280)),
                                 ) {
                                     glassSliderRow(
                                         label = "Bubble Specular Intensity",
@@ -1036,19 +1036,19 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                         visible = !globalBg.isNullOrBlank(),
                         enter = expandVertically(
                             expandFrom = Alignment.Top,
-                            animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
-                        ) + fadeIn(tween(220)) + scaleIn(
-                            initialScale = 0.98f,
+                            animationSpec = spring(dampingRatio = 0.92f, stiffness = 140f),
+                        ) + fadeIn(tween(420)) + scaleIn(
+                            initialScale = 0.96f,
                             transformOrigin = TransformOrigin(0.5f, 0f),
-                            animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
+                            animationSpec = spring(dampingRatio = 0.92f, stiffness = 140f),
                         ),
                         exit = shrinkVertically(
                             shrinkTowards = Alignment.Top,
-                            animationSpec = spring(dampingRatio = 0.90f, stiffness = 400f),
-                        ) + fadeOut(tween(150)) + scaleOut(
-                            targetScale = 0.98f,
+                            animationSpec = spring(dampingRatio = 0.92f, stiffness = 175f),
+                        ) + fadeOut(tween(300)) + scaleOut(
+                            targetScale = 0.96f,
                             transformOrigin = TransformOrigin(0.5f, 0f),
-                            animationSpec = tween(150),
+                            animationSpec = tween(300),
                         ),
                     ) {
                         Column(

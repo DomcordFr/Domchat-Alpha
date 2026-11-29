@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -83,7 +84,7 @@ fun CustomHeaders(headers: List<CustomHeader>, onUpdate: (List<CustomHeader>) ->
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .animateContentSize(animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f))
+            .animateContentSize(animationSpec = spring(dampingRatio = 0.90f, stiffness = 155f))
             .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -106,7 +107,10 @@ fun CustomHeaders(headers: List<CustomHeader>, onUpdate: (List<CustomHeader>) ->
                 val isFresh = index == headers.lastIndex && headers.size == lastAddedHeaderCount
                 var revealed by remember(index, headers.size) { mutableStateOf(!isFresh) }
                 LaunchedEffect(isFresh) {
-                    if (isFresh && !revealed) revealed = true
+                    if (isFresh && !revealed) {
+                        delay(24)
+                        revealed = true
+                    }
                 }
                 var headerName by remember(index, headers.size) { mutableStateOf(header.name) }
                 var headerValue by remember(index, headers.size) { mutableStateOf(header.value) }
@@ -210,7 +214,7 @@ fun CustomBodies(customBodies: List<CustomBody>, onUpdate: (List<CustomBody>) ->
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .animateContentSize(animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f))
+            .animateContentSize(animationSpec = spring(dampingRatio = 0.90f, stiffness = 155f))
             .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -233,7 +237,10 @@ fun CustomBodies(customBodies: List<CustomBody>, onUpdate: (List<CustomBody>) ->
                 val isFresh = index == customBodies.lastIndex && customBodies.size == lastAddedBodyCount
                 var revealed by remember(index, customBodies.size) { mutableStateOf(!isFresh) }
                 LaunchedEffect(isFresh) {
-                    if (isFresh && !revealed) revealed = true
+                    if (isFresh && !revealed) {
+                        delay(24)
+                        revealed = true
+                    }
                 }
                 var bodyKey by remember(index, customBodies.size) { mutableStateOf(body.key) }
                 var bodyValueString by remember(index, customBodies.size) {

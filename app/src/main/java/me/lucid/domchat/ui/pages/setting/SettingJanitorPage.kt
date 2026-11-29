@@ -1740,11 +1740,11 @@ private fun JanitorCharacterInspectorSheet(
                     Spacer(modifier = Modifier.height(6.dp))
                     val importButtonScale by animateFloatAsState(
                         targetValue = when {
-                            isImporting -> 0.985f
+                            isImporting -> 0.978f
                             importStatus == ImportStatus.SUCCESS -> 1.015f
                             else -> 1f
                         },
-                        animationSpec = spring(dampingRatio = 0.68f, stiffness = 420f),
+                        animationSpec = spring(dampingRatio = 0.78f, stiffness = 200f),
                         label = "ImportButtonScale",
                     )
                     val radialWipeProgress = remember(character.id) { androidx.compose.animation.core.Animatable(0f) }
@@ -1754,10 +1754,11 @@ private fun JanitorCharacterInspectorSheet(
                             radialWipeProgress.snapTo(0f)
                             sparkProgress.snapTo(0f)
                             launch {
-                                radialWipeProgress.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
+                                radialWipeProgress.animateTo(1f, tween(680, easing = FastOutSlowInEasing))
                             }
                             launch {
-                                sparkProgress.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
+                                delay(120)
+                                sparkProgress.animateTo(1f, tween(760, easing = FastOutSlowInEasing))
                             }
                         } else {
                             radialWipeProgress.snapTo(0f)
@@ -1769,7 +1770,7 @@ private fun JanitorCharacterInspectorSheet(
                         initialValue = -0.4f,
                         targetValue = 1.6f,
                         animationSpec = infiniteRepeatable(
-                            animation = tween(1100, easing = LinearEasing),
+                            animation = tween(1450, easing = LinearEasing),
                             repeatMode = RepeatMode.Restart,
                         ),
                         label = "import_wave_pos",
@@ -1779,7 +1780,7 @@ private fun JanitorCharacterInspectorSheet(
                             ImportStatus.ERROR -> Color(0xFFD32F2F)
                             else -> Color.White
                         },
-                        animationSpec = tween(260),
+                        animationSpec = tween(480, easing = FastOutSlowInEasing),
                         label = "ImportButtonBg",
                     )
 
@@ -1797,6 +1798,7 @@ private fun JanitorCharacterInspectorSheet(
                                 haptics.perform(HapticPattern.Pop)
                                 isImporting = true
                                 scope.launch {
+                                    val importStartMs = System.currentTimeMillis()
                                     try {
                                         val extractToUse = fullExtract ?: withContext(Dispatchers.IO) {
                                             val resp = httpClient.execute(
@@ -1810,6 +1812,13 @@ private fun JanitorCharacterInspectorSheet(
                                             if (resp.statusCode in 200..299) {
                                                 JsonInstant.decodeFromString<JanitorExtractResponse>(String(resp.body, charset = Charsets.UTF_8))
                                             } else null
+                                        }
+
+                                        // Artificially pace instant/cached imports so the liquid wave reads smoothly
+                                        val elapsedMs = System.currentTimeMillis() - importStartMs
+                                        val minWaveMs = 520L
+                                        if (elapsedMs < minWaveMs) {
+                                            delay(minWaveMs - elapsedMs)
                                         }
 
                                         if (extractToUse != null) {
@@ -1830,7 +1839,7 @@ private fun JanitorCharacterInspectorSheet(
                                             isImporting = false
                                             importStatus = ImportStatus.SUCCESS
                                             haptics.perform(HapticPattern.Success)
-                                            delay(1500)
+                                            delay(1750)
                                             onDismiss()
                                             toaster.show("Imported ${character.name}", ToastType.Success)
                                         } else {
@@ -1896,7 +1905,7 @@ private fun JanitorCharacterInspectorSheet(
                         }
                         AnimatedContent(
                             targetState = importStatus,
-                            transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(140)) },
+                            transitionSpec = { fadeIn(tween(340, easing = FastOutSlowInEasing)) togetherWith fadeOut(tween(240)) },
                             label = "ImportButtonContent",
                         ) { status ->
                             when (status) {
@@ -1909,6 +1918,7 @@ private fun JanitorCharacterInspectorSheet(
                                             modifier = Modifier.size(19.dp),
                                             color = Color.White,
                                             strokeWidth = 2.4.dp,
+                                            durationMs = 540,
                                         )
                                         Text("Imported!", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.White)
                                     }

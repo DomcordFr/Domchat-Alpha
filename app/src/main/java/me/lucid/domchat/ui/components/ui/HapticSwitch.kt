@@ -80,7 +80,7 @@ fun HapticSwitch(
         if (fractionAnim.targetValue != target) {
             fractionAnim.animateTo(
                 targetValue = target,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 480f),
+                animationSpec = spring(dampingRatio = 0.84f, stiffness = 210f),
             )
         }
     }
@@ -125,20 +125,14 @@ fun HapticSwitch(
             ),
         contentAlignment = Alignment.CenterStart,
     ) {
-        // Pure-black glassy track with luminous inner sheen when ON
+        // Pure-black glassy track both OFF and ON (zero grey fill)
         Box(
             modifier = Modifier
                 .size(trackWidthDp, trackHeightDp)
                 .clip(CircleShape)
                 .background(Color(0xFF000000))
-                .drawBehind {
-                    val f = fractionAnim.value.coerceIn(0f, 1f)
-                    if (f > 0.01f) {
-                        drawRect(Color.White.copy(alpha = 0.22f * f * if (enabled) 1f else 0.4f))
-                    }
-                }
                 .border(
-                    width = if (checked) 0.85.dp else 0.6.dp,
+                    width = if (checked) 0.9.dp else 0.6.dp,
                     brush = if (checked) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
                     shape = CircleShape,
                 )

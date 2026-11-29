@@ -221,22 +221,22 @@ private fun AppToastItem(
     var isFlying by remember { mutableStateOf(false) }
     var isDismissed by remember { mutableStateOf(false) }
 
-    // Entry animation: Dynamic Island horizontal bloom + vertical spring settle
+    // Entry animation: Slow, silky Dynamic Island horizontal bloom + vertical spring settle
     LaunchedEffect(Unit) {
-        launch { offsetY.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 380f)) }
-        launch { scaleXAnim.animateTo(1f, spring(dampingRatio = 0.68f, stiffness = 360f)) }
-        launch { scaleYAnim.animateTo(1f, spring(dampingRatio = 0.74f, stiffness = 400f)) }
-        launch { alpha.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = 420f)) }
+        launch { offsetY.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 200f)) }
+        launch { scaleXAnim.animateTo(1f, spring(dampingRatio = 0.74f, stiffness = 190f)) }
+        launch { scaleYAnim.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 210f)) }
+        launch { alpha.animateTo(1f, spring(dampingRatio = 0.92f, stiffness = 240f)) }
     }
 
     val dismissWithAnimation = {
         if (!isFlying && !isDismissed) {
             scope.launch {
-                launch { offsetY.animateTo(-120f, spring(dampingRatio = 0.95f, stiffness = 520f)) }
-                launch { scaleXAnim.animateTo(0.74f, spring(dampingRatio = 0.95f, stiffness = 520f)) }
-                launch { scaleYAnim.animateTo(0.84f, spring(dampingRatio = 0.95f, stiffness = 520f)) }
-                launch { alpha.animateTo(0f, spring(dampingRatio = 1f, stiffness = 520f)) }
-                delay(200)
+                launch { offsetY.animateTo(-120f, spring(dampingRatio = 0.92f, stiffness = 260f)) }
+                launch { scaleXAnim.animateTo(0.74f, spring(dampingRatio = 0.92f, stiffness = 260f)) }
+                launch { scaleYAnim.animateTo(0.84f, spring(dampingRatio = 0.92f, stiffness = 260f)) }
+                launch { alpha.animateTo(0f, spring(dampingRatio = 1f, stiffness = 280f)) }
+                delay(320)
                 isDismissed = true
                 onDismiss()
             }

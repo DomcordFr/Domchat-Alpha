@@ -427,23 +427,14 @@ private fun FullScreenRichHtmlDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        val fullState = rememberWebViewState(
-            data = documentHtml,
-            baseUrl = "https://janitorai.com/",
-            mimeType = "text/html",
-            encoding = "UTF-8",
-            blockExternalNavigation = true,
-            settings = {
-                builtInZoomControls = false
-                displayZoomControls = false
-                allowFileAccess = false
-                allowContentAccess = false
-                allowFileAccessFromFileURLs = false
-                allowUniversalAccessFromFileURLs = false
-                domStorageEnabled = false
-                setSupportZoom(false)
-            },
-        )
+        var pageReady by remember(documentHtml) { mutableStateOf(false) }
+
+        // Safety reveal so a slow external image never keeps the shimmer stuck
+        LaunchedEffect(documentHtml) {
+            delay(900)
+            pageReady = true
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -454,6 +445,7 @@ private fun FullScreenRichHtmlDialog(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(Color(0xFF000000))
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -479,31 +471,127 @@ private fun FullScreenRichHtmlDialog(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
+                    .weight(1f)
+                    .background(Color(0xFF000000)),
             ) {
-                WebView(
-                    state = fullState,
-                    showLoadingIndicator = false,
+                androidx.compose.ui.viewinterop.AndroidView(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 14.dp),
-                    onCreated = { webView ->
-                        webView.setBackgroundColor(AndroidColor.BLACK)
-                        webView.isVerticalScrollBarEnabled = true
-                        webView.isHorizontalScrollBarEnabled = false
+                    factory = { ctx ->
+                        android.webkit.WebView(ctx).apply {
+                            layoutParams = android.view.ViewGroup.LayoutParams(
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
+                            setBackgroundColor(AndroidColor.BLACK)
+                            isVerticalScrollBarEnabled = true
+                            isHorizontalScrollBarEnabled = false
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                            settings.builtInZoomControls = false
+                            settings.displayZoomControls = false
+                            settings.allowFileAccess = false
+                            settings.allowContentAccess = false
+                            settings.allowFileAccessFromFileURLs = false
+                            settings.allowUniversalAccessFromFileURLs = false
+                            settings.setSupportZoom(false)
+                            webViewClient = object : android.webkit.WebViewClient() {
+                                override fun shouldOverrideUrlLoading(
+                                    view: android.webkit.WebView?,
+                                    request: android.webkit.WebResourceRequest?,
+                                ): Boolean {
+                                    return true
+                                }
+
+                                override fun onPageCommitVisible(view: android.webkit.WebView?, url: String?) {
+                                    pageReady = true
+                                }
+
+                                override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
+                                    pageReady = true
+                                }
+                            }
+                            tag = documentHtml.hashCode()
+                            post {
+                                loadDataWithBaseURL(
+                                    "https://janitorai.com/",
+                                    documentHtml,
+                                    "text/html",
+                                    "UTF-8",
+                                    null,
+                                )
+                            }
+                        }
+                    },
+                    update = { webView ->
+                        val docHash = documentHtml.hashCode()
+                        if (webView.tag != docHash) {
+                            webView.tag = docHash
+                            pageReady = false
+                            webView.post {
+                                webView.loadDataWithBaseURL(
+                                    "https://janitorai.com/",
+                                    documentHtml,
+                                    "text/html",
+                                    "UTF-8",
+                                    null,
+                                )
+                            }
+                        }
+                    },
+                    onRelease = { webView ->
+                        webView.stopLoading()
+                        webView.loadUrl("about:blank")
+                        webView.removeAllViews()
+                        webView.destroy()
                     },
                 )
-                // Smooth 5dp optical blur top fade directly below the header bar
-                me.lucid.domchat.ui.motion.SettingsOpticalFadeEdge(
-                    modifier = Modifier.align(Alignment.TopCenter),
-                    height = 32.dp,
-                    fromTop = true,
+
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !pageReady,
+                    enter = fadeIn(tween(150)),
+                    exit = fadeOut(tween(340)),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xFF000000))
+                        .padding(16.dp),
+                ) {
+                    RichHtmlShimmerPlaceholder()
+                }
+
+                // Pure black-to-transparent top fade scrim (avoids RenderEffect grey band over WebView surface)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(34.dp)
+                        .background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                listOf(
+                                    Color(0xFF000000),
+                                    Color(0xFF000000).copy(alpha = 0.72f),
+                                    Color.Transparent,
+                                )
+                            )
+                        )
                 )
-                // Smooth 5dp optical blur bottom fade
-                me.lucid.domchat.ui.motion.SettingsOpticalFadeEdge(
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                    height = 28.dp,
-                    fromTop = false,
+                // Pure black-to-transparent bottom fade scrim
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(28.dp)
+                        .background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    Color(0xFF000000).copy(alpha = 0.72f),
+                                    Color(0xFF000000),
+                                )
+                            )
+                        )
                 )
             }
         }

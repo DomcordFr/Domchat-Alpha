@@ -84,7 +84,7 @@ fun DomChatGlassSwitch(
     LaunchedEffect(checked) {
         val target = if (checked) 1f else 0f
         if (fractionAnim.targetValue != target) {
-            fractionAnim.animateTo(target, spring(dampingRatio = 0.85f, stiffness = 500f))
+            fractionAnim.animateTo(target, spring(dampingRatio = 0.84f, stiffness = 210f))
         }
     }
 

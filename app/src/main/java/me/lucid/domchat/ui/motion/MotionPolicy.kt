@@ -35,11 +35,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavBackStackEntry
 import me.lucid.domchat.Screen
 
-internal const val TOP_LEVEL_FADE_IN_DURATION_MS = 120
-internal const val TOP_LEVEL_FADE_OUT_DURATION_MS = 90
-private const val FORWARD_BACK_SLIDE_DURATION_MS = 240
-private const val FORWARD_BACK_FADE_IN_DURATION_MS = 180
-private const val FORWARD_BACK_FADE_OUT_DURATION_MS = 140
+internal const val TOP_LEVEL_FADE_IN_DURATION_MS = 200
+internal const val TOP_LEVEL_FADE_OUT_DURATION_MS = 150
+private const val FORWARD_BACK_SLIDE_DURATION_MS = 340
+private const val FORWARD_BACK_FADE_IN_DURATION_MS = 260
+private const val FORWARD_BACK_FADE_OUT_DURATION_MS = 220
 
 internal val CHAT_ROUTE_BASE: String = Screen.Chat.serializer().descriptor.serialName
 internal val MENU_ROUTE: String = Screen.Menu.serializer().descriptor.serialName
