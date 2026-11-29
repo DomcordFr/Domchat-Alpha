@@ -190,7 +190,7 @@ object SillyTavernRegexCodec {
             if (trimStrings.isNotEmpty()) {
                 for (trim in trimStrings) {
                     if (trim.isNotEmpty()) {
-                        matchedText = matchedText.replace(trim, "")
+                        matchedText = matchedText.replace(trim, "", ignoreCase = true)
                     }
                 }
             }
@@ -205,7 +205,8 @@ object SillyTavernRegexCodec {
             if (parsed.isGlobal) {
                 parsed.regex.replace(text, transform)
             } else {
-                parsed.regex.replaceFirst(text, transform)
+                val firstMatch = parsed.regex.find(text) ?: return text
+                text.replaceRange(firstMatch.range, transform(firstMatch))
             }
         } catch (_: Exception) {
             text

@@ -614,7 +614,7 @@ class ChatVM(
 
         val assistant = conversationAssistant.value
         val currentDisplay = settingsStore.settingsFlow.value.displaySetting
-        val activeRegexRules = currentDisplay.getActiveRegexRules(conversation.value?.activeChatPresetId)
+        val activeRegexRules = currentDisplay.getActiveRegexRules(conversation.value.activeChatPresetId)
         val activeUserName = currentDisplay.getActivePersona().name
         val processedContent = if (assistant != null || activeRegexRules.isNotEmpty()) {
             content.map { part ->
@@ -665,7 +665,7 @@ class ChatVM(
 
         val assistant = conversationAssistant.value
         val currentDisplay = settingsStore.settingsFlow.value.displaySetting
-        val activeRegexRules = currentDisplay.getActiveRegexRules(conversation.value?.activeChatPresetId)
+        val activeRegexRules = currentDisplay.getActiveRegexRules(conversation.value.activeChatPresetId)
         val activeUserName = currentDisplay.getActivePersona().name
         val processedParts = if (assistant != null || activeRegexRules.isNotEmpty()) {
             parts.map { part ->
