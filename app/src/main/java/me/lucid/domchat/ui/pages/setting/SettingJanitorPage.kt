@@ -1736,15 +1736,50 @@ private fun JanitorCharacterInspectorSheet(
                         }
                     }
 
-                    // Primary Action: Import to Hub
+                    // Primary Action: Agency-grade Import to Hub button with liquid wave, radial emerald wipe & sparks
                     Spacer(modifier = Modifier.height(6.dp))
-                    val buttonBgColor by animateColorAsState(
+                    val importButtonScale by animateFloatAsState(
+                        targetValue = when {
+                            isImporting -> 0.985f
+                            importStatus == ImportStatus.SUCCESS -> 1.015f
+                            else -> 1f
+                        },
+                        animationSpec = spring(dampingRatio = 0.68f, stiffness = 420f),
+                        label = "ImportButtonScale",
+                    )
+                    val radialWipeProgress = remember(character.id) { androidx.compose.animation.core.Animatable(0f) }
+                    val sparkProgress = remember(character.id) { androidx.compose.animation.core.Animatable(0f) }
+                    LaunchedEffect(importStatus) {
+                        if (importStatus == ImportStatus.SUCCESS) {
+                            radialWipeProgress.snapTo(0f)
+                            sparkProgress.snapTo(0f)
+                            launch {
+                                radialWipeProgress.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
+                            }
+                            launch {
+                                sparkProgress.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
+                            }
+                        } else {
+                            radialWipeProgress.snapTo(0f)
+                            sparkProgress.snapTo(0f)
+                        }
+                    }
+                    val waveTransition = rememberInfiniteTransition(label = "import_wave")
+                    val wavePos by waveTransition.animateFloat(
+                        initialValue = -0.4f,
+                        targetValue = 1.6f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(1100, easing = LinearEasing),
+                            repeatMode = RepeatMode.Restart,
+                        ),
+                        label = "import_wave_pos",
+                    )
+                    val buttonBaseBgColor by animateColorAsState(
                         targetValue = when (importStatus) {
-                            ImportStatus.SUCCESS -> Color(0xFF2E7D32)
                             ImportStatus.ERROR -> Color(0xFFD32F2F)
                             else -> Color.White
                         },
-                        animationSpec = tween(300),
+                        animationSpec = tween(260),
                         label = "ImportButtonBg",
                     )
 
@@ -1752,8 +1787,12 @@ private fun JanitorCharacterInspectorSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
+                            .graphicsLayer {
+                                scaleX = importButtonScale
+                                scaleY = importButtonScale
+                            }
                             .clip(RoundedCornerShape(14.dp))
-                            .background(buttonBgColor)
+                            .background(buttonBaseBgColor)
                             .clickable(enabled = !isImporting && importStatus != ImportStatus.SUCCESS) {
                                 haptics.perform(HapticPattern.Pop)
                                 isImporting = true
@@ -1809,6 +1848,52 @@ private fun JanitorCharacterInspectorSheet(
                             },
                         contentAlignment = Alignment.Center
                     ) {
+                        // Continuous translucent wave while importing + radial emerald burst & micro sparks on success
+                        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                            if (isImporting) {
+                                val cx = wavePos * size.width
+                                drawRect(
+                                    brush = Brush.linearGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            Color.Black.copy(alpha = 0.08f),
+                                            Color.Black.copy(alpha = 0.16f),
+                                            Color.Black.copy(alpha = 0.08f),
+                                            Color.Transparent,
+                                        ),
+                                        start = androidx.compose.ui.geometry.Offset(cx - size.width * 0.3f, 0f),
+                                        end = androidx.compose.ui.geometry.Offset(cx + size.width * 0.3f, size.height),
+                                    )
+                                )
+                            }
+                            val wipe = radialWipeProgress.value
+                            if (wipe > 0.001f) {
+                                val origin = androidx.compose.ui.geometry.Offset(size.width * 0.38f, size.height * 0.5f)
+                                val maxR = kotlin.math.hypot(size.width.toDouble(), size.height.toDouble()).toFloat()
+                                drawCircle(
+                                    color = Color(0xFF1E7E34),
+                                    radius = maxR * wipe,
+                                    center = origin,
+                                )
+                            }
+                            val sp = sparkProgress.value
+                            if (sp in 0.02f..0.98f) {
+                                val origin = androidx.compose.ui.geometry.Offset(size.width * 0.38f, size.height * 0.5f)
+                                val sparkAlpha = (1f - sp).coerceIn(0f, 1f) * 0.85f
+                                val angles = listOf(-45.0, -135.0, 35.0, 145.0)
+                                angles.forEach { deg ->
+                                    val rad = Math.toRadians(deg)
+                                    val dist = 12f + 26f * sp
+                                    val px = origin.x + (kotlin.math.cos(rad) * dist).toFloat()
+                                    val py = origin.y + (kotlin.math.sin(rad) * dist).toFloat()
+                                    drawCircle(
+                                        color = Color.White.copy(alpha = sparkAlpha),
+                                        radius = (2.6f * (1f - sp * 0.5f)).coerceAtLeast(0.8f),
+                                        center = androidx.compose.ui.geometry.Offset(px, py),
+                                    )
+                                }
+                            }
+                        }
                         AnimatedContent(
                             targetState = importStatus,
                             transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(140)) },

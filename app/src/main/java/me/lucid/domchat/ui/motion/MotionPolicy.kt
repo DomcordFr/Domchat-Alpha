@@ -15,6 +15,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.interaction.InteractionSource
@@ -35,9 +37,9 @@ import me.lucid.domchat.Screen
 
 internal const val TOP_LEVEL_FADE_IN_DURATION_MS = 120
 internal const val TOP_LEVEL_FADE_OUT_DURATION_MS = 90
-private const val FORWARD_BACK_SLIDE_DURATION_MS = 200
-private const val FORWARD_BACK_FADE_IN_DURATION_MS = 150
-private const val FORWARD_BACK_FADE_OUT_DURATION_MS = 100
+private const val FORWARD_BACK_SLIDE_DURATION_MS = 240
+private const val FORWARD_BACK_FADE_IN_DURATION_MS = 180
+private const val FORWARD_BACK_FADE_OUT_DURATION_MS = 140
 
 internal val CHAT_ROUTE_BASE: String = Screen.Chat.serializer().descriptor.serialName
 internal val MENU_ROUTE: String = Screen.Menu.serializer().descriptor.serialName
@@ -150,7 +152,7 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.rootEnterTransiti
                 durationMillis = motionPolicy.duration(FORWARD_BACK_SLIDE_DURATION_MS),
                 easing = FastOutSlowInEasing
             )
-        ) { it / 2 } + fadeIn(animationSpec = tween(motionPolicy.duration(FORWARD_BACK_FADE_IN_DURATION_MS)))
+        ) { it / 3 } + fadeIn(animationSpec = tween(motionPolicy.duration(FORWARD_BACK_FADE_IN_DURATION_MS)))
     }
 }
 
@@ -168,7 +170,13 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.rootExitTransitio
                 durationMillis = motionPolicy.duration(FORWARD_BACK_SLIDE_DURATION_MS),
                 easing = FastOutSlowInEasing
             )
-        ) { -it / 4 } + fadeOut(animationSpec = tween(motionPolicy.duration(FORWARD_BACK_FADE_OUT_DURATION_MS)))
+        ) { -it / 5 } + scaleOut(
+            targetScale = 0.97f,
+            animationSpec = tween(
+                durationMillis = motionPolicy.duration(FORWARD_BACK_SLIDE_DURATION_MS),
+                easing = FastOutSlowInEasing
+            )
+        ) + fadeOut(animationSpec = tween(motionPolicy.duration(FORWARD_BACK_FADE_OUT_DURATION_MS)))
     }
 }
 
@@ -186,7 +194,13 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.rootPopEnterTrans
                 durationMillis = motionPolicy.duration(FORWARD_BACK_SLIDE_DURATION_MS),
                 easing = FastOutSlowInEasing
             )
-        ) { -it / 4 } + fadeIn(animationSpec = tween(motionPolicy.duration(FORWARD_BACK_FADE_IN_DURATION_MS)))
+        ) { -it / 5 } + scaleIn(
+            initialScale = 0.97f,
+            animationSpec = tween(
+                durationMillis = motionPolicy.duration(FORWARD_BACK_SLIDE_DURATION_MS),
+                easing = FastOutSlowInEasing
+            )
+        ) + fadeIn(animationSpec = tween(motionPolicy.duration(FORWARD_BACK_FADE_IN_DURATION_MS)))
     }
 }
 
@@ -204,7 +218,7 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.rootPopExitTransi
                 durationMillis = motionPolicy.duration(FORWARD_BACK_SLIDE_DURATION_MS),
                 easing = FastOutSlowInEasing
             )
-        ) { it / 2 } + fadeOut(animationSpec = tween(motionPolicy.duration(FORWARD_BACK_FADE_OUT_DURATION_MS)))
+        ) { it / 3 } + fadeOut(animationSpec = tween(motionPolicy.duration(FORWARD_BACK_FADE_OUT_DURATION_MS)))
     }
 }
 

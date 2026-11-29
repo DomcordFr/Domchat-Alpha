@@ -115,6 +115,7 @@ import me.lucid.domchat.ui.hooks.HapticPattern
 import me.lucid.domchat.ui.hooks.rememberPremiumHaptics
 import me.lucid.domchat.ui.hooks.rememberAmoledDarkMode
 import me.lucid.domchat.ui.theme.LiquidGlassTokens
+import me.lucid.domchat.ui.motion.specularSweepOnTrigger
 import me.lucid.domchat.ui.theme.appFieldColors
 import me.lucid.domchat.ui.theme.LocalDarkMode
 import me.lucid.domchat.ui.theme.AppShapes
@@ -383,14 +384,10 @@ fun SettingPersonaPage(vm: SettingVM = koinViewModel()) {
                         .fillMaxWidth()
                         .animateItem()
                         .clip(cardShape)
-                        .then(
-                            me.lucid.domchat.ui.motion.run {
-                                Modifier.specularSweepOnTrigger(
-                                    triggerKey = if (isActive) persona.id else null,
-                                    peakAlpha = 0.16f,
-                                    durationMs = 560,
-                                )
-                            }
+                        .specularSweepOnTrigger(
+                            triggerKey = if (isActive) persona.id else null,
+                            peakAlpha = 0.16f,
+                            durationMs = 560,
                         )
                         .clickable {
                             if (!isActive) {

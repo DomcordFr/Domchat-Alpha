@@ -922,20 +922,11 @@ private fun SettingProviderConfigPage(
             }
         }
         
-        // Bottom fade gradient
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(120.dp)
-                .background(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            Color(0xFF000000)
-                        )
-                    )
-                )
+        // Bottom 5dp optical blur fade chin
+        me.lucid.domchat.ui.motion.SettingsOpticalFadeEdge(
+            modifier = Modifier.align(Alignment.BottomCenter),
+            height = 104.dp,
+            fromTop = false,
         )
     }
 }
@@ -1005,15 +996,42 @@ private fun ConnectionTesterButton(
                     }
                     when (testState) {
                         is UiState.Loading -> {
-                            LinearWavyProgressIndicator()
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.padding(vertical = 6.dp),
+                            ) {
+                                me.lucid.domchat.ui.motion.OrbitalStatusRing(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 1.8.dp,
+                                    color = Color.White,
+                                )
+                                Text(
+                                    text = "Testing endpoint...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color.White.copy(alpha = 0.82f),
+                                )
+                            }
                         }
 
                         is UiState.Success -> {
-                            Text(
-                                text = stringResource(R.string.setting_provider_page_test_success),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.extendColors.green6
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(vertical = 4.dp),
+                            ) {
+                                me.lucid.domchat.ui.motion.AnimatedCheckmarkPath(
+                                    modifier = Modifier.size(18.dp),
+                                    color = MaterialTheme.extendColors.green6,
+                                    strokeWidth = 2.2.dp,
+                                    durationMs = 300,
+                                )
+                                Text(
+                                    text = stringResource(R.string.setting_provider_page_test_success),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.extendColors.green6
+                                )
+                            }
                         }
 
                         is UiState.Error -> {
@@ -1366,20 +1384,11 @@ private fun ModelList(
                 }
             }
         }
-        // Bottom fade gradient
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(120.dp)
-                .background(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            Color(0xFF000000)
-                        )
-                    )
-                )
+        // Bottom 5dp optical blur fade chin
+        me.lucid.domchat.ui.motion.SettingsOpticalFadeEdge(
+            modifier = Modifier.align(Alignment.BottomCenter),
+            height = 104.dp,
+            fromTop = false,
         )
         
         // Stacked FABs for adding models

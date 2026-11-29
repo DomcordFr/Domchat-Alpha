@@ -604,16 +604,10 @@ fun SettingLorebookDetailPage(
                 }
             }
         }
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(120.dp)
-                .background(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, Color(0xFF000000))
-                    )
-                )
+        me.lucid.domchat.ui.motion.SettingsOpticalFadeEdge(
+            modifier = Modifier.align(Alignment.BottomCenter),
+            height = 104.dp,
+            fromTop = false,
         )
         }
     }
@@ -1697,35 +1691,21 @@ private fun EntryEditorSheet(
                 }
                 }
 
-                // Smooth top fade chin
-                if (topFadeAlpha > 0.01f) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth()
-                            .height(28.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(pureBlack.copy(alpha = topFadeAlpha), Color.Transparent)
-                                )
-                            )
-                    )
-                }
+                // Smooth 5dp optical top fade chin
+                me.lucid.domchat.ui.motion.SettingsOpticalFadeEdge(
+                    modifier = Modifier.align(Alignment.TopCenter),
+                    height = 28.dp,
+                    fromTop = true,
+                    alpha = topFadeAlpha,
+                )
 
-                // Smooth bottom fade chin
-                if (bottomFadeAlpha > 0.01f) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .height(36.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color.Transparent, pureBlack.copy(alpha = bottomFadeAlpha))
-                                )
-                            )
-                    )
-                }
+                // Smooth 5dp optical bottom fade chin
+                me.lucid.domchat.ui.motion.SettingsOpticalFadeEdge(
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    height = 36.dp,
+                    fromTop = false,
+                    alpha = bottomFadeAlpha,
+                )
             }
 
             // PINNED Footer (always visible without scrolling!)

@@ -40,7 +40,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -64,9 +66,51 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.lucid.domchat.ui.hooks.HapticPattern
 import me.lucid.domchat.ui.hooks.rememberPremiumHaptics
+import me.lucid.domchat.ui.modifier.domChatBlurEffect
 import me.lucid.domchat.ui.theme.LiquidGlassTokens
 
 private val MotionPureBlack = Color(0xFF000000)
+
+/**
+ * Shared 5dp optical bar gradient blur fade chin for Settings headers, footers, and popovers,
+ * matching the signature chat bar glass blur feel.
+ */
+@Composable
+fun SettingsOpticalFadeEdge(
+    modifier: Modifier = Modifier,
+    height: Dp = 56.dp,
+    fromTop: Boolean = false,
+    alpha: Float = 1f,
+) {
+    val clamped = alpha.coerceIn(0f, 1f)
+    if (clamped <= 0.01f) return
+    val colors = if (fromTop) {
+        listOf(
+            MotionPureBlack.copy(alpha = clamped),
+            MotionPureBlack.copy(alpha = 0.78f * clamped),
+            MotionPureBlack.copy(alpha = 0.36f * clamped),
+            Color.Transparent,
+        )
+    } else {
+        listOf(
+            Color.Transparent,
+            MotionPureBlack.copy(alpha = 0.36f * clamped),
+            MotionPureBlack.copy(alpha = 0.78f * clamped),
+            MotionPureBlack.copy(alpha = clamped),
+        )
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .graphicsLayer { this.alpha = clamped }
+            .domChatBlurEffect(
+                containerColor = Color.Transparent,
+                blurRadius = 5.dp,
+            )
+            .background(Brush.verticalGradient(colors = colors))
+    )
+}
 
 /**
  * Continuous sliding Liquid Glass segmented tab bar: a single specular-bordered glass pill
@@ -304,7 +348,7 @@ fun Modifier.specularSweepOnTrigger(
     durationMs: Int = 560,
 ): Modifier = composed {
     val progress = remember { Animatable(2f) }
-    var initialized = remember { false }
+    var initialized by remember { mutableStateOf(false) }
     LaunchedEffect(triggerKey) {
         if (!initialized) {
             initialized = true

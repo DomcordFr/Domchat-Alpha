@@ -1,6 +1,10 @@
 package me.lucid.domchat.ui.pages.assistant.detail
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.runtime.mutableIntStateOf
+import me.lucid.domchat.ui.motion.ExpandableContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -74,10 +78,12 @@ fun CustomHeaders(headers: List<CustomHeader>, onUpdate: (List<CustomHeader>) ->
     val haptics = rememberPremiumHaptics()
     val cardShape = RoundedCornerShape(16.dp)
     val inputShape = RoundedCornerShape(12.dp)
+    var lastAddedHeaderCount by remember { mutableIntStateOf(-1) }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .animateContentSize(animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f))
             .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -88,6 +94,7 @@ fun CustomHeaders(headers: List<CustomHeader>, onUpdate: (List<CustomHeader>) ->
             addLabel = stringResource(R.string.assistant_page_add_header),
             onAdd = {
                 haptics.perform(HapticPattern.Pop)
+                lastAddedHeaderCount = headers.size + 1
                 onUpdate(headers + CustomHeader("", ""))
             },
         )
@@ -96,6 +103,11 @@ fun CustomHeaders(headers: List<CustomHeader>, onUpdate: (List<CustomHeader>) ->
             PropertyEmptyBox("No custom headers added.")
         } else {
             headers.forEachIndexed { index, header ->
+                val isFresh = index == headers.lastIndex && headers.size == lastAddedHeaderCount
+                var revealed by remember(index, headers.size) { mutableStateOf(!isFresh) }
+                LaunchedEffect(isFresh) {
+                    if (isFresh && !revealed) revealed = true
+                }
                 var headerName by remember(index, headers.size) { mutableStateOf(header.name) }
                 var headerValue by remember(index, headers.size) { mutableStateOf(header.value) }
                 LaunchedEffect(header.name, header.value) {
@@ -103,6 +115,7 @@ fun CustomHeaders(headers: List<CustomHeader>, onUpdate: (List<CustomHeader>) ->
                     if (headerValue.trim() != header.value) headerValue = header.value
                 }
 
+                ExpandableContent(visible = revealed) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = cardShape,
@@ -180,6 +193,7 @@ fun CustomHeaders(headers: List<CustomHeader>, onUpdate: (List<CustomHeader>) ->
                         )
                     }
                 }
+                }
             }
         }
     }
@@ -191,10 +205,12 @@ fun CustomBodies(customBodies: List<CustomBody>, onUpdate: (List<CustomBody>) ->
     val haptics = rememberPremiumHaptics()
     val cardShape = RoundedCornerShape(16.dp)
     val inputShape = RoundedCornerShape(12.dp)
+    var lastAddedBodyCount by remember { mutableIntStateOf(-1) }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .animateContentSize(animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f))
             .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -205,6 +221,7 @@ fun CustomBodies(customBodies: List<CustomBody>, onUpdate: (List<CustomBody>) ->
             addLabel = stringResource(R.string.assistant_page_add_body),
             onAdd = {
                 haptics.perform(HapticPattern.Pop)
+                lastAddedBodyCount = customBodies.size + 1
                 onUpdate(customBodies + CustomBody("", JsonPrimitive("")))
             },
         )
@@ -213,12 +230,18 @@ fun CustomBodies(customBodies: List<CustomBody>, onUpdate: (List<CustomBody>) ->
             PropertyEmptyBox("No custom body parameters added.")
         } else {
             customBodies.forEachIndexed { index, body ->
+                val isFresh = index == customBodies.lastIndex && customBodies.size == lastAddedBodyCount
+                var revealed by remember(index, customBodies.size) { mutableStateOf(!isFresh) }
+                LaunchedEffect(isFresh) {
+                    if (isFresh && !revealed) revealed = true
+                }
                 var bodyKey by remember(index, customBodies.size) { mutableStateOf(body.key) }
                 var bodyValueString by remember(index, customBodies.size) {
                     mutableStateOf(jsonLenient.encodeToString(JsonElement.serializer(), body.value))
                 }
                 var jsonParseError by remember(index, customBodies.size) { mutableStateOf<String?>(null) }
 
+                ExpandableContent(visible = revealed) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = cardShape,
@@ -312,6 +335,7 @@ fun CustomBodies(customBodies: List<CustomBody>, onUpdate: (List<CustomBody>) ->
                             colors = appFieldColors(),
                         )
                     }
+                }
                 }
             }
         }

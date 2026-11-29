@@ -2,7 +2,11 @@ package me.lucid.domchat.ui.pages.assistant.detail
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -202,7 +206,9 @@ fun MessageRegexSettingsCard(
         shape = RoundedCornerShape(10.dp)
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier
+                .padding(16.dp)
+                .animateContentSize(animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f)),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -326,13 +332,22 @@ fun MessageRegexSettingsCard(
                 }
             } else {
                 assistant.regexes.fastForEachIndexed { index, regex ->
-                    RegexEditorCard(
-                        regex = regex,
-                        assistant = assistant,
-                        index = index,
-                        initiallyExpanded = regex.id == lastAddedRegexId,
-                        onUpdate = onUpdate,
-                    )
+                    key(regex.id) {
+                        val isFresh = regex.id == lastAddedRegexId
+                        var revealed by remember(regex.id) { mutableStateOf(!isFresh) }
+                        LaunchedEffect(regex.id) {
+                            if (!revealed) revealed = true
+                        }
+                        ExpandableContent(visible = revealed) {
+                            RegexEditorCard(
+                                regex = regex,
+                                assistant = assistant,
+                                index = index,
+                                initiallyExpanded = isFresh,
+                                onUpdate = onUpdate,
+                            )
+                        }
+                    }
                 }
             }
         }

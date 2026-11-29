@@ -218,7 +218,7 @@ fun OneUITopAppBar(
                     .height(fadeHeight)
                     .domChatBlurEffect(
                         containerColor = Color.Transparent,
-                        blurRadius = 12.dp
+                        blurRadius = 5.dp
                     )
                     .background(
                         Brush.verticalGradient(

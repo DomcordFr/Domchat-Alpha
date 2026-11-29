@@ -157,12 +157,14 @@ fun DomChatGlassSwitch(
                 .size(trackWidthDp, trackHeightDp)
         )
 
-        // Crisp Cupertino White Thumb with subtle pill stretch on press
+        // Crisp Cupertino White Thumb with mid-travel liquid pill stretch & press expansion
         val thumbModifier = Modifier
             .graphicsLayer {
-                val progress = pressProgressAnim.value.coerceIn(0f, 1f)
-                scaleX = 1f + 0.14f * progress
-                scaleY = 1f + 0.04f * progress
+                val press = pressProgressAnim.value.coerceIn(0f, 1f)
+                val midTravel = kotlin.math.sin(fractionAnim.value.coerceIn(0f, 1f) * kotlin.math.PI).toFloat()
+                val stretch = maxOf(press, midTravel)
+                scaleX = 1f + 0.18f * stretch
+                scaleY = 1f - 0.05f * midTravel + 0.04f * press
                 if (!enabled) {
                     alpha = 0.38f
                 }

@@ -1225,12 +1225,25 @@ private fun UnifiedReasoningPill(
 @Composable
 private fun ReasoningContent(startTimeMs: Long, title: String? = null, isLive: Boolean) {
     val contentColor = LocalContentColor.current
-    Icon(
-        imageVector = Icons.Rounded.Lightbulb,
-        contentDescription = null,
-        modifier = Modifier.size(18.dp),
-        tint = contentColor.copy(alpha = 0.85f)
-    )
+    Box(
+        modifier = Modifier.size(20.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (isLive) {
+            me.lucid.domchat.ui.motion.OrbitalStatusRing(
+                modifier = Modifier.size(20.dp),
+                strokeWidth = 1.25.dp,
+                color = contentColor.copy(alpha = 0.72f),
+                durationMs = 1500,
+            )
+        }
+        Icon(
+            imageVector = Icons.Rounded.Lightbulb,
+            contentDescription = null,
+            modifier = Modifier.size(if (isLive) 13.dp else 18.dp),
+            tint = contentColor.copy(alpha = 0.90f)
+        )
+    }
     val displayTitle = title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.activity_timeline_reasoning)
     AnimatedContent(
         targetState = displayTitle,

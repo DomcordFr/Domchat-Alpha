@@ -144,6 +144,7 @@ import me.lucid.domchat.ui.pages.setting.components.SettingGroupItem
 import me.lucid.domchat.ui.pages.setting.components.SettingsGroup
 import me.lucid.domchat.ui.theme.AppShapes
 import me.lucid.domchat.ui.theme.LiquidGlassTokens
+import me.lucid.domchat.ui.motion.specularSweepOnTrigger
 import me.lucid.domchat.ui.theme.appFieldColors
 import me.lucid.domchat.utils.PresetImportPreview
 import me.lucid.domchat.utils.SillyTavernPresetCodec
@@ -577,15 +578,11 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(
-                        me.lucid.domchat.ui.motion.run {
-                            Modifier.specularSweepOnTrigger(
-                                triggerKey = saveFlashCount,
-                                tint = Color(0xFF34C759),
-                                peakAlpha = 0.22f,
-                                durationMs = 600,
-                            )
-                        }
+                    .specularSweepOnTrigger(
+                        triggerKey = saveFlashCount,
+                        tint = Color(0xFF34C759),
+                        peakAlpha = 0.22f,
+                        durationMs = 600,
                     )
             ) {
             SettingsGroup(title = "Active Preset") {
@@ -1753,6 +1750,11 @@ private fun PromptStackTabContent(
                         key = block.identifier,
                     ) { isDragging ->
                         val unifiedCardShape = RoundedCornerShape(16.dp)
+                        val dragLiftScale by animateFloatAsState(
+                            targetValue = if (isDragging) 1.025f else 1f,
+                            animationSpec = spring(dampingRatio = 0.76f, stiffness = 380f),
+                            label = "prompt_drag_lift",
+                        )
                         PhysicsSwipeToDelete(
                             position = ItemPosition.ONLY,
                             groupCornerRadius = 16.dp,
@@ -1775,7 +1777,7 @@ private fun PromptStackTabContent(
                                 onDeleteBlock(block, index)
                             },
                             modifier = Modifier
-                                .scale(if (isDragging) 0.95f else 1f)
+                                .scale(dragLiftScale)
                                 .fillMaxWidth(),
                         ) { _ ->
                             Surface(
@@ -3227,18 +3229,37 @@ private fun PresetGlassDialog(
 
                     HorizontalDivider(color = Color.White.copy(alpha = 0.09f), thickness = 0.5.dp)
 
-                    // Scrollable Body with smooth faded edges (capped height so footer is ALWAYS visible!)
+                    // Scrollable Body with smooth 5dp optical faded edges (capped height so footer is ALWAYS visible!)
                     val dialogScrollState = rememberScrollState()
                     val dialogCanScrollUp by remember { derivedStateOf { dialogScrollState.value > 0 } }
                     val dialogCanScrollDown by remember { derivedStateOf { dialogScrollState.value < dialogScrollState.maxValue } }
+                    val dialogTopFade by animateFloatAsState(if (dialogCanScrollUp) 1f else 0f, tween(180), label = "dlg_top_fade")
+                    val dialogBottomFade by animateFloatAsState(if (dialogCanScrollDown) 1f else 0f, tween(180), label = "dlg_bot_fade")
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 390.dp)
-                            .fadeEdges(fadeTop = dialogCanScrollUp, fadeBottom = dialogCanScrollDown, fadeHeight = 36f)
-                            .verticalScroll(dialogScrollState),
+                            .heightIn(max = 390.dp),
                     ) {
-                        content()
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .fadeEdges(fadeTop = dialogCanScrollUp, fadeBottom = dialogCanScrollDown, fadeHeight = 36f)
+                                .verticalScroll(dialogScrollState),
+                        ) {
+                            content()
+                        }
+                        me.lucid.domchat.ui.motion.SettingsOpticalFadeEdge(
+                            modifier = Modifier.align(Alignment.TopCenter),
+                            height = 24.dp,
+                            fromTop = true,
+                            alpha = dialogTopFade,
+                        )
+                        me.lucid.domchat.ui.motion.SettingsOpticalFadeEdge(
+                            modifier = Modifier.align(Alignment.BottomCenter),
+                            height = 28.dp,
+                            fromTop = false,
+                            alpha = dialogBottomFade,
+                        )
                     }
 
                     HorizontalDivider(color = Color.White.copy(alpha = 0.09f), thickness = 0.5.dp)
@@ -3272,15 +3293,10 @@ private fun PresetGlassDialog(
  */
 @Composable
 private fun BottomFadeChin(modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(120.dp)
-            .background(
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color.Transparent, PureBlack)
-                )
-            )
+    me.lucid.domchat.ui.motion.SettingsOpticalFadeEdge(
+        modifier = modifier,
+        height = 96.dp,
+        fromTop = false,
     )
 }
 

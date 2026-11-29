@@ -335,14 +335,15 @@ fun SettingPage(
         val topFade by animateFloatAsState(if (canScrollBack) 1f else 0f, tween(200), label = "settings_top_fade")
         val bottomFade by animateFloatAsState(if (canScrollForward) 1f else 0f, tween(200), label = "settings_bottom_fade")
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .fadeEdges(topProgress = topFade, bottomProgress = bottomFade, fadeHeight = 96f),
-            state = lazyListState,
-            contentPadding = innerPadding,
-            verticalArrangement = Arrangement.spacedBy(0.dp)
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .fadeEdges(topProgress = topFade, bottomProgress = bottomFade, fadeHeight = 96f),
+                state = lazyListState,
+                contentPadding = innerPadding,
+                verticalArrangement = Arrangement.spacedBy(0.dp)
+            ) {
             // Live Search Bar
             item(key = "settings_search_bar") {
                 val searchFieldShape = me.lucid.domchat.ui.theme.AppShapes.SearchField
@@ -540,6 +541,13 @@ fun SettingPage(
                     }
                 }
             }
+            me.lucid.domchat.ui.motion.SettingsOpticalFadeEdge(
+                modifier = Modifier.align(Alignment.BottomCenter),
+                height = 72.dp,
+                fromTop = false,
+                alpha = bottomFade,
+            )
+        }
         }
     }
 }

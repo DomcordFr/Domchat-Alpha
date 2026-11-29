@@ -493,29 +493,17 @@ private fun FullScreenRichHtmlDialog(
                         webView.isHorizontalScrollBarEnabled = false
                     },
                 )
-                // Smooth top edge fade directly below the header bar
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(30.dp)
-                        .background(
-                            androidx.compose.ui.graphics.Brush.verticalGradient(
-                                colors = listOf(Color(0xFF000000), Color.Transparent)
-                            )
-                        )
+                // Smooth 5dp optical blur top fade directly below the header bar
+                me.lucid.domchat.ui.motion.SettingsOpticalFadeEdge(
+                    modifier = Modifier.align(Alignment.TopCenter),
+                    height = 32.dp,
+                    fromTop = true,
                 )
-                // Subtle bottom edge fade
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(26.dp)
-                        .background(
-                            androidx.compose.ui.graphics.Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, Color(0xFF000000))
-                            )
-                        )
+                // Smooth 5dp optical blur bottom fade
+                me.lucid.domchat.ui.motion.SettingsOpticalFadeEdge(
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    height = 28.dp,
+                    fromTop = false,
                 )
             }
         }

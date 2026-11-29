@@ -447,19 +447,10 @@ fun LorebooksPageContent(
             }
         }
 
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(120.dp)
-                .background(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            Color(0xFF000000)
-                        )
-                    )
-                )
+        me.lucid.domchat.ui.motion.SettingsOpticalFadeEdge(
+            modifier = Modifier.align(Alignment.BottomCenter),
+            height = 104.dp,
+            fromTop = false,
         )
 
         lorebookToDelete?.let { lorebook ->

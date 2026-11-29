@@ -375,17 +375,11 @@ internal fun FontSettingsContent(
             }
         }
 
-        // Compact smooth bottom AMOLED fade chin
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(48.dp)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, FontsPureBlack)
-                    )
-                )
+        // Compact 5dp optical blur bottom fade chin
+        me.lucid.domchat.ui.motion.SettingsOpticalFadeEdge(
+            modifier = Modifier.align(Alignment.BottomCenter),
+            height = 52.dp,
+            fromTop = false,
         )
     }
 }

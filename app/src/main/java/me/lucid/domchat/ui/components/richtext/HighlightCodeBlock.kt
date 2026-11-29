@@ -95,6 +95,8 @@ import me.lucid.domchat.ui.context.LocalSettings
 import me.lucid.domchat.ui.modifier.fadeEdges
 import me.lucid.domchat.ui.hooks.HapticPattern
 import me.lucid.domchat.ui.hooks.rememberPremiumHaptics
+import androidx.compose.foundation.shape.RoundedCornerShape
+import me.lucid.domchat.ui.motion.specularSweepOnTrigger
 import me.lucid.domchat.ui.theme.AppShapes
 import me.lucid.domchat.ui.theme.AtomOneDarkPalette
 import me.lucid.domchat.ui.theme.AtomOneLightPalette
@@ -339,14 +341,10 @@ fun HighlightCodeBlock(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(headerColor)
-                    .then(
-                        me.lucid.domchat.ui.motion.run {
-                            Modifier.specularSweepOnTrigger(
-                                triggerKey = copySweepTrigger,
-                                peakAlpha = 0.18f,
-                                durationMs = 460,
-                            )
-                        }
+                    .specularSweepOnTrigger(
+                        triggerKey = copySweepTrigger,
+                        peakAlpha = 0.18f,
+                        durationMs = 460,
                     )
                     .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {

@@ -25,11 +25,15 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -200,12 +204,13 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
     ) { contentPadding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            state = lazyListState,
-            contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(0.dp)
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                state = lazyListState,
+                contentPadding = contentPadding,
+                verticalArrangement = Arrangement.spacedBy(0.dp)
+            ) {
             item {
                 Spacer(modifier = Modifier.height(16.dp))
             }
@@ -341,8 +346,30 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
 
                         AnimatedVisibility(
                             visible = settings.displaySetting.isAdvancedGlassEnabled,
-                            enter = if (userToggledAdvanced) expandVertically() + fadeIn() else androidx.compose.animation.EnterTransition.None,
-                            exit = if (userToggledAdvanced) shrinkVertically() + fadeOut() else androidx.compose.animation.ExitTransition.None,
+                            enter = if (userToggledAdvanced) {
+                                expandVertically(
+                                    expandFrom = Alignment.Top,
+                                    animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
+                                ) + fadeIn(tween(220)) + scaleIn(
+                                    initialScale = 0.98f,
+                                    transformOrigin = TransformOrigin(0.5f, 0f),
+                                    animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
+                                )
+                            } else {
+                                androidx.compose.animation.EnterTransition.None
+                            },
+                            exit = if (userToggledAdvanced) {
+                                shrinkVertically(
+                                    shrinkTowards = Alignment.Top,
+                                    animationSpec = spring(dampingRatio = 0.90f, stiffness = 400f),
+                                ) + fadeOut(tween(150)) + scaleOut(
+                                    targetScale = 0.98f,
+                                    transformOrigin = TransformOrigin(0.5f, 0f),
+                                    animationSpec = tween(150),
+                                )
+                            } else {
+                                androidx.compose.animation.ExitTransition.None
+                            },
                         ) {
                             Column(
                                 modifier = Modifier
@@ -394,8 +421,14 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                                 }
                                 AnimatedVisibility(
                                     visible = uiIsGlass,
-                                    enter = expandVertically() + fadeIn(),
-                                    exit = shrinkVertically() + fadeOut()
+                                    enter = expandVertically(
+                                        expandFrom = Alignment.Top,
+                                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
+                                    ) + fadeIn(tween(200)),
+                                    exit = shrinkVertically(
+                                        shrinkTowards = Alignment.Top,
+                                        animationSpec = spring(dampingRatio = 0.90f, stiffness = 400f),
+                                    ) + fadeOut(tween(140)),
                                 ) {
                                     glassSliderRow(
                                         label = "UI Glass Depth / Refraction",
@@ -416,8 +449,14 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                                 }
                                 AnimatedVisibility(
                                     visible = uiIsGlass,
-                                    enter = expandVertically() + fadeIn(),
-                                    exit = shrinkVertically() + fadeOut()
+                                    enter = expandVertically(
+                                        expandFrom = Alignment.Top,
+                                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
+                                    ) + fadeIn(tween(200)),
+                                    exit = shrinkVertically(
+                                        shrinkTowards = Alignment.Top,
+                                        animationSpec = spring(dampingRatio = 0.90f, stiffness = 400f),
+                                    ) + fadeOut(tween(140)),
                                 ) {
                                     glassSliderRow(
                                         label = "UI Glass Specular Highlight",
@@ -537,8 +576,14 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
 
                                 AnimatedVisibility(
                                     visible = uiIsGlass,
-                                    enter = expandVertically() + fadeIn(),
-                                    exit = shrinkVertically() + fadeOut()
+                                    enter = expandVertically(
+                                        expandFrom = Alignment.Top,
+                                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
+                                    ) + fadeIn(tween(200)),
+                                    exit = shrinkVertically(
+                                        shrinkTowards = Alignment.Top,
+                                        animationSpec = spring(dampingRatio = 0.90f, stiffness = 400f),
+                                    ) + fadeOut(tween(140)),
                                 ) {
                                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         HorizontalDivider(
@@ -668,8 +713,30 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
 
                         AnimatedVisibility(
                             visible = settings.displaySetting.isAdvancedGlassEnabled,
-                            enter = if (userToggledAdvanced) expandVertically() + fadeIn() else androidx.compose.animation.EnterTransition.None,
-                            exit = if (userToggledAdvanced) shrinkVertically() + fadeOut() else androidx.compose.animation.ExitTransition.None,
+                            enter = if (userToggledAdvanced) {
+                                expandVertically(
+                                    expandFrom = Alignment.Top,
+                                    animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
+                                ) + fadeIn(tween(220)) + scaleIn(
+                                    initialScale = 0.98f,
+                                    transformOrigin = TransformOrigin(0.5f, 0f),
+                                    animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
+                                )
+                            } else {
+                                androidx.compose.animation.EnterTransition.None
+                            },
+                            exit = if (userToggledAdvanced) {
+                                shrinkVertically(
+                                    shrinkTowards = Alignment.Top,
+                                    animationSpec = spring(dampingRatio = 0.90f, stiffness = 400f),
+                                ) + fadeOut(tween(150)) + scaleOut(
+                                    targetScale = 0.98f,
+                                    transformOrigin = TransformOrigin(0.5f, 0f),
+                                    animationSpec = tween(150),
+                                )
+                            } else {
+                                androidx.compose.animation.ExitTransition.None
+                            },
                         ) {
                             Column(
                                 modifier = Modifier
@@ -721,8 +788,14 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                                 }
                                 AnimatedVisibility(
                                     visible = bubbleIsGlass,
-                                    enter = expandVertically() + fadeIn(),
-                                    exit = shrinkVertically() + fadeOut()
+                                    enter = expandVertically(
+                                        expandFrom = Alignment.Top,
+                                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
+                                    ) + fadeIn(tween(200)),
+                                    exit = shrinkVertically(
+                                        shrinkTowards = Alignment.Top,
+                                        animationSpec = spring(dampingRatio = 0.90f, stiffness = 400f),
+                                    ) + fadeOut(tween(140)),
                                 ) {
                                     glassSliderRow(
                                         label = "Bubble Depth / Refraction",
@@ -743,8 +816,14 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                                 }
                                 AnimatedVisibility(
                                     visible = bubbleIsGlass,
-                                    enter = expandVertically() + fadeIn(),
-                                    exit = shrinkVertically() + fadeOut()
+                                    enter = expandVertically(
+                                        expandFrom = Alignment.Top,
+                                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
+                                    ) + fadeIn(tween(200)),
+                                    exit = shrinkVertically(
+                                        shrinkTowards = Alignment.Top,
+                                        animationSpec = spring(dampingRatio = 0.90f, stiffness = 400f),
+                                    ) + fadeOut(tween(140)),
                                 ) {
                                     glassSliderRow(
                                         label = "Bubble Specular Intensity",
@@ -953,7 +1032,25 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                     }
 
                     // Progressive Disclosure: Dimming and Blur sliders only show when wallpaper is set
-                    AnimatedVisibility(visible = !globalBg.isNullOrBlank()) {
+                    AnimatedVisibility(
+                        visible = !globalBg.isNullOrBlank(),
+                        enter = expandVertically(
+                            expandFrom = Alignment.Top,
+                            animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
+                        ) + fadeIn(tween(220)) + scaleIn(
+                            initialScale = 0.98f,
+                            transformOrigin = TransformOrigin(0.5f, 0f),
+                            animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
+                        ),
+                        exit = shrinkVertically(
+                            shrinkTowards = Alignment.Top,
+                            animationSpec = spring(dampingRatio = 0.90f, stiffness = 400f),
+                        ) + fadeOut(tween(150)) + scaleOut(
+                            targetScale = 0.98f,
+                            transformOrigin = TransformOrigin(0.5f, 0f),
+                            animationSpec = tween(150),
+                        ),
+                    ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1129,6 +1226,15 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                     )
                 }
             }
+            item {
+                Spacer(modifier = Modifier.height(64.dp))
+            }
+            }
+            me.lucid.domchat.ui.motion.SettingsOpticalFadeEdge(
+                modifier = Modifier.align(Alignment.BottomCenter),
+                height = 72.dp,
+                fromTop = false,
+            )
         }
     }
 }

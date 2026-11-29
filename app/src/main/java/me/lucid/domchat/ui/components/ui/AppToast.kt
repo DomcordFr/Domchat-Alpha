@@ -61,6 +61,7 @@ import kotlinx.coroutines.launch
 import me.lucid.domchat.R
 import me.lucid.domchat.ui.hooks.HapticPattern
 import me.lucid.domchat.ui.hooks.rememberPremiumHaptics
+import me.lucid.domchat.ui.motion.specularSweepOnTrigger
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 import me.lucid.domchat.ui.theme.LocalDarkMode
@@ -382,15 +383,11 @@ private fun ToastContent(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(
-                    me.lucid.domchat.ui.motion.run {
-                        Modifier.specularSweepOnTrigger(
-                            triggerKey = sweepTrigger,
-                            tint = contentColor,
-                            peakAlpha = 0.14f,
-                            durationMs = 520,
-                        )
-                    }
+                .specularSweepOnTrigger(
+                    triggerKey = sweepTrigger,
+                    tint = contentColor,
+                    peakAlpha = 0.14f,
+                    durationMs = 520,
                 )
         ) {
         Row(
