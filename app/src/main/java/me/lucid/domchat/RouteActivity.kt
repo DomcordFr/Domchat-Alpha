@@ -1261,8 +1261,9 @@ class RouteActivity : ComponentActivity() {
                         }
                     }
 
-                    composable<Screen.SettingJanitor> {
-                        SettingJanitorPage()
+                    composable<Screen.SettingJanitor> { backStackEntry ->
+                        val route = backStackEntry.toRoute<Screen.SettingJanitor>()
+                        SettingJanitorPage(initialCreatorName = route.initialCreatorName)
                     }
 
                     composable<Screen.Developer> {
@@ -1426,7 +1427,7 @@ sealed interface Screen {
     data object Developer : Screen
 
     @Serializable
-    data object SettingJanitor : Screen
+    data class SettingJanitor(val initialCreatorName: String? = null) : Screen
 
     @Serializable
     data object SettingAndroidIntegration : Screen

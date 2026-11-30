@@ -1920,7 +1920,9 @@ fun MinimalChatInput(
     if (showTextStylingDialog) {
         val currentRules = settings.displaySetting.rpStyleRules
         var expandedIndex by rememberSaveable { mutableStateOf<Int?>(null) }
-        val existingCustom = currentRules.find { it.pattern !in listOf("\"", "*", "`") }
+        val existingCustom = currentRules.find {
+            it.pattern !in listOf("\"", "*", "`", "plain", ">", "**", "~~", "==", "++", "<mark>", "<u>")
+        }
         var customSymbols by rememberSaveable { mutableStateOf(existingCustom?.pattern ?: "**") }
 
         fun parseColor(hex: String): Color {

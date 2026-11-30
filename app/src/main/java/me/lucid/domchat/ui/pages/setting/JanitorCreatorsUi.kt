@@ -1634,7 +1634,6 @@ internal fun JanitorFollowingTab(
                                             CharacterCard(
                                                 character = bot,
                                                 onClick = {
-                                                    haptics.perform(HapticPattern.Pop)
                                                     onSelectBot(bot)
                                                 },
                                                 modifier = Modifier.width(154.dp),
@@ -1794,7 +1793,6 @@ internal fun JanitorFollowingTab(
                                             CharacterCard(
                                                 character = bot,
                                                 onClick = {
-                                                    haptics.perform(HapticPattern.Pop)
                                                     onSelectBot(bot)
                                                 },
                                                 modifier = Modifier.width(154.dp),
@@ -1996,7 +1994,6 @@ internal fun JanitorLatestFeedOverlay(
                                 CharacterCard(
                                     character = bot,
                                     onClick = {
-                                        haptics.perform(HapticPattern.Pop)
                                         onSelectBot(bot)
                                     },
                                     modifier = Modifier.animateItem(),

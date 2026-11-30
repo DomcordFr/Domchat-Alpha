@@ -764,7 +764,52 @@ private val STANDARD_PATTERNS = setOf(
 
 private val INLINE_BOLD_ITALIC_REGEX = Regex("""\*\*\*([^*\n]+?)\*\*\*""")
 private val INLINE_BOLD_REGEX = Regex("""\*\*([^*\n]+?)\*\*""")
+private val QUOTED_DIALOGUE_REGEX = Regex(""""([^\n"]+(?:\n[^\n"]+)*)"|“([^\n”]+(?:\n[^\n”]+)*)”""")
 private val customRpRegexCache = LruCache<String, Regex>(128)
+
+/**
+ * Applies the Quote RP color across both straight ("...") and curly (“...”) quoted spans
+ * in an already-built paragraph AnnotatedString, while preserving any explicit inner rule
+ * or link/code colors inside the quote.
+ */
+internal fun applyQuotedDialogueRpStyle(
+    built: AnnotatedString,
+    rpStyleRules: List<RpStyleRule>,
+): AnnotatedString {
+    if (built.isEmpty()) return built
+    val quoteRule = rpStyleRules.find { it.enabled && (it.pattern == "\"" || it.pattern == "“" || it.pattern == "”") }
+        ?: return built
+    val quoteColor = runCatching { Color(android.graphics.Color.parseColor(quoteRule.colorHex)) }
+        .getOrNull()
+        ?: return built
+    val matches = QUOTED_DIALOGUE_REGEX.findAll(built.text).toList()
+    if (matches.isEmpty()) return built
+
+    val explicitColorRanges = built.spanStyles
+        .filter { it.item.color != Color.Unspecified }
+        .map { it.start to it.end }
+        .sortedBy { it.first }
+
+    val builder = AnnotatedString.Builder(built)
+    val quoteStyle = SpanStyle(color = quoteColor)
+    for (match in matches) {
+        val rangeStart = match.range.first
+        val rangeEnd = match.range.last + 1
+        var cursor = rangeStart
+        for ((coloredStart, coloredEnd) in explicitColorRanges) {
+            if (coloredEnd <= cursor) continue
+            if (coloredStart >= rangeEnd) break
+            if (coloredStart > cursor) {
+                builder.addStyle(quoteStyle, cursor, coloredStart.coerceAtMost(rangeEnd))
+            }
+            cursor = maxOf(cursor, coloredEnd)
+        }
+        if (cursor < rangeEnd) {
+            builder.addStyle(quoteStyle, cursor, rangeEnd)
+        }
+    }
+    return builder.toAnnotatedString()
+}
 
 private fun getCachedCustomRpRegex(pattern: String): Regex {
     customRpRegexCache[pattern]?.let { return it }
@@ -785,7 +830,9 @@ private fun AnnotatedString.Builder.appendTextWithCustomPatterns(
     val strongRule = rpStyleRules.find { it.pattern == "**" && it.enabled }
     val strongColor = strongRule?.let { runCatching { Color(android.graphics.Color.parseColor(it.colorHex)) }.getOrNull() }
 
-    val customRules = rpStyleRules.filter { it.enabled && it.pattern !in STANDARD_PATTERNS }
+    val customRules = rpStyleRules.filter {
+        it.enabled && it.pattern !in STANDARD_PATTERNS && it.pattern != "\"" && it.pattern != "“" && it.pattern != "”"
+    }
     
     // Quick exit if neither custom patterns nor bold markdown delimiters exist
     if (customRules.isEmpty() && !text.contains("**")) {
@@ -2460,7 +2507,7 @@ private fun Paragraph(
         colorScheme,
         trim,
     ) {
-        buildAnnotatedString {
+        val rawBuilt = buildAnnotatedString {
             val htmlContext = InlineHtmlStyleContext()
             node.children.fastForEach { child ->
                 appendMarkdownNodeContent(
@@ -2482,6 +2529,7 @@ private fun Paragraph(
                 addStyle(spanStyle, start, end)
             }
         }
+        applyQuotedDialogueRpStyle(rawBuilt, rpStyleRules)
     }
     val hasActiveReveal = remember(node.startOffset, node.endOffset, streamingReveal) {
         derivedStateOf {

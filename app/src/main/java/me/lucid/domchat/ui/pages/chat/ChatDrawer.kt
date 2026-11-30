@@ -412,7 +412,7 @@ fun ChatDrawerContent(
                             modifier = Modifier.liquidGlassSurface(shape = RoundedCornerShape(12.dp), borderWidth = 0.5.dp, fillColor = if (isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.30f)),
                             containerColor = Color.Transparent,
                             onClick = {
-                                navController.navigate(Screen.SettingJanitor)
+                                navController.navigate(Screen.SettingJanitor())
                                 dismissDrawerAfterSelection()
                             },
                             onHaptic = { haptics.perform(HapticPattern.Tick) },

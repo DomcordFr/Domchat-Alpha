@@ -333,7 +333,7 @@ private data class JanitorExtractRequest(
 )
 
 @Composable
-fun SettingJanitorPage() {
+fun SettingJanitorPage(initialCreatorName: String? = null) {
     val httpClient: PlatformHttpClient = koinInject<PlatformHttpClient>()
     val assistantVM: AssistantVM = koinViewModel<AssistantVM>()
     val settings by assistantVM.settings.collectAsStateWithLifecycle()
@@ -346,12 +346,20 @@ fun SettingJanitorPage() {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     var hubTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Bots, 1 = Creators, 2 = Following
-    var activeCreatorProfile by remember { mutableStateOf<JanitorProfileTarget?>(null) }
+    var activeCreatorProfile by remember(initialCreatorName) {
+        mutableStateOf(
+            initialCreatorName
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { JanitorProfileTarget(id = "", name = it) }
+        )
+    }
     var showLatestFeedOverlay by remember { mutableStateOf(false) }
     var latestFeedInitialBots by remember { mutableStateOf<List<JanitorCharacter>>(emptyList()) }
     var latestFeedInitialHasMore by remember { mutableStateOf(false) }
     var nextBrowsePage by rememberSaveable { mutableIntStateOf(2) }
     var hasMoreBrowse by remember { mutableStateOf(true) }
+    var browseOverflowBuffer by remember { mutableStateOf<List<JanitorCharacter>>(emptyList()) }
 
     val followedCreators = settings.displaySetting.followedJanitorCreators
     val blockedCreators = settings.displaySetting.blockedJanitorCreators
@@ -508,31 +516,83 @@ fun SettingJanitorPage() {
                 for (attempt in 0 until 3) {
                     try {
                         val existingSnapshot = if (append) (browseState as? JanitorLoadState.Success)?.items ?: emptyList() else emptyList()
+                        val bufferedSnapshot = if (append) browseOverflowBuffer else emptyList()
                         val result = withContext(Dispatchers.IO) {
-                            val response = httpClient.execute(
-                                PlatformHttpRequest(
-                                    method = "GET",
-                                    url = "$JANITOR_BASE_URL/api/browse?tab=$tab&page=$pageNum$tagsPart",
+                            suspend fun fetchBrowsePage(targetPage: Int): Triple<List<JanitorCharacter>, Int, Boolean>? {
+                                val response = httpClient.execute(
+                                    PlatformHttpRequest(
+                                        method = "GET",
+                                        url = "$JANITOR_BASE_URL/api/browse?tab=$tab&page=$targetPage$tagsPart",
+                                    )
                                 )
-                            )
-                            if (response.statusCode in 200..299) {
+                                if (response.statusCode !in 200..299) {
+                                    lastErr = "HTTP ${response.statusCode}"
+                                    return null
+                                }
                                 val json = String(response.body, charset = Charsets.UTF_8)
                                 val list = JsonInstant.decodeFromString<JanitorListResponse>(json)
-                                val newItems = (list.bots + list.characters + list.results).distinctBy { it.id }
-                                val merged = if (append) (existingSnapshot + newItems).distinctBy { it.id } else newItems
-                                val resolvedNextPage = if (list.nextPage > pageNum) list.nextPage else pageNum + 1
-                                val resolvedHasMore = list.hasMore && newItems.isNotEmpty()
-                                Triple(merged, resolvedNextPage, resolvedHasMore)
+                                val pageItems = (list.bots + list.characters + list.results).distinctBy { it.id }
+                                val nextP = if (list.nextPage > targetPage) list.nextPage else targetPage + 1
+                                val more = list.hasMore && pageItems.isNotEmpty()
+                                return Triple(pageItems, nextP, more)
+                            }
+
+                            val normalizedTags = activeTags.map { normalizeTag(it) }.toSet()
+                            fun matchesBrowseFilters(ch: JanitorCharacter): Boolean {
+                                val cid = ch.resolvedCreatorId()
+                                val cname = ch.resolvedCreatorName()
+                                if (blockedCreators.any { isCreatorMatch(it, cid, cname) }) return false
+                                if (normalizedTags.isEmpty()) return true
+                                val charTags = ch.tags.map { normalizeTag(it) }.toSet()
+                                return normalizedTags.all { it in charTags }
+                            }
+
+                            val firstFetch = fetchBrowsePage(pageNum)
+                            if (firstFetch != null) {
+                                val (newItems, firstNextPage, firstHasMore) = firstFetch
+                                var merged = (if (append) (existingSnapshot + bufferedSnapshot + newItems) else newItems).distinctBy { it.id }
+                                var resolvedNextPage = firstNextPage
+                                var resolvedHasMore = firstHasMore
+                                var nextBuffer: List<JanitorCharacter> = emptyList()
+
+                                val matchingItems = merged.filter(::matchesBrowseFilters)
+                                if (matchingItems.size % 2 != 0 && resolvedHasMore) {
+                                    if (!append) {
+                                        // Initial page has an odd visible count: fetch next page and pull 1 matching item so both columns stay uniform.
+                                        val extraFetch = fetchBrowsePage(resolvedNextPage)
+                                        if (extraFetch != null) {
+                                            val (extraItems, extraNextPage, extraHasMore) = extraFetch
+                                            resolvedNextPage = extraNextPage
+                                            resolvedHasMore = extraHasMore
+                                            val seenIds = merged.map { it.id }.toHashSet()
+                                            val freshExtra = extraItems.filter { it.id !in seenIds }
+                                            val firstMatchingExtra = freshExtra.firstOrNull(::matchesBrowseFilters)
+                                            if (firstMatchingExtra != null) {
+                                                merged = merged + firstMatchingExtra
+                                                nextBuffer = freshExtra.filter { it.id != firstMatchingExtra.id }
+                                            } else {
+                                                merged = (merged + freshExtra).distinctBy { it.id }
+                                            }
+                                        }
+                                    } else {
+                                        // Hold back the last trailing matching item in buffer so the 2-column grid stays even and Load More reveals it next.
+                                        val lastMatchingId = matchingItems.last().id
+                                        nextBuffer = listOf(matchingItems.last())
+                                        merged = merged.filterNot { it.id == lastMatchingId }
+                                    }
+                                }
+                                Triple(Triple(merged, nextBuffer, resolvedNextPage), resolvedHasMore, Unit)
                             } else {
-                                lastErr = "HTTP ${response.statusCode}"
                                 null
                             }
                         }
                         if (result != null) {
-                            val (merged, resolvedNextPage, resolvedHasMore) = result
+                            val (mergedAndMeta, resolvedHasMore, _) = result
+                            val (merged, nextBuffer, resolvedNextPage) = mergedAndMeta
                             withContext(Dispatchers.Main) {
                                 nextBrowsePage = resolvedNextPage
                                 hasMoreBrowse = resolvedHasMore
+                                browseOverflowBuffer = nextBuffer
                                 browseState = JanitorLoadState.Success(merged)
                                 if (append) isLoadingMore = false
                             }
@@ -698,6 +758,7 @@ fun SettingJanitorPage() {
         page = 1
         nextBrowsePage = 2
         hasMoreBrowse = true
+        browseOverflowBuffer = emptyList()
         try {
             val tab = when (feedMode) {
                 "Popular" -> "popular"
@@ -1148,7 +1209,6 @@ fun SettingJanitorPage() {
                             CharacterCard(
                                 character = character,
                                 onClick = {
-                                    haptics.perform(HapticPattern.Pop)
                                     selectedCharacter = character
                                 },
                                 modifier = Modifier.animateItem(),
@@ -2063,7 +2123,12 @@ private fun JanitorCharacterInspectorSheet(
                                             )
                                         } else Modifier
                                     )
-                                    .clickable { sheetSelectedTab = index }
+                                    .clickable {
+                                        if (sheetSelectedTab != index) {
+                                            haptics.perform(HapticPattern.Tick)
+                                            sheetSelectedTab = index
+                                        }
+                                    }
                                     .padding(horizontal = 4.dp, vertical = 9.dp),
                                 contentAlignment = Alignment.Center
                             ) {

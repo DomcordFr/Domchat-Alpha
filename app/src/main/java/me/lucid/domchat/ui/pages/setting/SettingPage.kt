@@ -142,7 +142,7 @@ fun SettingPage(
                 category = "Roleplay & Characters",
                 icon = Icons.Rounded.AutoStories,
                 iconDrawableRes = R.drawable.janitorai_logo,
-                target = Screen.SettingJanitor,
+                target = Screen.SettingJanitor(),
                 keywords = listOf("janitor", "character", "bot", "card", "hub", "trending", "search", "import")
             ),
             SettingNavItem(

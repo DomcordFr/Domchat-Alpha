@@ -1034,7 +1034,6 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                                 settings = settings,
                                 isDark = isDark,
                                 onClick = {
-                                    haptics.perform(HapticPattern.Pop)
                                     inspectingAssistant = char
                                 },
                                 onLongClick = {
@@ -1441,7 +1440,6 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                                 assistant = char,
                                 isDark = isDark,
                                 onClick = {
-                                    haptics.perform(HapticPattern.Pop)
                                     inspectingAssistant = char
                                 },
                                 onLongClick = {
@@ -1562,17 +1560,18 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
             },
             onDismiss = { inspectingAssistant = null },
             onStartChat = {
-                inspectingAssistant = null
                 scope.launch {
                     try {
                         vm.updateSettings(settings.copy(assistantId = char.id))
                         val conversation = withContext(Dispatchers.IO) {
                             vm.createConversation(char.id)
                         }
+                        inspectingAssistant = null
                         withContext(Dispatchers.Main) {
                             navigateToChatPage(navController, conversation.id)
                         }
                     } catch (e: Exception) {
+                        inspectingAssistant = null
                         withContext(Dispatchers.Main) {
                             loadError = e
                             toaster?.show(
@@ -2272,6 +2271,7 @@ fun CharacterInspectorSheet(
                                     else -> null
                                 }
                                 if (!url.isNullOrBlank()) {
+                                    haptics.perform(HapticPattern.Tick)
                                     viewerImageUrls = listOf(url)
                                     viewerCurrentPage = 0
                                     viewerOpen = true
@@ -2324,6 +2324,8 @@ fun CharacterInspectorSheet(
                         .padding(horizontal = 20.dp)
                 ) {
                     // Character Title and Creator
+                    val sheetNavController = LocalNavController.current
+                    val sheetDismissAction = LocalSheetDismiss.current
                     Text(
                         text = assistant.effectiveDisplayName,
                         fontSize = 26.sp,
@@ -2331,15 +2333,45 @@ fun CharacterInspectorSheet(
                         color = contentTextColor
                     )
                     if (!assistant.creator.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Created by ${assistant.creator.truncateCreator(10)}",
-                            fontSize = 13.5.sp,
-                            color = Color(0xFFA0A0A8)
-                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        val creatorName = assistant.creator.trim()
+                        Surface(
+                            onClick = {
+                                haptics.perform(HapticPattern.Pop)
+                                scope.launch {
+                                    sheetDismissAction?.invoke() ?: onDismiss()
+                                    delay(140)
+                                    sheetNavController.navigate(Screen.SettingJanitor(initialCreatorName = creatorName))
+                                }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            color = cardBgColor,
+                            border = BorderStroke(0.5.dp, cardBorderColor),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Text(
+                                    text = "Created by $creatorName",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Icon(
+                                    imageVector = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = Color.White.copy(alpha = 0.55f),
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                        }
                     }
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     val introsCount = assistant.alternateGreetings.size + 1
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
@@ -2397,7 +2429,7 @@ fun CharacterInspectorSheet(
                     }
                     val totalTokens = permTokens + tempTokens
                     if (totalTokens > 0 || permTokens > 0 || tempTokens > 0) {
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2451,7 +2483,7 @@ fun CharacterInspectorSheet(
                         }
                     }.distinct()
                     if (resolvedSheetTags.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(16.dp))
                         Text(
                             text = "Tags",
                             fontSize = 13.sp,
@@ -2493,7 +2525,7 @@ fun CharacterInspectorSheet(
                     if (creatorNotesBlurb.isNotBlank()) {
                         val firstPara = creatorNotesBlurb.split("\n\n").firstOrNull()?.trim().orEmpty()
                         if (firstPara.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(14.dp))
                             Text(
                                 text = firstPara,
                                 style = MaterialTheme.typography.bodyMedium,
@@ -2504,34 +2536,100 @@ fun CharacterInspectorSheet(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(22.dp))
 
                     // Primary Action Buttons: Start Chat & Edit
+                    var isLaunchingChat by remember(assistant.id) { mutableStateOf(false) }
+                    val startChatSweep = remember(assistant.id) { Animatable(0f) }
+                    val startChatScale by animateFloatAsState(
+                        targetValue = if (isLaunchingChat) 0.965f else 1f,
+                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 260f),
+                        label = "StartChatButtonScale",
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Button(
-                            onClick = {
-                                haptics.perform(HapticPattern.Pop)
-                                onStartChat()
-                            },
+                        Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color.White,
-                                contentColor = Color.Black
-                            ),
-                            shape = RoundedCornerShape(14.dp)
+                                .height(48.dp)
+                                .graphicsLayer {
+                                    scaleX = startChatScale
+                                    scaleY = startChatScale
+                                }
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White)
+                                .clickable(enabled = !isLaunchingChat) {
+                                    isLaunchingChat = true
+                                    haptics.perform(HapticPattern.Pop)
+                                    scope.launch {
+                                        startChatSweep.snapTo(0f)
+                                        startChatSweep.animateTo(
+                                            targetValue = 1f,
+                                            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                                        )
+                                        sheetDismissAction?.invoke()
+                                        delay(90)
+                                        onStartChat()
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Rounded.Chat, contentDescription = null, tint = Color.Black, modifier = Modifier.size(19.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Start Chat", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            // Subtle luminous sweep across the button as chat launches
+                            if (isLaunchingChat) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            val p = startChatSweep.value
+                                            translationX = (p * 2f - 1f) * size.width
+                                        }
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                colors = listOf(
+                                                    Color.Transparent,
+                                                    Color(0xFF10B981).copy(alpha = 0.24f),
+                                                    Color.Transparent,
+                                                )
+                                            )
+                                        )
+                                )
+                            }
+                            AnimatedContent(
+                                targetState = isLaunchingChat,
+                                transitionSpec = {
+                                    (fadeIn(tween(180)) + scaleIn(initialScale = 0.94f, animationSpec = tween(180))) togetherWith
+                                        (fadeOut(tween(140)))
+                                },
+                                label = "StartChatLabelTransition",
+                            ) { launching ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                ) {
+                                    if (launching) {
+                                        me.lucid.domchat.ui.motion.OrbitalStatusRing(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp,
+                                            color = Color.Black,
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text("Opening Chat...", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
+                                    } else {
+                                        Icon(Icons.Rounded.Chat, contentDescription = null, tint = Color.Black, modifier = Modifier.size(19.dp))
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text("Start Chat", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                    }
+                                }
+                            }
                         }
 
                         Surface(
-                            onClick = onEdit,
+                            onClick = {
+                                haptics.perform(HapticPattern.Pop)
+                                onEdit()
+                            },
                             shape = RoundedCornerShape(14.dp),
                             color = Color(0xFF000000),
                             border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
@@ -2553,7 +2651,10 @@ fun CharacterInspectorSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Surface(
-                            onClick = onExport,
+                            onClick = {
+                                haptics.perform(HapticPattern.Tick)
+                                onExport()
+                            },
                             shape = RoundedCornerShape(12.dp),
                             color = Color(0xFF000000),
                             border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
@@ -2573,7 +2674,10 @@ fun CharacterInspectorSheet(
                         }
 
                         Surface(
-                            onClick = onDuplicate,
+                            onClick = {
+                                haptics.perform(HapticPattern.Pop)
+                                onDuplicate()
+                            },
                             shape = RoundedCornerShape(12.dp),
                             color = Color(0xFF000000),
                             border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
@@ -2594,7 +2698,10 @@ fun CharacterInspectorSheet(
 
                         val isDefaultGenerical = assistant.id == me.lucid.domchat.data.datastore.DEFAULT_ASSISTANT_ID
                         Button(
-                            onClick = onDelete,
+                            onClick = {
+                                haptics.perform(HapticPattern.Tick)
+                                onDelete()
+                            },
                             enabled = !isDefaultGenerical,
                             modifier = Modifier.height(40.dp),
                             shape = RoundedCornerShape(12.dp),
@@ -2710,7 +2817,12 @@ fun CharacterInspectorSheet(
                                             )
                                         } else Modifier
                                     )
-                                    .clickable { selectedTab = index }
+                                    .clickable {
+                                        if (selectedTab != index) {
+                                            haptics.perform(HapticPattern.Tick)
+                                            selectedTab = index
+                                        }
+                                    }
                                     .padding(horizontal = 4.dp, vertical = 9.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -3085,6 +3197,7 @@ fun CharacterInspectorSheet(
                                                             // Detach button
                                                             OutlinedButton(
                                                                 onClick = {
+                                                                    haptics.perform(HapticPattern.Tick)
                                                                     lorebookToDetach = lorebook
                                                                     showDetachConfirm = true
                                                                 },
@@ -3108,6 +3221,7 @@ fun CharacterInspectorSheet(
                                         // Attach new lorebooks button
                                         Button(
                                             onClick = {
+                                                haptics.perform(HapticPattern.Pop)
                                                 showAttachLorebookDialog = true
                                             },
                                             modifier = Modifier.fillMaxWidth(),

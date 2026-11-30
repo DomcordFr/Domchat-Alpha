@@ -514,7 +514,21 @@ private fun RpStyleRuleItem(
                             .clip(CircleShape)
                             .background(previewColor)
                     )
-                    Text(stringResource(R.string.setting_rp_custom_preview, rule.pattern))
+                    val ruleLabel = when (rule.pattern) {
+                        "plain" -> "Plain Text"
+                        "\"" -> "Quote (\"text\")"
+                        "*" -> "Italic (*text*)"
+                        "**" -> "Bold (**text**)"
+                        "~~" -> "Strikethrough (~~text~~)"
+                        "`" -> "Code (`text`)"
+                        ">" -> "Blockquote (> text)"
+                        "==" -> "Highlight (==text==)"
+                        "++" -> "Underline (++text++)"
+                        "<mark>" -> "Mark (<mark>text</mark>)"
+                        "<u>" -> "Underline (<u>text</u>)"
+                        else -> stringResource(R.string.setting_rp_custom_preview, rule.pattern)
+                    }
+                    Text(ruleLabel)
                 }
             },
             supportingContent = {
