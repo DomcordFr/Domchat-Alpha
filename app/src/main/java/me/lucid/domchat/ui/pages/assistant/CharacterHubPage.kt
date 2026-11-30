@@ -7,6 +7,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -2540,14 +2541,46 @@ fun CharacterInspectorSheet(
 
                     Spacer(modifier = Modifier.height(22.dp))
 
-                    // Primary Action Buttons: Start Chat & Edit
-                    var isLaunchingChat by remember(assistant.id) { mutableStateOf(false) }
-                    val startChatSweep = remember(assistant.id) { Animatable(0f) }
+                    // Primary Action Buttons: Start Chat (matching Import/Follow/Block liquid wave, radial wipe & sparks) & Edit
+                    var startChatStage by remember(assistant.id) { mutableIntStateOf(0) } // 0 = idle, 1 = preparing, 2 = ready
+                    val isLaunchingChat = startChatStage != 0
                     val startChatScale by animateFloatAsState(
-                        targetValue = if (isLaunchingChat) 0.965f else 1f,
-                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 260f),
+                        targetValue = when (startChatStage) {
+                            1 -> 0.978f
+                            2 -> 1.015f
+                            else -> 1f
+                        },
+                        animationSpec = spring(dampingRatio = 0.78f, stiffness = 200f),
                         label = "StartChatButtonScale",
                     )
+                    val startChatRadialWipe = remember(assistant.id) { Animatable(0f) }
+                    val startChatSparks = remember(assistant.id) { Animatable(0f) }
+                    val startChatWaveTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "start_chat_wave")
+                    val startChatWavePos by startChatWaveTransition.animateFloat(
+                        initialValue = -0.4f,
+                        targetValue = 1.6f,
+                        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                            animation = tween(1450, easing = androidx.compose.animation.core.LinearEasing),
+                            repeatMode = androidx.compose.animation.core.RepeatMode.Restart,
+                        ),
+                        label = "start_chat_wave_pos",
+                    )
+                    LaunchedEffect(startChatStage) {
+                        if (startChatStage == 2) {
+                            startChatRadialWipe.snapTo(0f)
+                            startChatSparks.snapTo(0f)
+                            launch {
+                                startChatRadialWipe.animateTo(1f, tween(680, easing = FastOutSlowInEasing))
+                            }
+                            launch {
+                                delay(120)
+                                startChatSparks.animateTo(1f, tween(760, easing = FastOutSlowInEasing))
+                            }
+                        } else if (startChatStage == 0) {
+                            startChatRadialWipe.snapTo(0f)
+                            startChatSparks.snapTo(0f)
+                        }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -2563,63 +2596,101 @@ fun CharacterInspectorSheet(
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(Color.White)
                                 .clickable(enabled = !isLaunchingChat) {
-                                    isLaunchingChat = true
+                                    startChatStage = 1
                                     haptics.perform(HapticPattern.Pop)
                                     scope.launch {
-                                        startChatSweep.snapTo(0f)
-                                        startChatSweep.animateTo(
-                                            targetValue = 1f,
-                                            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
-                                        )
+                                        // Smooth liquid-wave prepare phase matching Import/Follow/Block cadence
+                                        delay(520)
+                                        startChatStage = 2
+                                        // Let the radial emerald bloom & micro sparks play out richly before entering chat
+                                        delay(680)
                                         onStartChat()
                                     }
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
-                            // Subtle luminous sweep across the button as chat launches
-                            if (isLaunchingChat) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .graphicsLayer {
-                                            val p = startChatSweep.value
-                                            translationX = (p * 2f - 1f) * size.width
-                                        }
-                                        .background(
-                                            Brush.horizontalGradient(
-                                                colors = listOf(
-                                                    Color.Transparent,
-                                                    Color(0xFF10B981).copy(alpha = 0.24f),
-                                                    Color.Transparent,
-                                                )
-                                            )
+                            // Continuous translucent wave while preparing + radial emerald burst & micro sparks on ready
+                            androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                                if (startChatStage == 1) {
+                                    val cx = startChatWavePos * size.width
+                                    drawRect(
+                                        brush = Brush.linearGradient(
+                                            colors = listOf(
+                                                Color.Transparent,
+                                                Color.Black.copy(alpha = 0.08f),
+                                                Color.Black.copy(alpha = 0.16f),
+                                                Color.Black.copy(alpha = 0.08f),
+                                                Color.Transparent,
+                                            ),
+                                            start = androidx.compose.ui.geometry.Offset(cx - size.width * 0.3f, 0f),
+                                            end = androidx.compose.ui.geometry.Offset(cx + size.width * 0.3f, size.height),
                                         )
-                                )
+                                    )
+                                }
+                                val wipe = startChatRadialWipe.value
+                                if (wipe > 0.001f) {
+                                    val origin = androidx.compose.ui.geometry.Offset(size.width * 0.38f, size.height * 0.5f)
+                                    val maxR = kotlin.math.hypot(size.width.toDouble(), size.height.toDouble()).toFloat()
+                                    drawCircle(
+                                        color = Color(0xFF1E7E34),
+                                        radius = maxR * wipe,
+                                        center = origin,
+                                    )
+                                }
+                                val sp = startChatSparks.value
+                                if (sp in 0.02f..0.98f) {
+                                    val origin = androidx.compose.ui.geometry.Offset(size.width * 0.38f, size.height * 0.5f)
+                                    val sparkAlpha = (1f - sp).coerceIn(0f, 1f) * 0.85f
+                                    val angles = listOf(-45.0, -135.0, 35.0, 145.0)
+                                    angles.forEach { deg ->
+                                        val rad = Math.toRadians(deg)
+                                        val dist = 12f + 26f * sp
+                                        val px = origin.x + (kotlin.math.cos(rad) * dist).toFloat()
+                                        val py = origin.y + (kotlin.math.sin(rad) * dist).toFloat()
+                                        drawCircle(
+                                            color = Color.White.copy(alpha = sparkAlpha),
+                                            radius = (2.6f * (1f - sp * 0.5f)).coerceAtLeast(0.8f),
+                                            center = androidx.compose.ui.geometry.Offset(px, py),
+                                        )
+                                    }
+                                }
                             }
                             AnimatedContent(
-                                targetState = isLaunchingChat,
+                                targetState = startChatStage,
                                 transitionSpec = {
-                                    (fadeIn(tween(180)) + scaleIn(initialScale = 0.94f, animationSpec = tween(180))) togetherWith
-                                        (fadeOut(tween(140)))
+                                    fadeIn(tween(340, easing = FastOutSlowInEasing)) togetherWith fadeOut(tween(240))
                                 },
                                 label = "StartChatLabelTransition",
-                            ) { launching ->
+                            ) { stage ->
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center,
                                 ) {
-                                    if (launching) {
-                                        me.lucid.domchat.ui.motion.OrbitalStatusRing(
-                                            modifier = Modifier.size(18.dp),
-                                            strokeWidth = 2.dp,
-                                            color = Color.Black,
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text("Opening Chat...", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
-                                    } else {
-                                        Icon(Icons.Rounded.Chat, contentDescription = null, tint = Color.Black, modifier = Modifier.size(19.dp))
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text("Start Chat", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                    when (stage) {
+                                        1 -> {
+                                            me.lucid.domchat.ui.motion.OrbitalStatusRing(
+                                                modifier = Modifier.size(18.dp),
+                                                strokeWidth = 2.dp,
+                                                color = Color.Black,
+                                            )
+                                            Spacer(modifier = Modifier.width(9.dp))
+                                            Text("Opening Chat...", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
+                                        }
+                                        2 -> {
+                                            me.lucid.domchat.ui.motion.AnimatedCheckmarkPath(
+                                                modifier = Modifier.size(19.dp),
+                                                color = Color.White,
+                                                strokeWidth = 2.4.dp,
+                                                durationMs = 540,
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text("Let's Go!", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                        }
+                                        else -> {
+                                            Icon(Icons.Rounded.Chat, contentDescription = null, tint = Color.Black, modifier = Modifier.size(19.dp))
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text("Start Chat", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                        }
                                     }
                                 }
                             }

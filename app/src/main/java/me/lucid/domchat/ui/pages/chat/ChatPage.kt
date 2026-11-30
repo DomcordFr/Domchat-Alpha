@@ -2108,8 +2108,14 @@ private fun ChatPageContent(
                         } else {
                             conversationSnapshots[targetConversationId] ?: Conversation.ofId(targetConversationId)
                         }
-                        val frameConversation = if (isGenerating && frameListState.isScrollInProgress && !isStreamingAutoScrolling && targetConversationId == conversation.id) {
-                            frozenDuringScrollHolder.snapshot ?: liveFrameConversation.also { frozenDuringScrollHolder.snapshot = it }
+                        val existingFrozen = frozenDuringScrollHolder.snapshot
+                        val canFreezeDuringScroll = isGenerating &&
+                            frameListState.isScrollInProgress &&
+                            !isStreamingAutoScrolling &&
+                            targetConversationId == conversation.id &&
+                            (existingFrozen == null || existingFrozen.messageNodes.size == liveFrameConversation.messageNodes.size)
+                        val frameConversation = if (canFreezeDuringScroll) {
+                            existingFrozen ?: liveFrameConversation.also { frozenDuringScrollHolder.snapshot = it }
                         } else {
                             frozenDuringScrollHolder.snapshot = null
                             liveFrameConversation

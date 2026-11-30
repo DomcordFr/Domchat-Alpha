@@ -426,6 +426,7 @@ private fun SharedTransitionScope.ChatListNormal(
     var hasPendingStreamingSnap by remember { mutableStateOf(false) }
     var isUserInteracting by remember { mutableStateOf(false) }
     var isAutoScrolling by remember { mutableStateOf(false) }
+    var sendFollowGraceUntilMs by remember(conversation.id) { mutableStateOf(0L) }
 
     suspend fun snapToStreamingBottom() {
         if (!shouldAutoScrollOnStreamingUpdate(loadingState, isLastTurnActiveState, followStreamingBottom, isUserInteracting)) {
@@ -563,7 +564,9 @@ private fun SharedTransitionScope.ChatListNormal(
                 if (isScrolling && isStreamingFollowActive(loadingState, isLastTurnActiveState)) {
                     val scrolledDown = firstIndex > previousFirstIndex ||
                         (firstIndex == previousFirstIndex && firstOffset > previousFirstOffset)
+                    val inSendGraceWindow = !isUserInteracting && android.os.SystemClock.uptimeMillis() < sendFollowGraceUntilMs
                     if (
+                        !inSendGraceWindow &&
                         shouldDetachStreamingBottomOnScroll(
                             isScrolling = isScrolling,
                             loading = loadingState,
@@ -596,12 +599,45 @@ private fun SharedTransitionScope.ChatListNormal(
         }
 
         // New generations start attached unless the user scrolls away.
+        // Give a short grace window so keyboard-close layout shifts don't falsely detach auto-scroll.
         LaunchedEffect(loading) {
             if (loading) {
                 followStreamingBottom = true
                 forceBottomAttachPending = true
+                sendFollowGraceUntilMs = android.os.SystemClock.uptimeMillis() + 900L
             } else {
                 forceBottomAttachPending = false
+            }
+        }
+
+        // Whenever a brand-new user turn is appended to this conversation, always re-attach and scroll into view.
+        val latestUserNodeId = remember(conversation.messageNodes) {
+            conversation.messageNodes.lastOrNull { it.role == me.lucid.ai.core.MessageRole.USER }?.id
+        }
+        var lastSeenUserNodeId by remember(conversation.id) { mutableStateOf(latestUserNodeId) }
+        LaunchedEffect(conversation.id, latestUserNodeId) {
+            val previousUserNodeId = lastSeenUserNodeId
+            lastSeenUserNodeId = latestUserNodeId
+            if (latestUserNodeId != null && latestUserNodeId != previousUserNodeId) {
+                followStreamingBottom = true
+                forceBottomAttachPending = true
+                sendFollowGraceUntilMs = android.os.SystemClock.uptimeMillis() + 900L
+                withFrameNanos { }
+                val totalCount = state.layoutInfo.totalItemsCount
+                if (totalCount > 0) {
+                    isAutoScrolling = true
+                    onStreamingAutoScrollingChanged?.invoke(true)
+                    try {
+                        state.animateScrollToItem(totalCount - 1)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // Ignore transient layout race during turn insertion
+                    } finally {
+                        isAutoScrolling = false
+                        onStreamingAutoScrollingChanged?.invoke(false)
+                    }
+                }
             }
         }
 

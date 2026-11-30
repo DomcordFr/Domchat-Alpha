@@ -27,6 +27,7 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.Flow
@@ -555,7 +556,12 @@ internal fun mergeLiveMessagesIfIncomingIsStale(
     if (liveConversation == null) return incomingConversation
     if (liveConversation.id != incomingConversation.id) return incomingConversation
     if (!incomingConversation.updateAt.isBefore(liveConversation.updateAt)) return incomingConversation
-    if (!incomingConversation.losesDurableAssistantProgressFrom(liveConversation)) return incomingConversation
+    if (
+        !incomingConversation.losesDurableAssistantProgressFrom(liveConversation) &&
+        !incomingConversation.losesLiveUserMessagesFrom(liveConversation)
+    ) {
+        return incomingConversation
+    }
 
     return liveConversation.copy(
         assistantId = incomingConversation.assistantId,
@@ -582,6 +588,17 @@ private fun Conversation.losesDurableAssistantProgressFrom(liveConversation: Con
         liveMessage.role == MessageRole.ASSISTANT &&
             liveMessage.hasDurableAssistantProgress() &&
             incomingMessagesById[liveMessage.id]?.hasAtLeastAssistantProgressOf(liveMessage) != true
+    }
+}
+
+private fun Conversation.losesLiveUserMessagesFrom(liveConversation: Conversation): Boolean {
+    val incomingUserIds = currentMessages
+        .asSequence()
+        .filter { it.role == MessageRole.USER }
+        .map { it.id }
+        .toHashSet()
+    return liveConversation.currentMessages.any { liveMessage ->
+        liveMessage.role == MessageRole.USER && liveMessage.id !in incomingUserIds
     }
 }
 
@@ -750,6 +767,7 @@ class ChatService(
     private val streamingCheckpointJobs = ConcurrentHashMap<Uuid, Job>()
     private val swipeSaveJobs = ConcurrentHashMap<Uuid, Job>()
     private val initJobs = ConcurrentHashMap<Uuid, Job>()
+    private val persistMutexes = ConcurrentHashMap<Uuid, kotlinx.coroutines.sync.Mutex>()
 
     fun consumePendingError(conversationId: Uuid): Throwable? {
         return pendingErrorsByConversation.remove(conversationId)
@@ -976,12 +994,30 @@ class ChatService(
         }
         try {
             val inMemoryConversation = getConversationState(conversationId)?.value
+            val persistenceMode = getConversationPersistenceMode(conversationId)
             if (shouldPreserveInMemoryConversation(
                     conversation = inMemoryConversation,
-                    persistenceMode = getConversationPersistenceMode(conversationId),
+                    persistenceMode = persistenceMode,
                 )
             ) {
                 val preservedConversation = inMemoryConversation ?: return
+                if (!isGenerating(conversationId) && persistenceMode == ChatPersistenceMode.NORMAL) {
+                    val persisted = withContext(Dispatchers.IO) {
+                        conversationRepo.getConversationById(conversationId)
+                    }
+                    val latestInMemory = getConversationState(conversationId)?.value ?: preservedConversation
+                    if (
+                        persisted != null &&
+                        !isGenerating(conversationId) &&
+                        (
+                            persisted.messageNodes.size > latestInMemory.messageNodes.size ||
+                                persisted.updateAt.isAfter(latestInMemory.updateAt)
+                            )
+                    ) {
+                        updateConversation(conversationId, persisted)
+                        return
+                    }
+                }
                 updateConversation(conversationId, preservedConversation)
                 return
             }
@@ -1152,55 +1188,62 @@ class ChatService(
         if (normalizedConversation.title.isBlank() && normalizedConversation.messageNodes.isEmpty()) return false
 
         val retryDelaysMs = longArrayOf(40L, 120L, 240L)
-        repeat(retryDelaysMs.size + 1) { attempt ->
-            try {
-                if (conversationDeletionLedger.isTombstoned(normalizedConversation.id)) {
-                    return false
-                }
-                withContext(Dispatchers.IO) {
-                    if (conversationDeletionLedger.isTombstoned(normalizedConversation.id)) {
-                        return@withContext
+        val mutex = persistMutexes.computeIfAbsent(normalizedConversation.id) { kotlinx.coroutines.sync.Mutex() }
+        return mutex.withLock {
+            val latestToPersist = mergeLiveMessagesIfIncomingIsStale(
+                liveConversation = getConversationState(normalizedConversation.id)?.value,
+                incomingConversation = normalizedConversation,
+            ).stripEphemeralToolImagePayloads()
+            repeat(retryDelaysMs.size + 1) { attempt ->
+                try {
+                    if (conversationDeletionLedger.isTombstoned(latestToPersist.id)) {
+                        return@withLock false
                     }
-                    if (!conversationRepo.conversationExists(normalizedConversation.id)) {
-                        if (conversationDeletionLedger.isTombstoned(normalizedConversation.id)) {
+                    withContext(Dispatchers.IO) {
+                        if (conversationDeletionLedger.isTombstoned(latestToPersist.id)) {
                             return@withContext
                         }
-                        try {
-                            conversationRepo.insertConversation(normalizedConversation)
-                        } catch (e: SQLiteConstraintException) {
+                        if (!conversationRepo.conversationExists(latestToPersist.id)) {
+                            if (conversationDeletionLedger.isTombstoned(latestToPersist.id)) {
+                                return@withContext
+                            }
+                            try {
+                                conversationRepo.insertConversation(latestToPersist)
+                            } catch (e: SQLiteConstraintException) {
+                                conversationRepo.updateConversation(
+                                    conversation = latestToPersist,
+                                    preserveConsolidation = preserveConsolidation,
+                                    syncAttachments = syncAttachments,
+                                )
+                            }
+                        } else {
                             conversationRepo.updateConversation(
-                                conversation = normalizedConversation,
+                                conversation = latestToPersist,
                                 preserveConsolidation = preserveConsolidation,
                                 syncAttachments = syncAttachments,
                             )
                         }
-                    } else {
-                        conversationRepo.updateConversation(
-                            conversation = normalizedConversation,
-                            preserveConsolidation = preserveConsolidation,
-                            syncAttachments = syncAttachments,
-                        )
                     }
-                }
-                if (conversationDeletionLedger.isTombstoned(normalizedConversation.id)) {
-                    withContext(Dispatchers.IO) {
-                        conversationRepo.getConversationById(normalizedConversation.id)?.let { existing ->
-                            conversationRepo.deleteConversation(existing, deleteFiles = false)
+                    if (conversationDeletionLedger.isTombstoned(latestToPersist.id)) {
+                        withContext(Dispatchers.IO) {
+                            conversationRepo.getConversationById(latestToPersist.id)?.let { existing ->
+                                conversationRepo.deleteConversation(existing, deleteFiles = false)
+                            }
                         }
+                        return@withLock false
                     }
-                    return false
+                    return@withLock true
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    if (attempt == retryDelaysMs.size) {
+                        e.printStackTrace()
+                        return@withLock false
+                    }
+                    delay(retryDelaysMs[attempt])
                 }
-                return true
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                if (attempt == retryDelaysMs.size) {
-                    e.printStackTrace()
-                    return false
-                }
-                delay(retryDelaysMs[attempt])
             }
+            false
         }
-        return false
     }
 
     suspend fun getConversationSnapshot(conversationId: Uuid): Conversation? {
@@ -1609,11 +1652,32 @@ class ChatService(
                 }
                 var effectiveContent = content
                 val currentConversation = getConversationFlow(conversationId).value
+                val newUserNode = UIMessage(
+                    role = MessageRole.USER,
+                    parts = effectiveContent,
+                ).toMessageNode()
+                // Show the user's message immediately before any workspace file IO or DB persistence
+                val newConversation = currentConversation.copy(
+                    messageNodes = currentConversation.messageNodes + newUserNode,
+                    updateAt = Instant.now(),
+                )
+                updateConversation(conversationId, newConversation)
+
                 val settings = settingsStore.settingsFlow.first()
-                val conversationContext = settings.resolveConversationContext(currentConversation)
+                val conversationContext = settings.resolveConversationContext(newConversation)
                 val workspaceId = conversationContext.assistant?.workspaceId?.toString()
 
-                if (workspaceId != null) {
+                val hasLocalFileUploads = effectiveContent.any { part ->
+                    val url = when (part) {
+                        is UIMessagePart.Image -> part.url
+                        is UIMessagePart.Video -> part.url
+                        is UIMessagePart.Audio -> part.url
+                        is UIMessagePart.Document -> part.url
+                        else -> null
+                    }
+                    url != null && url.startsWith("file://")
+                }
+                if (workspaceId != null && hasLocalFileUploads) {
                     withContext(Dispatchers.IO) {
                         effectiveContent.forEach { part ->
                             val url = when(part) {
@@ -1638,8 +1702,8 @@ class ChatService(
                                                 area = me.lucid.workspace.WorkspaceStorageArea.FILES,
                                                 destinationPath = getWorkspaceCwd(
                                                     assistantName = conversationContext.assistant.name,
-                                                    chatTitle = currentConversation.title,
-                                                    chatId = currentConversation.id.toString()
+                                                    chatTitle = newConversation.title,
+                                                    chatId = newConversation.id.toString()
                                                 ).removePrefix("/workspace/").removePrefix("/workspace") + "/uploads",
                                                 fileName = fileName ?: file.name,
                                                 inputStream = stream
@@ -1655,13 +1719,7 @@ class ChatService(
                     }
                 }
 
-                // 添加消息到列表
-                val newConversation = currentConversation.copy(
-                    messageNodes = currentConversation.messageNodes + UIMessage(
-                        role = MessageRole.USER,
-                        parts = effectiveContent,
-                    ).toMessageNode(),
-                )
+                // Persist user message to database
                 if (effectiveMode == ChatPersistenceMode.PERSIST_ON_REPLY) {
                     updateConversation(conversationId, newConversation)
                     persistConversationToRepository(newConversation)
@@ -3581,6 +3639,11 @@ class ChatService(
         getGenerationJob(conversationId)?.cancel()
         removeGenerationJob(conversationId)
         removeConversationState(conversationId)
+        persistMutexes[conversationId]?.let { mutex ->
+            if (!mutex.isLocked) {
+                persistMutexes.remove(conversationId, mutex)
+            }
+        }
         removeContextUsage(conversationId)
         setContextManagementActivity(conversationId, null)
         setConversationPersistenceMode(conversationId, ChatPersistenceMode.NORMAL)
