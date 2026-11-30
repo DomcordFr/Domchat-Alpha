@@ -3,12 +3,18 @@ package me.lucid.domchat.ui.modifier
 import android.os.Build
 import android.view.ViewParent
 import android.view.WindowManager
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -529,6 +535,100 @@ fun Modifier.progressiveEdgeBlur(
         .graphicsLayer {
             renderEffect = effect
         }
+}
+
+/**
+ * Convenience progressive 5dp optical edge blur for Settings subpages and pop-overs.
+ * Smoothly feathers blur in/out as content scrolls under header/footer fade gradients.
+ */
+@Composable
+fun Modifier.settingsEdgeBlur(
+    canScrollBack: Boolean,
+    canScrollForward: Boolean = false,
+    topInsetDp: Dp = 0.dp,
+    topHeightDp: Dp = 64.dp,
+    bottomHeightDp: Dp = 72.dp,
+    blurDp: Float = 5f,
+): Modifier {
+    val topProgress by animateFloatAsState(
+        targetValue = if (canScrollBack) 1f else 0f,
+        animationSpec = tween(200),
+        label = "settings_edge_blur_top",
+    )
+    val bottomProgress by animateFloatAsState(
+        targetValue = if (canScrollForward) 1f else 0f,
+        animationSpec = tween(200),
+        label = "settings_edge_blur_bottom",
+    )
+    return this.progressiveEdgeBlur(
+        blurDp = blurDp,
+        topHeightDp = (topHeightDp.value * topProgress).dp,
+        bottomHeightDp = (bottomHeightDp.value * bottomProgress).dp,
+        topInsetDp = topInsetDp,
+    )
+}
+
+@Composable
+fun Modifier.settingsEdgeBlur(
+    listState: LazyListState,
+    topInsetDp: Dp = 0.dp,
+    enableBottom: Boolean = true,
+    topHeightDp: Dp = 64.dp,
+    bottomHeightDp: Dp = 72.dp,
+    blurDp: Float = 5f,
+): Modifier {
+    val canBack by remember(listState) { derivedStateOf { listState.canScrollBackward } }
+    val canFwd by remember(listState, enableBottom) { derivedStateOf { enableBottom && listState.canScrollForward } }
+    return this.settingsEdgeBlur(
+        canScrollBack = canBack,
+        canScrollForward = canFwd,
+        topInsetDp = topInsetDp,
+        topHeightDp = topHeightDp,
+        bottomHeightDp = bottomHeightDp,
+        blurDp = blurDp,
+    )
+}
+
+@Composable
+fun Modifier.settingsEdgeBlur(
+    gridState: LazyGridState,
+    topInsetDp: Dp = 0.dp,
+    enableBottom: Boolean = true,
+    topHeightDp: Dp = 64.dp,
+    bottomHeightDp: Dp = 72.dp,
+    blurDp: Float = 5f,
+): Modifier {
+    val canBack by remember(gridState) { derivedStateOf { gridState.canScrollBackward } }
+    val canFwd by remember(gridState, enableBottom) { derivedStateOf { enableBottom && gridState.canScrollForward } }
+    return this.settingsEdgeBlur(
+        canScrollBack = canBack,
+        canScrollForward = canFwd,
+        topInsetDp = topInsetDp,
+        topHeightDp = topHeightDp,
+        bottomHeightDp = bottomHeightDp,
+        blurDp = blurDp,
+    )
+}
+
+@Composable
+fun Modifier.settingsEdgeBlur(
+    scrollState: ScrollState,
+    topInsetDp: Dp = 0.dp,
+    enableBottom: Boolean = true,
+    topHeightDp: Dp = 64.dp,
+    bottomHeightDp: Dp = 72.dp,
+    blurDp: Float = 5f,
+): Modifier {
+    val canBack by remember(scrollState) { derivedStateOf { scrollState.canScrollBackward } }
+    val canFwd by remember(scrollState, enableBottom) { derivedStateOf { enableBottom && scrollState.canScrollForward } }
+    return this.settingsEdgeBlur(
+        canScrollBack = canBack,
+        canScrollForward = canFwd,
+        topInsetDp = topInsetDp,
+        topHeightDp = topHeightDp,
+        bottomHeightDp = bottomHeightDp,
+        blurDp = blurDp,
+    )
 }
 
 // Backward compatibility aliases

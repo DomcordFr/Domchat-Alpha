@@ -58,6 +58,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.lucid.domchat.data.model.ContextBudgetConfig
 import me.lucid.domchat.ui.components.nav.BackButton
 import me.lucid.domchat.ui.components.nav.OneUITopAppBar
+import me.lucid.domchat.ui.modifier.settingsEdgeBlur
 import me.lucid.domchat.ui.components.ui.HapticSwitch
 import me.lucid.domchat.ui.hooks.HapticPattern
 import me.lucid.domchat.ui.hooks.rememberPremiumHaptics
@@ -147,9 +148,12 @@ fun SettingContextBudgetPage(vm: SettingVM = koinViewModel()) {
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
     ) { contentPadding ->
+        val contextBudgetListState = androidx.compose.foundation.lazy.rememberLazyListState()
         LazyColumn(
+            state = contextBudgetListState,
             modifier = Modifier
                 .fillMaxSize()
+                .settingsEdgeBlur(listState = contextBudgetListState, topInsetDp = contentPadding.calculateTopPadding())
                 .consumeWindowInsets(contentPadding),
             contentPadding = PaddingValues(
                 top = contentPadding.calculateTopPadding() + 8.dp,

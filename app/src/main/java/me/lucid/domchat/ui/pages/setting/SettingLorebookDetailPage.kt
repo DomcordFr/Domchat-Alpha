@@ -126,6 +126,7 @@ import me.lucid.domchat.ui.context.LocalToaster
 import me.lucid.domchat.ui.hooks.HapticPattern
 import me.lucid.domchat.ui.hooks.rememberPremiumHaptics
 import me.lucid.domchat.ui.modifier.fadeEdges
+import me.lucid.domchat.ui.modifier.settingsEdgeBlur
 import me.lucid.domchat.ui.theme.LocalDarkMode
 import me.lucid.domchat.utils.OwnedFileDirectory
 import me.lucid.domchat.utils.getFileNameFromUri
@@ -401,6 +402,7 @@ fun SettingLorebookDetailPage(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .settingsEdgeBlur(listState = lazyListState, topInsetDp = contentPadding.calculateTopPadding())
                 .fadeEdges(topProgress = topFadeProgress, fadeHeight = 96f)
                 .consumeWindowInsets(contentPadding),
             state = lazyListState,
@@ -579,7 +581,10 @@ fun SettingLorebookDetailPage(
                                 EntryCard(
                                     entry = entry,
                                     priority = (lorebook.entries.indexOf(entry) + 1),
-                                    onEdit = { editingEntry = entry },
+                                    onEdit = {
+                                        haptics.perform(HapticPattern.Pop)
+                                        editingEntry = entry
+                                    },
                                     dragHandle = {
                                         if (!isFiltering) {
                                             IconButton(
@@ -1070,6 +1075,7 @@ private fun EntryEditorSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .settingsEdgeBlur(scrollState = scrollState, topHeightDp = 44.dp, bottomHeightDp = 44.dp)
                         .fadeEdges(fadeTop = canScrollUp, fadeBottom = canScrollDown, fadeHeight = 96f)
                         .verticalScroll(scrollState)
                         .padding(top = 16.dp, bottom = 28.dp),

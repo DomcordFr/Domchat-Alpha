@@ -42,6 +42,7 @@ import me.lucid.domchat.R
 import me.lucid.domchat.data.datastore.DisplaySetting
 import me.lucid.domchat.ui.components.nav.BackButton
 import me.lucid.domchat.ui.components.nav.OneUITopAppBar
+import me.lucid.domchat.ui.modifier.settingsEdgeBlur
 import me.lucid.domchat.ui.components.richtext.MarkdownBlock
 import me.lucid.domchat.ui.components.ui.HapticSwitch
 import me.lucid.domchat.ui.pages.setting.components.SettingsGroup
@@ -75,7 +76,9 @@ fun SettingUICustomizationPage(vm: SettingVM = koinViewModel()) {
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
     ) { contentPadding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .settingsEdgeBlur(listState = lazyListState, topInsetDp = contentPadding.calculateTopPadding()),
             state = lazyListState,
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(0.dp)

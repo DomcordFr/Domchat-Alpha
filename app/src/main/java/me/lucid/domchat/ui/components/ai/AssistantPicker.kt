@@ -3,8 +3,12 @@ package me.lucid.domchat.ui.components.ai
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.derivedStateOf
+import me.lucid.domchat.ui.modifier.fadeHorizontalEdges
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -295,10 +299,24 @@ fun AssistantPickerSheet(
             contentPadding = PaddingValues(top = 8.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            // Filter tags
+            // Filter tags with smooth right-edge fade that unfades when scrolled to the end
             if (distinctTags.isNotEmpty()) {
                 item {
+                    val tagsRowState = rememberLazyListState()
+                    val canScrollTagsRight by remember { derivedStateOf { tagsRowState.canScrollForward } }
+                    val rightFadeState = animateFloatAsState(
+                        targetValue = if (canScrollTagsRight) 1f else 0f,
+                        animationSpec = tween(220),
+                        label = "character_picker_tags_right_fade",
+                    )
                     LazyRow(
+                        state = tagsRowState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fadeHorizontalEdges(
+                                rightProgress = { rightFadeState.value },
+                                fadeWidthDp = 42.dp,
+                            ),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                     ) {

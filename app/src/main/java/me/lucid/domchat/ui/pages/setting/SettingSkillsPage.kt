@@ -100,6 +100,7 @@ import me.lucid.domchat.data.model.InjectionPosition
 import me.lucid.domchat.data.model.Skill
 import me.lucid.domchat.ui.components.nav.BackButton
 import me.lucid.domchat.ui.components.nav.OneUITopAppBar
+import me.lucid.domchat.ui.modifier.settingsEdgeBlur
 import me.lucid.domchat.ui.components.ui.AutoSaveIndicator
 import me.lucid.domchat.ui.components.ui.FormItem
 import me.lucid.domchat.ui.components.ui.DebouncedTextField
@@ -358,6 +359,7 @@ fun SkillsPageContent(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .settingsEdgeBlur(listState = listState, topInsetDp = contentPadding.calculateTopPadding())
                 .consumeWindowInsets(contentPadding),
             state = listState,
             contentPadding = contentPadding + PaddingValues(16.dp) + PaddingValues(bottom = 45.dp),

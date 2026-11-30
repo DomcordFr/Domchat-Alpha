@@ -92,6 +92,7 @@ import me.lucid.domchat.R
 import me.lucid.domchat.data.datastore.RpStyleRule
 import me.lucid.domchat.ui.components.nav.BackButton
 import me.lucid.domchat.ui.components.nav.OneUITopAppBar
+import me.lucid.domchat.ui.modifier.settingsEdgeBlur
 import me.lucid.domchat.ui.theme.AppShapes
 import me.lucid.domchat.utils.plus
 import org.koin.androidx.compose.koinViewModel
@@ -158,6 +159,7 @@ fun SettingRpOptimizationsPage(vm: SettingVM = koinViewModel()) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .settingsEdgeBlur(listState = lazyListState, topInsetDp = contentPadding.calculateTopPadding())
                 .consumeWindowInsets(contentPadding),
             state = lazyListState,
             contentPadding = contentPadding + PaddingValues(16.dp),

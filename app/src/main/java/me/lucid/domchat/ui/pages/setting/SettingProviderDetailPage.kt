@@ -1,5 +1,7 @@
 package me.lucid.domchat.ui.pages.setting
 
+import me.lucid.domchat.ui.modifier.settingsEdgeBlur
+
 import me.lucid.domchat.ui.theme.LocalDarkMode
 import me.lucid.domchat.ui.theme.appSegmentedButtonColors
 import me.lucid.domchat.ui.theme.appFieldColors
@@ -783,12 +785,14 @@ private fun SettingProviderConfigPage(
     var internalProvider by remember(provider) { mutableStateOf(provider) }
     val scope = rememberCoroutineScope()
 
+    val providerBasicScroll = rememberScrollState()
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .imePadding()
-                .verticalScroll(rememberScrollState())
+                .settingsEdgeBlur(scrollState = providerBasicScroll, topInsetDp = contentPadding.calculateTopPadding())
+                .verticalScroll(providerBasicScroll)
                 .padding(contentPadding)
                 .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 80.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -1191,6 +1195,7 @@ private fun ModelList(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .settingsEdgeBlur(listState = lazyListState, topInsetDp = contentPadding.calculateTopPadding())
                 .floatingToolbarVerticalNestedScroll(
                     expanded = expanded,
                     onExpand = { expanded = true },

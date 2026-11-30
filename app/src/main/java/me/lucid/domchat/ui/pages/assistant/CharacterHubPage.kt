@@ -25,11 +25,13 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 import me.lucid.domchat.ui.modifier.ApplyDialogWindowBlur
 import me.lucid.domchat.ui.modifier.fadeEdges
+import me.lucid.domchat.ui.modifier.settingsEdgeBlur
 import androidx.compose.material.icons.rounded.Reorder
 import androidx.compose.material.icons.rounded.Download
 import me.lucid.domchat.ui.theme.liquidGlassSurface
@@ -641,6 +643,7 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier
                         .fillMaxSize()
+                        .settingsEdgeBlur(gridState = gridState)
                         .nestedScroll(collapseBehavior.nestedScrollConnection)
                 ) {
                     // Header items: scroll away with content (only OneUITopAppBar stays sticky)
@@ -1048,6 +1051,7 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
                         .fillMaxSize()
+                        .settingsEdgeBlur(listState = listState)
                         .nestedScroll(collapseBehavior.nestedScrollConnection)
                 ) {
                     // Header items: scroll away with content (only OneUITopAppBar stays sticky)
@@ -2237,10 +2241,12 @@ fun CharacterInspectorSheet(
                     onBackground = Color(0xFFF2F2F7),
                 )
             ) {
+                var sheetViewportHeightPx by remember { mutableIntStateOf(0) }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .fillMaxHeight()
+                        .onSizeChanged { if (it.height > 0) sheetViewportHeightPx = it.height }
                 ) {
             val scrollState = rememberScrollState()
             Column(
@@ -2718,12 +2724,25 @@ fun CharacterInspectorSheet(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
+                    val minTabFloorDp = with(LocalDensity.current) {
+                        if (scrollState.value > 0 && sheetViewportHeightPx > 0) {
+                            (sheetViewportHeightPx - 120).coerceAtLeast(0).toDp()
+                        } else {
+                            0.dp
+                        }
+                    }
+
                     AnimatedContent(
                         targetState = selectedTab,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = minTabFloorDp),
+                        contentAlignment = Alignment.TopStart,
                         transitionSpec = {
                             val isForward = targetState > initialState
                             (fadeIn(animationSpec = tween(220)) + slideInHorizontally(animationSpec = tween(220)) { width -> if (isForward) width / 4 else -width / 4 }) togetherWith
-                                (fadeOut(animationSpec = tween(180)) + slideOutHorizontally(animationSpec = tween(180)) { width -> if (isForward) -width / 4 else width / 4 })
+                                (fadeOut(animationSpec = tween(180)) + slideOutHorizontally(animationSpec = tween(180)) { width -> if (isForward) -width / 4 else width / 4 }) using
+                                androidx.compose.animation.SizeTransform(clip = false)
                         },
                         label = "CharacterHubTabsContent"
                     ) { tab ->
@@ -3308,16 +3327,23 @@ fun CharacterInspectorSheet(
 
     // Image Viewer Dialog - Swipeable Embedded Image Viewer
     if (viewerOpen && viewerImageUrls.isNotEmpty()) {
+        val dismissViewer: () -> Unit = {
+            haptics.perform(HapticPattern.Tick)
+            viewerOpen = false
+        }
         Dialog(
-            onDismissRequest = { viewerOpen = false },
+            onDismissRequest = dismissViewer,
             properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
         ) {
+            LaunchedEffect(Unit) {
+                haptics.perform(HapticPattern.Pop)
+            }
             val viewerPagerState = rememberPagerState(initialPage = viewerCurrentPage.coerceIn(0, (viewerImageUrls.size - 1).coerceAtLeast(0))) { viewerImageUrls.size }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.95f))
-                    .clickable { viewerOpen = false },
+                    .clickable { dismissViewer() },
             ) {
                 HorizontalPager(
                     state = viewerPagerState,
@@ -3351,7 +3377,7 @@ fun CharacterInspectorSheet(
                 }
                 // Close button top-end
                 Surface(
-                    onClick = { viewerOpen = false },
+                    onClick = dismissViewer,
                     shape = CircleShape,
                     color = Color(0xFF000000),
                     border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
@@ -3884,6 +3910,11 @@ private fun GroupReorderSheet(
                     state = lazyListState,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .settingsEdgeBlur(
+                            listState = lazyListState,
+                            topHeightDp = 40.dp,
+                            bottomHeightDp = 40.dp,
+                        )
                         .fadeEdges(fadeTop = canScrollUp, fadeBottom = canScrollDown, fadeHeight = 24f)
                         .padding(horizontal = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)

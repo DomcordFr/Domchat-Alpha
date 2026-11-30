@@ -120,6 +120,7 @@ import me.lucid.domchat.ui.components.richtext.SimpleHtmlBlock
 import me.lucid.domchat.ui.hooks.HapticPattern
 import me.lucid.domchat.ui.hooks.rememberPremiumHaptics
 import me.lucid.domchat.ui.modifier.fadeEdges
+import me.lucid.domchat.ui.modifier.settingsEdgeBlur
 import me.lucid.domchat.ui.motion.specularSweepOnTrigger
 import me.lucid.domchat.ui.theme.AppShapes
 import me.lucid.domchat.ui.theme.LiquidGlassTokens
@@ -988,6 +989,7 @@ internal fun JanitorCreatorsTab(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                .settingsEdgeBlur(listState = listState, topInsetDp = topPadding)
                 .fadeEdges(topProgress = topFade, fadeHeight = 96f),
             contentPadding = PaddingValues(
                 start = 16.dp,
@@ -1445,6 +1447,7 @@ internal fun JanitorFollowingTab(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                .settingsEdgeBlur(listState = listState, topInsetDp = topPadding)
                 .fadeEdges(topProgress = topFade, fadeHeight = 96f),
             contentPadding = PaddingValues(
                 start = 16.dp,
@@ -1903,6 +1906,7 @@ internal fun JanitorLatestFeedOverlay(
                         columns = GridCells.Fixed(2),
                         modifier = Modifier
                             .fillMaxSize()
+                            .settingsEdgeBlur(gridState = gridState)
                             .fadeEdges(topProgress = topFade, fadeHeight = 96f),
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -2256,6 +2260,7 @@ private fun JanitorCreatorProfileScreen(
                     columns = GridCells.Fixed(2),
                     modifier = Modifier
                         .fillMaxSize()
+                        .settingsEdgeBlur(gridState = gridState)
                         .fadeEdges(topProgress = topFade, fadeHeight = 96f),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),

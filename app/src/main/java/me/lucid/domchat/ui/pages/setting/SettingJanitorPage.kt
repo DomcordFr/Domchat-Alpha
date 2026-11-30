@@ -164,7 +164,10 @@ import androidx.compose.runtime.derivedStateOf
 import me.lucid.domchat.data.datastore.SavedJanitorCreator
 import me.lucid.domchat.ui.components.richtext.RichHtmlCard
 import me.lucid.domchat.ui.components.richtext.RichHtmlDetector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import me.lucid.domchat.ui.modifier.fadeEdges
+import me.lucid.domchat.ui.modifier.settingsEdgeBlur
 import me.lucid.domchat.ui.components.richtext.MarkdownBlock
 import me.lucid.domchat.ui.components.richtext.SimpleHtmlBlock
 import me.lucid.domchat.ui.components.richtext.ZoomableAsyncImage
@@ -757,6 +760,10 @@ fun SettingJanitorPage() {
                         columns = GridCells.Fixed(2),
                         modifier = Modifier
                             .fillMaxSize()
+                            .settingsEdgeBlur(
+                                gridState = botsGridState,
+                                topInsetDp = innerPadding.calculateTopPadding(),
+                            )
                             .fadeEdges(
                                 topProgress = { botsTopFadeState.value },
                                 fadeHeight = 96f,
@@ -1425,10 +1432,12 @@ private fun JanitorCharacterInspectorSheet(
                     onBackground = Color(0xFFF2F2F7),
                 )
             ) {
+                var sheetViewportHeightPx by remember { mutableIntStateOf(0) }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .fillMaxHeight()
+                        .onSizeChanged { if (it.height > 0) sheetViewportHeightPx = it.height }
                 ) {
             val sheetScrollState = rememberScrollState()
             Column(
@@ -2067,12 +2076,25 @@ private fun JanitorCharacterInspectorSheet(
                         }
                     }
 
+                    val minTabFloorDp = with(LocalDensity.current) {
+                        if (sheetScrollState.value > 0 && sheetViewportHeightPx > 0) {
+                            (sheetViewportHeightPx - 120).coerceAtLeast(0).toDp()
+                        } else {
+                            0.dp
+                        }
+                    }
+
                     AnimatedContent<Int>(
                         targetState = sheetSelectedTab,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = minTabFloorDp),
+                        contentAlignment = Alignment.TopStart,
                         transitionSpec = {
                             val isForward = targetState > initialState
                             (fadeIn(animationSpec = tween(220)) + slideInHorizontally(animationSpec = tween(220)) { width -> if (isForward) width / 4 else -width / 4 }) togetherWith
-                                (fadeOut(animationSpec = tween(180)) + slideOutHorizontally(animationSpec = tween(180)) { width -> if (isForward) -width / 4 else width / 4 })
+                                (fadeOut(animationSpec = tween(180)) + slideOutHorizontally(animationSpec = tween(180)) { width -> if (isForward) -width / 4 else width / 4 }) using
+                                androidx.compose.animation.SizeTransform(clip = false)
                         },
                         label = "JanitorSheetTabsContent"
                     ) { tab ->
@@ -2330,15 +2352,22 @@ private fun JanitorCharacterInspectorSheet(
 }
 
     if (showFullScreenImage && imageUrl.isNotBlank()) {
+        val dismissImage: () -> Unit = {
+            haptics.perform(HapticPattern.Tick)
+            showFullScreenImage = false
+        }
         Dialog(
-            onDismissRequest = { showFullScreenImage = false },
+            onDismissRequest = dismissImage,
             properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
         ) {
+            LaunchedEffect(Unit) {
+                haptics.perform(HapticPattern.Pop)
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.95f))
-                    .clickable { showFullScreenImage = false },
+                    .clickable { dismissImage() },
                 contentAlignment = Alignment.Center
             ) {
                 AsyncImage(
@@ -2350,7 +2379,7 @@ private fun JanitorCharacterInspectorSheet(
                 )
                 // Close button top-end
                 Surface(
-                    onClick = { showFullScreenImage = false },
+                    onClick = dismissImage,
                     shape = CircleShape,
                     color = Color(0xFF000000),
                     border = BorderStroke(0.5.dp, me.lucid.domchat.ui.theme.LiquidGlassTokens.SpecularBorderSubtle),

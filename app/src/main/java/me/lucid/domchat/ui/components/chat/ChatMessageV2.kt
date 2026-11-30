@@ -24,6 +24,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -42,6 +43,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.clickable
@@ -184,6 +186,8 @@ internal fun clearRpFormattedTextCache() {
  * and resets cleanly when recycled by LazyColumn, avoiding layout-phase state
  * mutations or snapshotFlow frame lag on line wraps.
  */
+private val SmoothSwipeEasing = androidx.compose.animation.core.CubicBezierEasing(0.18f, 0.88f, 0.24f, 1f)
+
 private fun Modifier.smoothExpandingHeight(enabled: Boolean = true): Modifier =
     if (enabled) this.then(SmoothExpandingHeightElement) else this
 
@@ -239,8 +243,8 @@ private class SmoothExpandingHeightNode : Modifier.Node(), LayoutModifierNode {
                 data.anim.animateTo(
                     targetValue = targetHeight.toFloat(),
                     animationSpec = spring(
-                        dampingRatio = 0.76f,
-                        stiffness = if (targetHeight > data.anim.value) 260f else 300f,
+                        dampingRatio = 0.96f,
+                        stiffness = if (targetHeight > data.anim.value) 170f else 190f,
                     ),
                 )
             }
@@ -1607,33 +1611,49 @@ private fun UserMessageTurn(
 
     val versionIndices: List<Int> = remember(node.messages) { node.versionSelectionIndices() }
     val currentVersionPos: Int = remember(node.messages, node.selectIndex) { node.versionSelectionPosition() }
+    val userSwipeDensity = LocalDensity.current
+    val userSwipeScope = rememberCoroutineScope()
+    val userMaxDragPx = remember(userSwipeDensity) { with(userSwipeDensity) { 28.dp.toPx() } }
+    val userSwipeDragOffset = remember(node.id) { Animatable(0f) }
     val swipeModifier = if (versionIndices.size > 1) {
-        Modifier.pointerInput(node.id, currentVersionPos) {
-            var totalDrag = 0f
-            detectHorizontalDragGestures(
-                onHorizontalDrag = { change: androidx.compose.ui.input.pointer.PointerInputChange, dragAmount: Float ->
-                    change.consume()
-                    totalDrag += dragAmount
-                },
-                onDragEnd = {
-                    if (totalDrag > 50f && currentVersionPos > 0) {
-                        val targetIndex = versionIndices.getOrNull(currentVersionPos - 1)
-                        if (targetIndex != null) {
-                            haptics.perform(HapticPattern.Pop)
-                            onUpdate(node.copy(selectIndex = targetIndex))
+        Modifier
+            .graphicsLayer { translationX = userSwipeDragOffset.value }
+            .pointerInput(node.id, currentVersionPos) {
+                var totalDrag = 0f
+                detectHorizontalDragGestures(
+                    onHorizontalDrag = { change: androidx.compose.ui.input.pointer.PointerInputChange, dragAmount: Float ->
+                        change.consume()
+                        totalDrag += dragAmount
+                        val damped = (totalDrag * 0.30f).coerceIn(-userMaxDragPx, userMaxDragPx)
+                        userSwipeScope.launch { userSwipeDragOffset.snapTo(damped) }
+                    },
+                    onDragEnd = {
+                        if (totalDrag > 50f && currentVersionPos > 0) {
+                            val targetIndex = versionIndices.getOrNull(currentVersionPos - 1)
+                            if (targetIndex != null) {
+                                haptics.perform(HapticPattern.Pop)
+                                onUpdate(node.copy(selectIndex = targetIndex))
+                            }
+                        } else if (totalDrag < -50f && currentVersionPos < versionIndices.lastIndex) {
+                            val targetIndex = versionIndices.getOrNull(currentVersionPos + 1)
+                            if (targetIndex != null) {
+                                haptics.perform(HapticPattern.Pop)
+                                onUpdate(node.copy(selectIndex = targetIndex))
+                            }
                         }
-                    } else if (totalDrag < -50f && currentVersionPos < versionIndices.lastIndex) {
-                        val targetIndex = versionIndices.getOrNull(currentVersionPos + 1)
-                        if (targetIndex != null) {
-                            haptics.perform(HapticPattern.Pop)
-                            onUpdate(node.copy(selectIndex = targetIndex))
+                        totalDrag = 0f
+                        userSwipeScope.launch {
+                            userSwipeDragOffset.animateTo(0f, tween(340, easing = SmoothSwipeEasing))
+                        }
+                    },
+                    onDragCancel = {
+                        totalDrag = 0f
+                        userSwipeScope.launch {
+                            userSwipeDragOffset.animateTo(0f, tween(340, easing = SmoothSwipeEasing))
                         }
                     }
-                    totalDrag = 0f
-                },
-                onDragCancel = { totalDrag = 0f }
-            )
-        }
+                )
+            }
     } else {
         Modifier
     }
@@ -1846,12 +1866,12 @@ private fun UserMessageTurn(
                                 targetState = node.selectIndex,
                                 transitionSpec = {
                                     val forward = targetState >= initialState
-                                    (slideInHorizontally(animationSpec = tween(280, easing = LinearOutSlowInEasing)) { width ->
-                                        if (forward) (width * 0.35f).toInt() else (-width * 0.35f).toInt()
-                                    } + fadeIn(animationSpec = tween(280, easing = LinearOutSlowInEasing))) togetherWith
-                                    (slideOutHorizontally(animationSpec = tween(220, easing = FastOutLinearInEasing)) { width ->
-                                        if (forward) (-width * 0.35f).toInt() else (width * 0.35f).toInt()
-                                    } + fadeOut(animationSpec = tween(200, easing = FastOutLinearInEasing))) using
+                                    (slideInHorizontally(animationSpec = tween(420, easing = SmoothSwipeEasing)) { width ->
+                                        if (forward) (width * 0.24f).toInt() else (-width * 0.24f).toInt()
+                                    } + fadeIn(animationSpec = tween(380, delayMillis = 45, easing = SmoothSwipeEasing))) togetherWith
+                                    (slideOutHorizontally(animationSpec = tween(320, easing = FastOutSlowInEasing)) { width ->
+                                        if (forward) (-width * 0.18f).toInt() else (width * 0.18f).toInt()
+                                    } + fadeOut(animationSpec = tween(260, easing = FastOutSlowInEasing))) using
                                     SizeTransform(clip = false) { _, _ -> snap() }
                                 },
                                 label = "UserMessageVersionAnimatedContent"
@@ -2091,6 +2111,9 @@ private fun AssistantMessageTurn(
     val currentVersionPos = remember(assistantNode.messages, assistantNode.selectIndex) { assistantNode.versionSelectionPosition() }
     val density = LocalDensity.current
     val swipeThresholdPx = remember(density) { with(density) { 48.dp.toPx() } }
+    val assistantMaxDragPx = remember(density) { with(density) { 28.dp.toPx() } }
+    val assistantSwipeScope = rememberCoroutineScope()
+    val assistantDragOffset = remember(assistantNode.id) { Animatable(0f) }
 
     val latestAssistantNode by androidx.compose.runtime.rememberUpdatedState(assistantNode)
     val latestVersionIndices by androidx.compose.runtime.rememberUpdatedState(versionIndices)
@@ -2101,41 +2124,53 @@ private fun AssistantMessageTurn(
     val latestOnAddCustomGreeting by androidx.compose.runtime.rememberUpdatedState(onAddCustomGreeting)
 
     val assistantSwipeModifier = if (!loading && !isIntroLocked) {
-        Modifier.pointerInput(assistantNode.id) {
-            var totalDrag = 0f
-            detectHorizontalDragGestures(
-                onHorizontalDrag = { change, dragAmount ->
-                    change.consume()
-                    totalDrag += dragAmount
-                },
-                onDragEnd = {
-                    val pos = latestCurrentVersionPos
-                    val indices = latestVersionIndices
-                    if (totalDrag > swipeThresholdPx && pos > 0) {
-                        val targetIndex = indices.getOrNull(pos - 1)
-                        if (targetIndex != null) {
+        Modifier
+            .graphicsLayer { translationX = assistantDragOffset.value }
+            .pointerInput(assistantNode.id) {
+                var totalDrag = 0f
+                detectHorizontalDragGestures(
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        totalDrag += dragAmount
+                        val damped = (totalDrag * 0.30f).coerceIn(-assistantMaxDragPx, assistantMaxDragPx)
+                        assistantSwipeScope.launch { assistantDragOffset.snapTo(damped) }
+                    },
+                    onDragEnd = {
+                        val pos = latestCurrentVersionPos
+                        val indices = latestVersionIndices
+                        if (totalDrag > swipeThresholdPx && pos > 0) {
+                            val targetIndex = indices.getOrNull(pos - 1)
+                            if (targetIndex != null) {
+                                haptics.perform(HapticPattern.Pop)
+                                latestOnUpdate(latestAssistantNode.copy(selectIndex = targetIndex))
+                            }
+                        } else if (totalDrag < -swipeThresholdPx && pos < indices.lastIndex) {
+                            val targetIndex = indices.getOrNull(pos + 1)
+                            if (targetIndex != null) {
+                                haptics.perform(HapticPattern.Pop)
+                                latestOnUpdate(latestAssistantNode.copy(selectIndex = targetIndex))
+                            }
+                        } else if (totalDrag < -swipeThresholdPx && pos >= indices.lastIndex) {
                             haptics.perform(HapticPattern.Pop)
-                            latestOnUpdate(latestAssistantNode.copy(selectIndex = targetIndex))
+                            if (latestIsIntroMessage) {
+                                latestOnAddCustomGreeting()
+                            } else {
+                                latestOnRegenerate()
+                            }
                         }
-                    } else if (totalDrag < -swipeThresholdPx && pos < indices.lastIndex) {
-                        val targetIndex = indices.getOrNull(pos + 1)
-                        if (targetIndex != null) {
-                            haptics.perform(HapticPattern.Pop)
-                            latestOnUpdate(latestAssistantNode.copy(selectIndex = targetIndex))
+                        totalDrag = 0f
+                        assistantSwipeScope.launch {
+                            assistantDragOffset.animateTo(0f, tween(340, easing = SmoothSwipeEasing))
                         }
-                    } else if (totalDrag < -swipeThresholdPx && pos >= indices.lastIndex) {
-                        haptics.perform(HapticPattern.Pop)
-                        if (latestIsIntroMessage) {
-                            latestOnAddCustomGreeting()
-                        } else {
-                            latestOnRegenerate()
+                    },
+                    onDragCancel = {
+                        totalDrag = 0f
+                        assistantSwipeScope.launch {
+                            assistantDragOffset.animateTo(0f, tween(340, easing = SmoothSwipeEasing))
                         }
                     }
-                    totalDrag = 0f
-                },
-                onDragCancel = { totalDrag = 0f }
-            )
-        }
+                )
+            }
     } else {
         Modifier
     }
@@ -2684,13 +2719,13 @@ private fun AssistantMessageTurn(
                             targetState = assistantNode.selectIndex,
                             transitionSpec = {
                                 val forward = targetState >= initialState
-                                (fadeIn(animationSpec = tween(240, delayMillis = 50, easing = LinearOutSlowInEasing)) +
-                                    slideInHorizontally(animationSpec = tween(260, easing = LinearOutSlowInEasing)) { width ->
-                                        if (forward) (width * 0.14f).toInt() else (-width * 0.14f).toInt()
+                                (fadeIn(animationSpec = tween(380, delayMillis = 45, easing = SmoothSwipeEasing)) +
+                                    slideInHorizontally(animationSpec = tween(420, easing = SmoothSwipeEasing)) { width ->
+                                        if (forward) (width * 0.22f).toInt() else (-width * 0.22f).toInt()
                                     }) togetherWith
-                                (fadeOut(animationSpec = tween(150, easing = FastOutLinearInEasing)) +
-                                    slideOutHorizontally(animationSpec = tween(180, easing = FastOutLinearInEasing)) { width ->
-                                        if (forward) (-width * 0.14f).toInt() else (width * 0.14f).toInt()
+                                (fadeOut(animationSpec = tween(260, easing = FastOutSlowInEasing)) +
+                                    slideOutHorizontally(animationSpec = tween(320, easing = FastOutSlowInEasing)) { width ->
+                                        if (forward) (-width * 0.16f).toInt() else (width * 0.16f).toInt()
                                     }) using
                                 SizeTransform(clip = false) { _, _ -> snap() }
                             },
@@ -2754,15 +2789,15 @@ private fun AssistantMessageTurn(
                 targetState = assistantNode.selectIndex,
                 transitionSpec = {
                     val forward = targetState >= initialState
-                    (fadeIn(animationSpec = tween(240, delayMillis = 50, easing = LinearOutSlowInEasing)) +
-                        slideInHorizontally(animationSpec = tween(260, easing = LinearOutSlowInEasing)) { width ->
-                            if (forward) (width * 0.14f).toInt() else (-width * 0.14f).toInt()
+                    (fadeIn(animationSpec = tween(380, delayMillis = 45, easing = SmoothSwipeEasing)) +
+                        slideInHorizontally(animationSpec = tween(420, easing = SmoothSwipeEasing)) { width ->
+                            if (forward) (width * 0.22f).toInt() else (-width * 0.22f).toInt()
                         }) togetherWith
-                    (fadeOut(animationSpec = tween(150, easing = FastOutLinearInEasing)) +
-                        slideOutHorizontally(animationSpec = tween(180, easing = FastOutLinearInEasing)) { width ->
-                            if (forward) (-width * 0.14f).toInt() else (width * 0.14f).toInt()
+                    (fadeOut(animationSpec = tween(260, easing = FastOutSlowInEasing)) +
+                        slideOutHorizontally(animationSpec = tween(320, easing = FastOutSlowInEasing)) { width ->
+                            if (forward) (-width * 0.16f).toInt() else (width * 0.16f).toInt()
                         }) using
-                    SizeTransform(clip = false)
+                    SizeTransform(clip = false) { _, _ -> tween(380, easing = SmoothSwipeEasing) }
                 },
                 contentAlignment = Alignment.TopStart,
                 label = "assistant_version_content_switch"

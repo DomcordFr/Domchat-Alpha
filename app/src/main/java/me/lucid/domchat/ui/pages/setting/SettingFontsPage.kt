@@ -106,6 +106,7 @@ import me.lucid.domchat.ui.hooks.HapticPattern
 import me.lucid.domchat.ui.hooks.rememberPremiumHaptics
 import me.lucid.domchat.ui.modifier.ApplyDialogWindowBlur
 import me.lucid.domchat.ui.modifier.fadeEdges
+import me.lucid.domchat.ui.modifier.settingsEdgeBlur
 import me.lucid.domchat.ui.motion.ExpandableContent
 import me.lucid.domchat.ui.pages.setting.components.SettingGroupItem
 import me.lucid.domchat.ui.pages.setting.components.SettingsGroup
@@ -285,6 +286,7 @@ internal fun FontSettingsContent(
             modifier = Modifier
                 .fillMaxSize()
                 .consumeWindowInsets(contentPadding)
+                .settingsEdgeBlur(listState = lazyListState, topInsetDp = contentPadding.calculateTopPadding())
                 .fadeEdges(topProgress = topFade, bottomProgress = bottomFade, fadeHeight = 96f),
             state = lazyListState,
             contentPadding = contentPadding + PaddingValues(top = 6.dp, bottom = 72.dp),

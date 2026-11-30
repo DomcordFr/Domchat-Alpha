@@ -2,11 +2,15 @@ package me.lucid.domchat.ui.components.chat
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.derivedStateOf
+import me.lucid.domchat.ui.modifier.fadeEdges
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -264,14 +268,35 @@ fun PersonaPickerBottomSheet(
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // Personas List
+            // Personas List with smooth top & bottom alpha fade into Liquid Glass
+            val personaListState = rememberLazyListState()
+            val canScrollUp by remember { derivedStateOf { personaListState.canScrollBackward } }
+            val canScrollDown by remember { derivedStateOf { personaListState.canScrollForward } }
+            val topFadeState = animateFloatAsState(
+                targetValue = if (canScrollUp) 1f else 0f,
+                animationSpec = tween(200),
+                label = "persona_picker_top_fade",
+            )
+            val bottomFadeState = animateFloatAsState(
+                targetValue = if (canScrollDown) 1f else 0f,
+                animationSpec = tween(200),
+                label = "persona_picker_bottom_fade",
+            )
+
             LazyColumn(
+                state = personaListState,
+                contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
+                    .fadeEdges(
+                        topProgress = { topFadeState.value },
+                        bottomProgress = { bottomFadeState.value },
+                        fadeHeight = 72f,
+                    )
                     .nestedScroll(overscrollAbsorber)
             ) {
                 items(filteredPersonas, key = { it.id }) { persona ->
@@ -306,6 +331,7 @@ fun PersonaPickerBottomSheet(
 
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(
+                                    modifier = Modifier.heightIn(min = 24.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
@@ -323,6 +349,7 @@ fun PersonaPickerBottomSheet(
                                             text = persona.pronouns,
                                             fontWeight = FontWeight.Normal,
                                             fontSize = 11.5.sp,
+                                            lineHeight = 14.sp,
                                             color = Color.White.copy(alpha = 0.50f),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -366,6 +393,7 @@ fun PersonaPickerBottomSheet(
                                                 text = "ACTIVE",
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 9.sp,
+                                                lineHeight = 12.sp,
                                                 color = Color.White,
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
@@ -385,34 +413,40 @@ fun PersonaPickerBottomSheet(
                                 }
                             }
 
-                            AnimatedVisibility(
-                                visible = isActive,
-                                enter = fadeIn(tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
-                                    scaleIn(
-                                        initialScale = 0.72f,
-                                        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.74f, stiffness = 260f)
-                                    ),
-                                exit = fadeOut(tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
-                                    scaleOut(
-                                        targetScale = 0.72f,
-                                        animationSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                                    )
+                            Spacer(modifier = Modifier.width(6.dp))
+
+                            // Constant-width trailing slot prevents description reflow / height jump when switching personas
+                            Box(
+                                modifier = Modifier.size(24.dp),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = "Selected",
-                                    tint = Color.White,
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .padding(start = 4.dp)
-                                )
+                                AnimatedVisibility(
+                                    visible = isActive,
+                                    enter = fadeIn(tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
+                                        scaleIn(
+                                            initialScale = 0.72f,
+                                            animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.74f, stiffness = 260f)
+                                        ),
+                                    exit = fadeOut(tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
+                                        scaleOut(
+                                            targetScale = 0.72f,
+                                            animationSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                                        )
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "Selected",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 

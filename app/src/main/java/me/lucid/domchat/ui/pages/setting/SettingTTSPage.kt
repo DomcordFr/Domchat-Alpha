@@ -90,6 +90,7 @@ import me.lucid.domchat.data.datastore.DEFAULT_SYSTEM_TTS_VOICE_ID
 import me.lucid.domchat.Screen
 import me.lucid.domchat.ui.components.nav.BackButton
 import me.lucid.domchat.ui.components.nav.OneUITopAppBar
+import me.lucid.domchat.ui.modifier.settingsEdgeBlur
 import me.lucid.domchat.ui.components.ui.AutoAIIconWithUrl
 import me.lucid.domchat.ui.components.ui.Tag
 import me.lucid.domchat.ui.components.ui.TagType
@@ -241,6 +242,7 @@ fun SettingTTSPage(vm: SettingVM = koinViewModel()) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
+                    .settingsEdgeBlur(listState = lazyListState, topInsetDp = innerPadding.calculateTopPadding())
                     .imePadding(),
                 contentPadding = innerPadding + PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 120.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -607,6 +609,7 @@ internal fun TtsProvidersContent(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .settingsEdgeBlur(listState = lazyListState, topInsetDp = contentPadding.calculateTopPadding())
                 .imePadding(),
             contentPadding = contentPadding + PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1361,6 +1364,7 @@ internal fun AddTTSProviderSheet(
                     modifier = Modifier
                         .weight(1f)
                         .clipToBounds()
+                        .settingsEdgeBlur(listState = lazyListState, topHeightDp = 44.dp, bottomHeightDp = 44.dp)
                         .fadeEdges(fadeTop = canScrollUp, fadeBottom = canScrollDown)
                         .nestedScroll(nestedScrollConnection),
                     verticalArrangement = Arrangement.spacedBy(8.dp),

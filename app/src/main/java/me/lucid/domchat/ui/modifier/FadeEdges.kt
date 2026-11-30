@@ -219,3 +219,52 @@ fun Modifier.fadeEdges(
     bottomProgress = if (fadeBottom) 1f else 0f,
     fadeHeight = fadeHeight,
 )
+
+/**
+ * Applies a smooth horizontal alpha fade (DstIn) on the left and/or right edges of a
+ * horizontally scrollable row so tags/chips blend cleanly over Liquid Glass without harsh
+ * cut-offs, and automatically unfade when scrolled to the edge.
+ */
+fun Modifier.fadeHorizontalEdges(
+    leftProgress: () -> Float = { 0f },
+    rightProgress: () -> Float = { 0f },
+    fadeWidthDp: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp(40f),
+): Modifier = graphicsLayer {
+    compositingStrategy = CompositingStrategy.Offscreen
+}.drawWithContent {
+    drawContent()
+    val l = leftProgress().coerceIn(0f, 1f)
+    val r = rightProgress().coerceIn(0f, 1f)
+    if (l <= 0.005f && r <= 0.005f) return@drawWithContent
+    val fadePx = fadeWidthDp.toPx().coerceAtMost(size.width * 0.45f).coerceAtLeast(1f)
+    if (l > 0.005f) {
+        drawRect(
+            brush = Brush.horizontalGradient(
+                0f to Color.Black.copy(alpha = 1f - l),
+                0.35f to Color.Black.copy(alpha = (1f - l * 0.72f).coerceIn(0f, 1f)),
+                0.7f to Color.Black.copy(alpha = (1f - l * 0.28f).coerceIn(0f, 1f)),
+                1f to Color.Black,
+                startX = 0f,
+                endX = fadePx,
+            ),
+            topLeft = Offset.Zero,
+            size = Size(fadePx, size.height),
+            blendMode = BlendMode.DstIn,
+        )
+    }
+    if (r > 0.005f) {
+        drawRect(
+            brush = Brush.horizontalGradient(
+                0f to Color.Black,
+                0.3f to Color.Black.copy(alpha = (1f - r * 0.28f).coerceIn(0f, 1f)),
+                0.65f to Color.Black.copy(alpha = (1f - r * 0.72f).coerceIn(0f, 1f)),
+                1f to Color.Black.copy(alpha = 1f - r),
+                startX = size.width - fadePx,
+                endX = size.width,
+            ),
+            topLeft = Offset(size.width - fadePx, 0f),
+            size = Size(fadePx, size.height),
+            blendMode = BlendMode.DstIn,
+        )
+    }
+}

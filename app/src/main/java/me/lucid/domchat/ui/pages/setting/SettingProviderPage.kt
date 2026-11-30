@@ -166,6 +166,7 @@ import me.lucid.domchat.Screen
 import me.lucid.domchat.data.datastore.ProviderViewMode
 import me.lucid.domchat.ui.components.nav.BackButton
 import me.lucid.domchat.ui.components.nav.OneUITopAppBar
+import me.lucid.domchat.ui.modifier.settingsEdgeBlur
 import me.lucid.domchat.ui.components.ui.AutoAIIconWithUrl
 import me.lucid.domchat.ui.components.ui.ProviderIcon
 import me.lucid.domchat.ui.components.ui.ItemPosition
@@ -619,6 +620,7 @@ private fun ProviderListView(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .settingsEdgeBlur(listState = lazyListState, topInsetDp = contentPadding.calculateTopPadding())
                 .fadeEdges(topProgress = topFadeProgress, fadeHeight = 44f)
                 .imePadding(),
             contentPadding = contentPadding + PaddingValues(horizontal = 16.dp, vertical = 8.dp) + PaddingValues(bottom = 104.dp),

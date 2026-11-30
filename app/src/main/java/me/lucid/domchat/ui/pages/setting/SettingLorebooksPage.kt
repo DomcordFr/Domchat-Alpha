@@ -71,6 +71,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import me.lucid.domchat.ui.modifier.fadeEdges
+import me.lucid.domchat.ui.modifier.settingsEdgeBlur
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -306,6 +307,7 @@ fun LorebooksPageContent(
             modifier = Modifier
                 .fillMaxSize()
                 .consumeWindowInsets(contentPadding)
+                .settingsEdgeBlur(listState = listState, topInsetDp = contentPadding.calculateTopPadding())
                 .fadeEdges(topProgress = topFadeProgress, fadeHeight = 44f),
             state = listState,
             contentPadding = contentPadding + PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 80.dp),

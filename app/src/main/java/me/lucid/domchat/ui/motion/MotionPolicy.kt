@@ -38,8 +38,10 @@ import me.lucid.domchat.Screen
 internal const val TOP_LEVEL_FADE_IN_DURATION_MS = 220
 internal const val TOP_LEVEL_FADE_OUT_DURATION_MS = 170
 private const val FORWARD_BACK_SLIDE_DURATION_MS = 420
+private const val BACK_POP_SLIDE_DURATION_MS = 500
 private const val FORWARD_BACK_FADE_IN_DURATION_MS = 380
 private const val FORWARD_BACK_FADE_OUT_DURATION_MS = 340
+private val VelvetBackEasing = androidx.compose.animation.core.CubicBezierEasing(0.16f, 0.88f, 0.22f, 1f)
 
 internal val CHAT_ROUTE_BASE: String = Screen.Chat.serializer().descriptor.serialName
 internal val MENU_ROUTE: String = Screen.Menu.serializer().descriptor.serialName
@@ -191,20 +193,20 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.rootPopEnterTrans
     } else {
         slideInHorizontally(
             animationSpec = tween(
-                durationMillis = motionPolicy.duration(FORWARD_BACK_SLIDE_DURATION_MS),
-                easing = FastOutSlowInEasing
+                durationMillis = motionPolicy.duration(BACK_POP_SLIDE_DURATION_MS),
+                easing = VelvetBackEasing
             )
-        ) { -(it * 0.24f).toInt() } + scaleIn(
-            initialScale = 0.96f,
+        ) { -(it * 0.22f).toInt() } + scaleIn(
+            initialScale = 0.962f,
             animationSpec = tween(
-                durationMillis = motionPolicy.duration(FORWARD_BACK_SLIDE_DURATION_MS),
-                easing = FastOutSlowInEasing
+                durationMillis = motionPolicy.duration(BACK_POP_SLIDE_DURATION_MS),
+                easing = VelvetBackEasing
             )
         ) + fadeIn(
-            initialAlpha = 0.70f,
+            initialAlpha = 0.72f,
             animationSpec = tween(
-                durationMillis = motionPolicy.duration(FORWARD_BACK_FADE_IN_DURATION_MS),
-                easing = FastOutSlowInEasing
+                durationMillis = motionPolicy.duration(460),
+                easing = VelvetBackEasing
             )
         )
     }
@@ -221,14 +223,20 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.rootPopExitTransi
     } else {
         slideOutHorizontally(
             animationSpec = tween(
-                durationMillis = motionPolicy.duration(FORWARD_BACK_SLIDE_DURATION_MS),
-                easing = FastOutSlowInEasing
+                durationMillis = motionPolicy.duration(BACK_POP_SLIDE_DURATION_MS),
+                easing = VelvetBackEasing
             )
-        ) { it } + fadeOut(
-            targetAlpha = 0.12f,
+        ) { it } + scaleOut(
+            targetScale = 0.985f,
             animationSpec = tween(
-                durationMillis = motionPolicy.duration(FORWARD_BACK_FADE_OUT_DURATION_MS),
-                easing = FastOutSlowInEasing
+                durationMillis = motionPolicy.duration(BACK_POP_SLIDE_DURATION_MS),
+                easing = VelvetBackEasing
+            )
+        ) + fadeOut(
+            targetAlpha = 0.35f,
+            animationSpec = tween(
+                durationMillis = motionPolicy.duration(460),
+                easing = VelvetBackEasing
             )
         )
     }

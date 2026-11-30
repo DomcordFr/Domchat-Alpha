@@ -126,6 +126,7 @@ import me.lucid.domchat.ui.components.chat.formatPresetCompactMeta
 import me.lucid.domchat.ui.components.chat.presetBlockTagLabel
 import me.lucid.domchat.ui.components.nav.BackButton
 import me.lucid.domchat.ui.components.nav.OneUITopAppBar
+import me.lucid.domchat.ui.modifier.settingsEdgeBlur
 import me.lucid.domchat.ui.components.ui.DomChatDestructiveConfirmDialog
 import me.lucid.domchat.ui.components.ui.DomChatSlider
 import me.lucid.domchat.ui.components.ui.HapticSwitch
@@ -893,6 +894,7 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                         state = defaultListState,
                         modifier = Modifier
                             .fillMaxSize()
+                            .settingsEdgeBlur(listState = defaultListState)
                             .fadeEdges(topProgress = defaultTopFade, fadeHeight = 96f),
                         contentPadding = PaddingValues(top = 10.dp, bottom = 112.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -1109,6 +1111,7 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                                     state = regexListState,
                                     modifier = Modifier
                                         .fillMaxSize()
+                                        .settingsEdgeBlur(listState = regexListState)
                                         .fadeEdges(topProgress = regexTopFade, fadeHeight = 96f),
                                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1720,6 +1723,7 @@ private fun PromptStackTabContent(
                 state = lazyListState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .settingsEdgeBlur(listState = lazyListState)
                     .fadeEdges(topProgress = topFadeProgress, fadeHeight = 96f),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 116.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1933,6 +1937,7 @@ private fun SamplersAndFormattingTab(
             state = samplersListState,
             modifier = Modifier
                 .fillMaxSize()
+                .settingsEdgeBlur(listState = samplersListState)
                 .fadeEdges(topProgress = samplersTopFade, fadeHeight = 96f),
             contentPadding = PaddingValues(top = 6.dp, bottom = 112.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -2360,6 +2365,7 @@ private fun ExportTabContent(
             state = exportListState,
             modifier = Modifier
                 .fillMaxSize()
+                .settingsEdgeBlur(listState = exportListState)
                 .fadeEdges(topProgress = exportTopFade, fadeHeight = 96f),
             contentPadding = PaddingValues(top = 6.dp, bottom = 112.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -3243,6 +3249,11 @@ private fun PresetGlassDialog(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .settingsEdgeBlur(
+                                    scrollState = dialogScrollState,
+                                    topHeightDp = 36.dp,
+                                    bottomHeightDp = 36.dp,
+                                )
                                 .fadeEdges(fadeTop = dialogCanScrollUp, fadeBottom = dialogCanScrollDown, fadeHeight = 36f)
                                 .verticalScroll(dialogScrollState),
                         ) {

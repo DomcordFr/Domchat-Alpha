@@ -374,6 +374,7 @@ fun DomChatInWindowBottomSheet(
     }
 
     LaunchedEffect(Unit) {
+        sheetHaptics.perform(me.lucid.domchat.ui.hooks.HapticPattern.Pop)
         launch {
             scrimAlpha.animateTo(
                 1f,

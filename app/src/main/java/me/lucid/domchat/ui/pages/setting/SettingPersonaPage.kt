@@ -33,6 +33,7 @@ import me.lucid.domchat.ui.components.ui.HapticSwitch
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.derivedStateOf
 import me.lucid.domchat.ui.modifier.fadeEdges
+import me.lucid.domchat.ui.modifier.settingsEdgeBlur
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -330,6 +331,7 @@ fun SettingPersonaPage(vm: SettingVM = koinViewModel()) {
             modifier = Modifier
                 .fillMaxSize()
                 .consumeWindowInsets(innerPadding)
+                .settingsEdgeBlur(listState = personaListState, topInsetDp = innerPadding.calculateTopPadding())
                 .fadeEdges(topProgress = personaTopFadeProgress, fadeHeight = 44f),
             contentPadding = innerPadding + PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -421,6 +423,7 @@ fun SettingPersonaPage(vm: SettingVM = koinViewModel()) {
 
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(
+                                    modifier = Modifier.heightIn(min = 24.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
@@ -438,6 +441,7 @@ fun SettingPersonaPage(vm: SettingVM = koinViewModel()) {
                                             text = persona.pronouns,
                                             fontWeight = FontWeight.Normal,
                                             fontSize = 11.5.sp,
+                                            lineHeight = 14.sp,
                                             color = Color.White.copy(alpha = 0.50f),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -469,6 +473,7 @@ fun SettingPersonaPage(vm: SettingVM = koinViewModel()) {
                                                 Text(
                                                     text = "ACTIVE",
                                                     fontSize = 10.sp,
+                                                    lineHeight = 13.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = Color.White
                                                 )
@@ -493,7 +498,9 @@ fun SettingPersonaPage(vm: SettingVM = koinViewModel()) {
                         Spacer(modifier = Modifier.height(12.dp))
 
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 36.dp),
                             horizontalArrangement = Arrangement.End,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
