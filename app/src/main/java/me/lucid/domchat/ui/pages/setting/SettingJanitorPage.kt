@@ -169,6 +169,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.platform.LocalDensity
 import me.lucid.domchat.ui.modifier.fadeEdges
+import me.lucid.domchat.ui.modifier.fadeHorizontalEdges
 import me.lucid.domchat.ui.modifier.settingsEdgeBlur
 import me.lucid.domchat.ui.components.richtext.MarkdownBlock
 import me.lucid.domchat.ui.components.richtext.SimpleHtmlBlock
@@ -2767,11 +2768,33 @@ internal fun CharacterCard(
 
             Spacer(modifier = Modifier.height(2.dp))
 
-            // Horizontally scrollable tag pills — lightweight Row (no nested LazyLayout per card)
+            // Horizontally scrollable tag pills with smooth left & right edge fades
+            val tagScrollState = rememberScrollState()
+            val canScrollTagsLeft by remember(tagScrollState) {
+                derivedStateOf { tagScrollState.canScrollBackward }
+            }
+            val canScrollTagsRight by remember(tagScrollState) {
+                derivedStateOf { tagScrollState.maxValue != Int.MAX_VALUE && tagScrollState.canScrollForward }
+            }
+            val leftTagFade = animateFloatAsState(
+                targetValue = if (canScrollTagsLeft) 1f else 0f,
+                animationSpec = tween(220),
+                label = "jai_card_tags_left_fade",
+            )
+            val rightTagFade = animateFloatAsState(
+                targetValue = if (canScrollTagsRight) 1f else 0f,
+                animationSpec = tween(220),
+                label = "jai_card_tags_right_fade",
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                    .fadeHorizontalEdges(
+                        leftProgress = { leftTagFade.value },
+                        rightProgress = { rightTagFade.value },
+                        fadeWidthDp = 28.dp,
+                    )
+                    .horizontalScroll(tagScrollState),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 character.tags.forEach { tagId ->

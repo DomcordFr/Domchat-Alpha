@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 import me.lucid.domchat.ui.modifier.ApplyDialogWindowBlur
 import me.lucid.domchat.ui.modifier.fadeEdges
+import me.lucid.domchat.ui.modifier.fadeHorizontalEdges
 import me.lucid.domchat.ui.modifier.settingsEdgeBlur
 import androidx.compose.material.icons.rounded.Reorder
 import androidx.compose.material.icons.rounded.Download
@@ -1950,12 +1951,34 @@ fun CharacterPortraitCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Horizontal scrollable tag pill row (lightweight Row avoids SubcomposeLayout per card)
+            // Horizontal scrollable tag pill row with smooth left & right edge fades
             if (resolvedTagNames.isNotEmpty()) {
+                val tagScrollState = rememberScrollState()
+                val canScrollTagsLeft by remember(tagScrollState) {
+                    derivedStateOf { tagScrollState.canScrollBackward }
+                }
+                val canScrollTagsRight by remember(tagScrollState) {
+                    derivedStateOf { tagScrollState.maxValue != Int.MAX_VALUE && tagScrollState.canScrollForward }
+                }
+                val leftTagFade = animateFloatAsState(
+                    targetValue = if (canScrollTagsLeft) 1f else 0f,
+                    animationSpec = tween(220),
+                    label = "hub_card_tags_left_fade",
+                )
+                val rightTagFade = animateFloatAsState(
+                    targetValue = if (canScrollTagsRight) 1f else 0f,
+                    animationSpec = tween(220),
+                    label = "hub_card_tags_right_fade",
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                        .fadeHorizontalEdges(
+                            leftProgress = { leftTagFade.value },
+                            rightProgress = { rightTagFade.value },
+                            fadeWidthDp = 28.dp,
+                        )
+                        .horizontalScroll(tagScrollState),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     resolvedTagNames.forEach { tagName ->

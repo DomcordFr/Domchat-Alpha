@@ -1231,9 +1231,26 @@ internal fun JanitorCreatorsTab(
                                     Column(
                                         modifier = Modifier.padding(24.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        Icon(Icons.Rounded.Block, null, tint = Color.White.copy(alpha = 0.42f), modifier = Modifier.size(32.dp))
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = JaiPureBlack,
+                                            border = BorderStroke(0.75.dp, LiquidGlassTokens.SpecularBorderBrush),
+                                            modifier = Modifier.size(56.dp),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.fillMaxSize(),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Block,
+                                                    contentDescription = null,
+                                                    tint = Color.White.copy(alpha = 0.88f),
+                                                    modifier = Modifier.size(26.dp),
+                                                )
+                                            }
+                                        }
                                         Text(
                                             text = if (creatorSearch.isNotBlank()) "No blocked creators match \"$creatorSearch\"" else "No blocked creators",
                                             fontSize = 14.5.sp,
@@ -1523,7 +1540,24 @@ internal fun JanitorFollowingTab(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(Icons.Rounded.PersonAdd, null, tint = Color.White.copy(alpha = 0.45f), modifier = Modifier.size(34.dp))
+                            Surface(
+                                shape = CircleShape,
+                                color = JaiPureBlack,
+                                border = BorderStroke(0.75.dp, LiquidGlassTokens.SpecularBorderBrush),
+                                modifier = Modifier.size(56.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PersonAdd,
+                                        contentDescription = null,
+                                        tint = Color.White.copy(alpha = 0.88f),
+                                        modifier = Modifier.size(26.dp),
+                                    )
+                                }
+                            }
                             Text("Not following anyone yet", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                             Text(
                                 text = "Follow creators from the Creators tab or any bot card to see their newest releases right here.",
