@@ -86,6 +86,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
@@ -240,6 +241,43 @@ internal fun JanitorHubMainTabBar(
 }
 
 /**
+ * Draws a smooth edge-to-edge specular light sweep using the composable's real pixel width
+ * and height so the shimmer always enters from off the left edge, travels cleanly past the
+ * right edge, and restarts without cutting off midway on wide high-DPI cards or popovers.
+ */
+private fun Modifier.janitorSpecularSweep(
+    progress: () -> Float,
+    peakAlpha: Float,
+    edgeAlpha: Float = peakAlpha * 0.28f,
+    bandWidthFraction: Float = 0.34f,
+    minBandHalfPx: Float = 56f,
+    diagonal: Boolean = true,
+): Modifier = this.drawBehind {
+    val w = size.width
+    val h = size.height
+    if (w <= 1f || h <= 1f) return@drawBehind
+    val p = progress().coerceIn(0f, 1f)
+    val bandHalf = maxOf(w * bandWidthFraction, minBandHalfPx)
+    val dy = if (diagonal) minOf(h * 0.35f, bandHalf * 0.45f) else 0f
+    val startCx = -bandHalf - (dy * dy) / (2f * bandHalf) - 4f
+    val endCx = w + bandHalf + (h * dy) / (2f * bandHalf) + 4f
+    val cx = startCx + p * (endCx - startCx)
+    drawRect(
+        brush = Brush.linearGradient(
+            colors = listOf(
+                Color.Transparent,
+                Color.White.copy(alpha = edgeAlpha),
+                Color.White.copy(alpha = peakAlpha),
+                Color.White.copy(alpha = edgeAlpha),
+                Color.Transparent,
+            ),
+            start = Offset(cx - bandHalf, 0f),
+            end = Offset(cx + bandHalf, dy),
+        )
+    )
+}
+
+/**
  * Pure-black AMOLED liquid-glass light-sweep pill for loading badge/stat slots in popovers
  * without dull flat grey blocks.
  */
@@ -249,32 +287,27 @@ internal fun JanitorGlassSweepPill(
     cornerRadius: Dp = 8.dp,
 ) {
     val transition = rememberInfiniteTransition(label = "jai_glass_pill_sweep")
-    val progress by transition.animateFloat(
-        initialValue = -0.6f,
-        targetValue = 1.6f,
+    val progressState = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1350, easing = LinearEasing),
+            animation = tween(durationMillis = 1500, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "jai_glass_pill_offset",
     )
     val shape = RoundedCornerShape(cornerRadius)
-    val sweepBrush = Brush.linearGradient(
-        colors = listOf(
-            Color.Transparent,
-            Color.White.copy(alpha = 0.04f),
-            Color.White.copy(alpha = 0.16f),
-            Color.White.copy(alpha = 0.04f),
-            Color.Transparent,
-        ),
-        start = Offset(x = progress * 240f - 110f, y = 0f),
-        end = Offset(x = progress * 240f + 110f, y = 90f),
-    )
     Box(
         modifier = modifier
             .clip(shape)
             .background(JaiPureBlack)
-            .background(sweepBrush)
+            .janitorSpecularSweep(
+                progress = { progressState.value },
+                peakAlpha = 0.16f,
+                edgeAlpha = 0.04f,
+                bandWidthFraction = 0.36f,
+                minBandHalfPx = 48f,
+            )
             .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, shape),
     )
 }
@@ -290,11 +323,11 @@ internal fun JanitorGlassContentLoader(
     modifier: Modifier = Modifier,
 ) {
     val transition = rememberInfiniteTransition(label = "jai_glass_content_sweep")
-    val sweep by transition.animateFloat(
-        initialValue = -0.5f,
-        targetValue = 1.7f,
+    val sweepState = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1650, easing = LinearEasing),
+            animation = tween(durationMillis = 1750, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "jai_glass_content_offset",
@@ -308,24 +341,19 @@ internal fun JanitorGlassContentLoader(
         ),
         label = "jai_glass_dot_pulse",
     )
-    val sheenBrush = Brush.linearGradient(
-        colors = listOf(
-            Color.Transparent,
-            Color.White.copy(alpha = 0.03f),
-            Color.White.copy(alpha = 0.09f),
-            Color.White.copy(alpha = 0.03f),
-            Color.Transparent,
-        ),
-        start = Offset(x = sweep * 520f - 160f, y = 0f),
-        end = Offset(x = sweep * 520f + 160f, y = 260f),
-    )
     val shape = RoundedCornerShape(14.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(JaiPureBlack)
-            .background(sheenBrush)
+            .janitorSpecularSweep(
+                progress = { sweepState.value },
+                peakAlpha = 0.09f,
+                edgeAlpha = 0.03f,
+                bandWidthFraction = 0.32f,
+                minBandHalfPx = 72f,
+            )
             .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, shape)
             .padding(horizontal = 18.dp, vertical = 22.dp),
         contentAlignment = Alignment.Center,
@@ -354,7 +382,7 @@ internal fun JanitorGlassContentLoader(
                     )
                 }
             }
-            // Delicate specular filament lines sweeping across pure black
+            // Delicate specular filament lines sweeping cleanly edge-to-edge across pure black
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -362,22 +390,23 @@ internal fun JanitorGlassContentLoader(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 listOf(1f, 0.86f, 0.62f).forEachIndexed { idx, frac ->
-                    val phase = (sweep - idx * 0.14f)
-                    val lineBrush = Brush.horizontalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.04f),
-                            Color.White.copy(alpha = 0.24f),
-                            Color.White.copy(alpha = 0.04f),
-                        ),
-                        startX = phase * 520f - 140f,
-                        endX = phase * 520f + 140f,
-                    )
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(frac)
                             .height(3.dp)
                             .clip(CircleShape)
-                            .background(lineBrush)
+                            .background(Color.White.copy(alpha = 0.045f))
+                            .janitorSpecularSweep(
+                                progress = {
+                                    val phase = sweepState.value - idx * 0.10f
+                                    if (phase < 0f) phase + 1f else phase
+                                },
+                                peakAlpha = 0.26f,
+                                edgeAlpha = 0.08f,
+                                bandWidthFraction = 0.28f,
+                                minBandHalfPx = 48f,
+                                diagonal = false,
+                            )
                     )
                 }
             }
@@ -394,32 +423,27 @@ internal fun JanitorShimmerBox(
     cornerRadius: Dp = 10.dp,
 ) {
     val transition = rememberInfiniteTransition(label = "jai_black_shimmer")
-    val sweep by transition.animateFloat(
-        initialValue = -0.6f,
-        targetValue = 1.7f,
+    val sweepState = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1450, easing = LinearEasing),
+            animation = tween(1550, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "jai_black_shimmer_offset",
     )
     val shape = RoundedCornerShape(cornerRadius)
-    val sweepBrush = Brush.linearGradient(
-        colors = listOf(
-            Color.Transparent,
-            Color.White.copy(alpha = 0.03f),
-            Color.White.copy(alpha = 0.14f),
-            Color.White.copy(alpha = 0.03f),
-            Color.Transparent,
-        ),
-        start = Offset(x = sweep * 320f - 110f, y = 0f),
-        end = Offset(x = sweep * 320f + 110f, y = 110f),
-    )
     Box(
         modifier = modifier
             .clip(shape)
             .background(JaiPureBlack)
-            .background(sweepBrush)
+            .janitorSpecularSweep(
+                progress = { sweepState.value },
+                peakAlpha = 0.14f,
+                edgeAlpha = 0.03f,
+                bandWidthFraction = 0.34f,
+                minBandHalfPx = 48f,
+            )
             .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, shape)
     )
 }
@@ -427,25 +451,14 @@ internal fun JanitorShimmerBox(
 @Composable
 internal fun JanitorBotCardSkeleton(modifier: Modifier = Modifier) {
     val transition = rememberInfiniteTransition(label = "jai_bot_card_sweep")
-    val sweep by transition.animateFloat(
-        initialValue = -0.5f,
-        targetValue = 1.7f,
+    val sweepState = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1600, easing = LinearEasing),
+            animation = tween(1700, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "jai_bot_card_sweep_offset",
-    )
-    val cardSheen = Brush.linearGradient(
-        colors = listOf(
-            Color.Transparent,
-            Color.White.copy(alpha = 0.025f),
-            Color.White.copy(alpha = 0.085f),
-            Color.White.copy(alpha = 0.025f),
-            Color.Transparent,
-        ),
-        start = Offset(sweep * 420f - 140f, 0f),
-        end = Offset(sweep * 420f + 140f, 280f),
     )
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -458,7 +471,13 @@ internal fun JanitorBotCardSkeleton(modifier: Modifier = Modifier) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(cardSheen)
+                .janitorSpecularSweep(
+                    progress = { sweepState.value },
+                    peakAlpha = 0.085f,
+                    edgeAlpha = 0.025f,
+                    bandWidthFraction = 0.34f,
+                    minBandHalfPx = 64f,
+                )
                 .padding(11.dp)
         ) {
             Column(
@@ -481,25 +500,14 @@ internal fun JanitorBotCardSkeleton(modifier: Modifier = Modifier) {
 @Composable
 internal fun JanitorCreatorCardSkeleton() {
     val transition = rememberInfiniteTransition(label = "jai_creator_card_sweep")
-    val sweep by transition.animateFloat(
-        initialValue = -0.5f,
-        targetValue = 1.7f,
+    val sweepState = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1550, easing = LinearEasing),
+            animation = tween(1650, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "jai_creator_card_sweep_offset",
-    )
-    val cardSheen = Brush.linearGradient(
-        colors = listOf(
-            Color.Transparent,
-            Color.White.copy(alpha = 0.025f),
-            Color.White.copy(alpha = 0.08f),
-            Color.White.copy(alpha = 0.025f),
-            Color.Transparent,
-        ),
-        start = Offset(sweep * 480f - 140f, 0f),
-        end = Offset(sweep * 480f + 140f, 180f),
     )
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -510,7 +518,13 @@ internal fun JanitorCreatorCardSkeleton() {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(cardSheen)
+                .janitorSpecularSweep(
+                    progress = { sweepState.value },
+                    peakAlpha = 0.08f,
+                    edgeAlpha = 0.025f,
+                    bandWidthFraction = 0.32f,
+                    minBandHalfPx = 68f,
+                )
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {

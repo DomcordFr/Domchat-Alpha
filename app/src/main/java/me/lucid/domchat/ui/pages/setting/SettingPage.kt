@@ -15,6 +15,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.unit.sp
 import me.lucid.domchat.data.datastore.FontSource
 import me.lucid.domchat.ui.modifier.fadeEdges
+import me.lucid.domchat.ui.modifier.progressiveEdgeBlur
 import me.lucid.domchat.ui.motion.EntranceDirection
 import me.lucid.domchat.ui.motion.LocalMotionPolicy
 import me.lucid.domchat.ui.motion.entrance
@@ -394,6 +395,12 @@ fun SettingPage(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
+                    .progressiveEdgeBlur(
+                        blurDp = 5f,
+                        topHeightDp = (64f * topFadeState.value).dp,
+                        bottomHeightDp = (72f * bottomFadeState.value).dp,
+                        topInsetDp = innerPadding.calculateTopPadding(),
+                    )
                     .fadeEdges(
                         topProgress = { topFadeState.value },
                         bottomProgress = { bottomFadeState.value },

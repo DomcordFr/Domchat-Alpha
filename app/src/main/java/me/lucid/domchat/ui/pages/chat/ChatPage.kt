@@ -273,6 +273,7 @@ import me.lucid.domchat.ui.modifier.domChatSoftEdgeBorder
 import me.lucid.domchat.ui.modifier.blurredContainerColor
 import me.lucid.domchat.ui.modifier.domChatIconPillContainerColor
 import me.lucid.domchat.ui.modifier.domChatBlurSource
+import me.lucid.domchat.ui.modifier.progressiveEdgeBlur
 import me.lucid.domchat.ui.theme.AppShapes
 import me.lucid.domchat.ui.theme.AppSize
 import me.lucid.domchat.ui.theme.LiquidGlassTokens
@@ -331,122 +332,6 @@ internal fun completedGenerationIdsAfterDone(
     } else {
         currentCompleted + finishedConversationId
     }
-}
-
-private const val PROGRESSIVE_EDGE_BLUR_AGSL = """
-    uniform shader content;
-    uniform float2 direction;
-    uniform float maxRadius;
-    uniform float topHeight;
-    uniform float bottomHeight;
-    uniform float height;
-    uniform float width;
-
-    half4 main(float2 coord) {
-        float t = 0.0;
-        if (topHeight > 0.5 && coord.y < topHeight) {
-            float u = clamp(1.0 - coord.y / topHeight, 0.0, 1.0);
-            t = max(t, u * u * (3.0 - 2.0 * u));
-        }
-        if (bottomHeight > 0.5 && coord.y > height - bottomHeight) {
-            float u = clamp((coord.y - (height - bottomHeight)) / bottomHeight, 0.0, 1.0);
-            t = max(t, u * u * (3.0 - 2.0 * u));
-        }
-        float radius = maxRadius * t;
-        if (radius < 0.35) {
-            return content.eval(coord);
-        }
-
-        float stepPx = radius / 8.0;
-        float2 minC = float2(0.5, 0.5);
-        float2 maxC = float2(max(width - 0.5, 0.5), max(height - 0.5, 0.5));
-
-        half4 acc = content.eval(coord) * 0.12564;
-        acc += (content.eval(clamp(coord + direction * (stepPx * 1.0), minC, maxC)) +
-                content.eval(clamp(coord - direction * (stepPx * 1.0), minC, maxC))) * 0.11964;
-        acc += (content.eval(clamp(coord + direction * (stepPx * 2.0), minC, maxC)) +
-                content.eval(clamp(coord - direction * (stepPx * 2.0), minC, maxC))) * 0.10334;
-        acc += (content.eval(clamp(coord + direction * (stepPx * 3.0), minC, maxC)) +
-                content.eval(clamp(coord - direction * (stepPx * 3.0), minC, maxC))) * 0.08096;
-        acc += (content.eval(clamp(coord + direction * (stepPx * 4.0), minC, maxC)) +
-                content.eval(clamp(coord - direction * (stepPx * 4.0), minC, maxC))) * 0.05752;
-        acc += (content.eval(clamp(coord + direction * (stepPx * 5.0), minC, maxC)) +
-                content.eval(clamp(coord - direction * (stepPx * 5.0), minC, maxC))) * 0.03706;
-        acc += (content.eval(clamp(coord + direction * (stepPx * 6.0), minC, maxC)) +
-                content.eval(clamp(coord - direction * (stepPx * 6.0), minC, maxC))) * 0.02166;
-        acc += (content.eval(clamp(coord + direction * (stepPx * 7.0), minC, maxC)) +
-                content.eval(clamp(coord - direction * (stepPx * 7.0), minC, maxC))) * 0.01148;
-        acc += (content.eval(clamp(coord + direction * (stepPx * 8.0), minC, maxC)) +
-                content.eval(clamp(coord - direction * (stepPx * 8.0), minC, maxC))) * 0.00552;
-        return acc;
-    }
-"""
-
-/**
- * Direct 2-pass separable AGSL progressive edge blur (Android 13+ / API 33+).
- * Scales the actual Gaussian blur radius smoothly from maxRadius at the top/bottom
- * screen edges down to 0px into the chat area, with an instant 1-fetch pass-through
- * in the middle of the screen. Zero alpha fade-out, zero Offscreen/DstIn artifacts,
- * and zero backdrop self-sampling.
- */
-@Composable
-private fun Modifier.progressiveEdgeBlur(
-    blurDp: Float,
-    topHeightDp: Dp,
-    bottomHeightDp: Dp,
-): Modifier {
-    if (blurDp <= 0.1f || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
-        return this
-    }
-    if (topHeightDp <= 0.dp && bottomHeightDp <= 0.dp) return this
-
-    val density = LocalDensity.current
-    val maxRadiusPx = with(density) { blurDp.coerceIn(0f, 60f).dp.toPx() * 1.4f }
-    val topPx = with(density) { topHeightDp.coerceAtLeast(0.dp).toPx() }
-    val bottomPx = with(density) { bottomHeightDp.coerceAtLeast(0.dp).toPx() }
-    var containerWidthPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    var containerHeightPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-
-    val effect = remember(maxRadiusPx, topPx, bottomPx, containerWidthPx, containerHeightPx) {
-        val w = containerWidthPx.toFloat()
-        val h = containerHeightPx.toFloat()
-        if (w <= 1f || h <= 1f || maxRadiusPx <= 0.5f) {
-            null
-        } else {
-            val horizShader = android.graphics.RuntimeShader(PROGRESSIVE_EDGE_BLUR_AGSL).apply {
-                setFloatUniform("direction", 1f, 0f)
-                setFloatUniform("maxRadius", maxRadiusPx)
-                setFloatUniform("topHeight", topPx)
-                setFloatUniform("bottomHeight", bottomPx)
-                setFloatUniform("height", h)
-                setFloatUniform("width", w)
-            }
-            val vertShader = android.graphics.RuntimeShader(PROGRESSIVE_EDGE_BLUR_AGSL).apply {
-                setFloatUniform("direction", 0f, 1f)
-                setFloatUniform("maxRadius", maxRadiusPx)
-                setFloatUniform("topHeight", topPx)
-                setFloatUniform("bottomHeight", bottomPx)
-                setFloatUniform("height", h)
-                setFloatUniform("width", w)
-            }
-            val horizEffect = android.graphics.RenderEffect.createRuntimeShaderEffect(horizShader, "content")
-            val vertEffect = android.graphics.RenderEffect.createRuntimeShaderEffect(vertShader, "content")
-            android.graphics.RenderEffect.createChainEffect(vertEffect, horizEffect).asComposeRenderEffect()
-        }
-    }
-
-    return this
-        .onSizeChanged { size ->
-            if (size.width != containerWidthPx) {
-                containerWidthPx = size.width
-            }
-            if (size.height != containerHeightPx) {
-                containerHeightPx = size.height
-            }
-        }
-        .graphicsLayer {
-            renderEffect = effect
-        }
 }
 
 @Composable

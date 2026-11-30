@@ -422,27 +422,26 @@ fun SettingPersonaPage(vm: SettingVM = koinViewModel()) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
                                         text = persona.name,
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = Color.White
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
                                     )
 
                                     if (persona.pronouns.isNotBlank()) {
-                                        Surface(
-                                            color = Color(0xFF000000),
-                                            shape = AppShapes.SettingBadge,
-                                            border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle)
-                                        ) {
-                                            Text(
-                                                text = persona.pronouns,
-                                                fontSize = 11.sp,
-                                                color = Color.White.copy(alpha = 0.75f),
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
-                                        }
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = persona.pronouns,
+                                            fontWeight = FontWeight.Normal,
+                                            fontSize = 11.5.sp,
+                                            color = Color.White.copy(alpha = 0.50f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
 
                                     AnimatedVisibility(
@@ -453,7 +452,8 @@ fun SettingPersonaPage(vm: SettingVM = koinViewModel()) {
                                         Surface(
                                             color = Color(0xFF000000),
                                             shape = RoundedCornerShape(8.dp),
-                                            border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle)
+                                            border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
+                                            modifier = Modifier.padding(start = 8.dp),
                                         ) {
                                             Row(
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),

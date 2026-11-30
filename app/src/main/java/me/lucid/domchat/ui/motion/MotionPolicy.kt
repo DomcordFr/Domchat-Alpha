@@ -37,10 +37,9 @@ import me.lucid.domchat.Screen
 
 internal const val TOP_LEVEL_FADE_IN_DURATION_MS = 220
 internal const val TOP_LEVEL_FADE_OUT_DURATION_MS = 170
-private const val FORWARD_BACK_SLIDE_DURATION_MS = 440
+private const val FORWARD_BACK_SLIDE_DURATION_MS = 420
 private const val FORWARD_BACK_FADE_IN_DURATION_MS = 380
-private const val FORWARD_BACK_FADE_OUT_DURATION_MS = 320
-private val SmoothNavigationEasing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+private const val FORWARD_BACK_FADE_OUT_DURATION_MS = 340
 
 internal val CHAT_ROUTE_BASE: String = Screen.Chat.serializer().descriptor.serialName
 internal val MENU_ROUTE: String = Screen.Menu.serializer().descriptor.serialName
@@ -193,15 +192,21 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.rootPopEnterTrans
         slideInHorizontally(
             animationSpec = tween(
                 durationMillis = motionPolicy.duration(FORWARD_BACK_SLIDE_DURATION_MS),
-                easing = SmoothNavigationEasing
+                easing = FastOutSlowInEasing
             )
         ) { -(it * 0.24f).toInt() } + scaleIn(
-            initialScale = 0.955f,
+            initialScale = 0.96f,
             animationSpec = tween(
                 durationMillis = motionPolicy.duration(FORWARD_BACK_SLIDE_DURATION_MS),
-                easing = SmoothNavigationEasing
+                easing = FastOutSlowInEasing
             )
-        ) + fadeIn(animationSpec = tween(motionPolicy.duration(FORWARD_BACK_FADE_IN_DURATION_MS), easing = FastOutSlowInEasing))
+        ) + fadeIn(
+            initialAlpha = 0.70f,
+            animationSpec = tween(
+                durationMillis = motionPolicy.duration(FORWARD_BACK_FADE_IN_DURATION_MS),
+                easing = FastOutSlowInEasing
+            )
+        )
     }
 }
 
@@ -217,9 +222,15 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.rootPopExitTransi
         slideOutHorizontally(
             animationSpec = tween(
                 durationMillis = motionPolicy.duration(FORWARD_BACK_SLIDE_DURATION_MS),
-                easing = SmoothNavigationEasing
+                easing = FastOutSlowInEasing
             )
-        ) { (it * 0.65f).toInt() } + fadeOut(animationSpec = tween(motionPolicy.duration(FORWARD_BACK_FADE_OUT_DURATION_MS), easing = FastOutSlowInEasing))
+        ) { it } + fadeOut(
+            targetAlpha = 0.12f,
+            animationSpec = tween(
+                durationMillis = motionPolicy.duration(FORWARD_BACK_FADE_OUT_DURATION_MS),
+                easing = FastOutSlowInEasing
+            )
+        )
     }
 }
 

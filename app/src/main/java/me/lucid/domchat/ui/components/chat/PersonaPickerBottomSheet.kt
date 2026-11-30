@@ -307,17 +307,18 @@ fun PersonaPickerBottomSheet(
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
                                         text = persona.name,
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                         color = Color.White,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
                                     )
 
                                     if (persona.pronouns.isNotBlank()) {
+                                        Spacer(modifier = Modifier.width(5.dp))
                                         Text(
                                             text = persona.pronouns,
                                             fontWeight = FontWeight.Normal,
@@ -352,12 +353,14 @@ fun PersonaPickerBottomSheet(
                                         Surface(
                                             shape = RoundedCornerShape(6.dp),
                                             color = Color.Transparent,
-                                            modifier = Modifier.liquidGlassSurface(
-                                                shape = RoundedCornerShape(6.dp),
-                                                borderWidth = 0.5.dp,
-                                                specularBrush = LiquidGlassTokens.SpecularBorderBrush,
-                                                fillColor = Color.Transparent
-                                            )
+                                            modifier = Modifier
+                                                .padding(start = 8.dp)
+                                                .liquidGlassSurface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    borderWidth = 0.5.dp,
+                                                    specularBrush = LiquidGlassTokens.SpecularBorderBrush,
+                                                    fillColor = Color.Transparent
+                                                )
                                         ) {
                                             Text(
                                                 text = "ACTIVE",
