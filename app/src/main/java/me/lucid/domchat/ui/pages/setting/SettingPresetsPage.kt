@@ -3236,26 +3236,14 @@ private fun PresetGlassDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Column(
+                        Text(
+                            text = title,
+                            fontSize = 16.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                text = title,
-                                fontSize = 16.sp,
-                                lineHeight = 20.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                            )
-                            if (!subtitle.isNullOrBlank()) {
-                                Text(
-                                    text = subtitle,
-                                    fontSize = 12.sp,
-                                    lineHeight = 15.sp,
-                                    color = Color.White.copy(alpha = 0.58f),
-                                )
-                            }
-                        }
+                        )
                         IconButton(
                             onClick = {
                                 dialogHaptics.perform(HapticPattern.Tick)
@@ -3269,7 +3257,7 @@ private fun PresetGlassDialog(
 
                     HorizontalDivider(color = Color.White.copy(alpha = 0.09f), thickness = 0.5.dp)
 
-                    // Scrollable Body with smooth optical faded edges (capped height so footer is ALWAYS visible!)
+                    // Scrollable Body with pure black edge fades (no RenderEffect blur inside dialogs so white hazy bands never appear)
                     val dialogScrollState = rememberScrollState()
                     val dialogCanScrollUp by remember { derivedStateOf { dialogScrollState.value > 0 } }
                     val dialogCanScrollDown by remember { derivedStateOf { dialogScrollState.value < dialogScrollState.maxValue } }
@@ -3278,33 +3266,22 @@ private fun PresetGlassDialog(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 390.dp),
+                            .heightIn(max = 390.dp)
+                            .clipToBounds(),
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .settingsEdgeBlur(
-                                    scrollState = dialogScrollState,
-                                    topHeightDp = 36.dp,
-                                    bottomHeightDp = 36.dp,
+                                .fadeEdges(
+                                    topProgress = { dialogTopFade },
+                                    bottomProgress = { dialogBottomFade },
+                                    fadeHeight = 56f,
+                                    edgeColor = PureBlack,
                                 )
-                                .fadeEdges(fadeTop = dialogCanScrollUp, fadeBottom = dialogCanScrollDown, fadeHeight = 36f, edgeColor = PureBlack)
                                 .verticalScroll(dialogScrollState),
                         ) {
                             content()
                         }
-                        me.lucid.domchat.ui.motion.SettingsOpticalFadeEdge(
-                            modifier = Modifier.align(Alignment.TopCenter),
-                            height = 24.dp,
-                            fromTop = true,
-                            alpha = dialogTopFade,
-                        )
-                        me.lucid.domchat.ui.motion.SettingsOpticalFadeEdge(
-                            modifier = Modifier.align(Alignment.BottomCenter),
-                            height = 28.dp,
-                            fromTop = false,
-                            alpha = dialogBottomFade,
-                        )
                     }
 
                     HorizontalDivider(color = Color.White.copy(alpha = 0.09f), thickness = 0.5.dp)

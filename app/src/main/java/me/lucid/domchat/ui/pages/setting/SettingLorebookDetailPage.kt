@@ -1075,8 +1075,12 @@ private fun EntryEditorSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .settingsEdgeBlur(scrollState = scrollState, topHeightDp = 44.dp, bottomHeightDp = 44.dp)
-                        .fadeEdges(fadeTop = canScrollUp, fadeBottom = canScrollDown, fadeHeight = 96f, edgeColor = Color(0xFF000000))
+                        .fadeEdges(
+                            topProgress = { topFadeAlpha },
+                            bottomProgress = { bottomFadeAlpha },
+                            fadeHeight = 84f,
+                            edgeColor = Color(0xFF000000),
+                        )
                         .verticalScroll(scrollState)
                         .padding(top = 16.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -1696,22 +1700,6 @@ private fun EntryEditorSheet(
                     }
                 }
                 }
-
-                // Smooth 5dp optical top fade chin
-                me.lucid.domchat.ui.motion.SettingsOpticalFadeEdge(
-                    modifier = Modifier.align(Alignment.TopCenter),
-                    height = 28.dp,
-                    fromTop = true,
-                    alpha = topFadeAlpha,
-                )
-
-                // Smooth 5dp optical bottom fade chin
-                me.lucid.domchat.ui.motion.SettingsOpticalFadeEdge(
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                    height = 36.dp,
-                    fromTop = false,
-                    alpha = bottomFadeAlpha,
-                )
             }
 
             // PINNED Footer (always visible without scrolling!)

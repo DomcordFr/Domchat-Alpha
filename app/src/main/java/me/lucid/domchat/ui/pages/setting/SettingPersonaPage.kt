@@ -637,6 +637,7 @@ fun SettingPersonaPage(vm: SettingVM = koinViewModel()) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(440.dp)
+                        .clipToBounds()
                 ) {
                     AnimatedContent(
                         targetState = editorStep,
@@ -662,7 +663,6 @@ fun SettingPersonaPage(vm: SettingVM = koinViewModel()) {
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .fillMaxHeight()
-                                    .settingsEdgeBlur(scrollState = personaEditScrollState, topHeightDp = 44.dp, bottomHeightDp = 44.dp)
                                     .fadeEdges(
                                         topProgress = { personaEditTopFade },
                                         bottomProgress = { personaEditBottomFade },

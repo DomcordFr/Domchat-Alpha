@@ -4140,12 +4140,7 @@ private fun GroupReorderSheet(
                     state = lazyListState,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .settingsEdgeBlur(
-                            listState = lazyListState,
-                            topHeightDp = 40.dp,
-                            bottomHeightDp = 40.dp,
-                        )
-                        .fadeEdges(fadeTop = canScrollUp, fadeBottom = canScrollDown, fadeHeight = 24f)
+                        .fadeEdges(fadeTop = canScrollUp, fadeBottom = canScrollDown, fadeHeight = 40f, edgeColor = Color(0xFF000000))
                         .padding(horizontal = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {

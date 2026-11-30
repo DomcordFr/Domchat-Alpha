@@ -1364,8 +1364,7 @@ internal fun AddTTSProviderSheet(
                     modifier = Modifier
                         .weight(1f)
                         .clipToBounds()
-                        .settingsEdgeBlur(listState = lazyListState, topHeightDp = 44.dp, bottomHeightDp = 44.dp)
-                        .fadeEdges(fadeTop = canScrollUp, fadeBottom = canScrollDown)
+                        .fadeEdges(fadeTop = canScrollUp, fadeBottom = canScrollDown, fadeHeight = 48f, edgeColor = Color(0xFF000000))
                         .nestedScroll(nestedScrollConnection),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)

@@ -981,8 +981,7 @@ private fun ProviderVoicesSheet(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .settingsEdgeBlur(listState = lazyListState, topHeightDp = 44.dp, bottomHeightDp = 44.dp)
-                    .fadeEdges(fadeTop = canScrollUp, fadeBottom = canScrollDown),
+                    .fadeEdges(fadeTop = canScrollUp, fadeBottom = canScrollDown, fadeHeight = 48f, edgeColor = Color(0xFF000000)),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             ) {
                 if (filteredVoices.isEmpty()) {

@@ -238,7 +238,7 @@ private class RichHtmlHeightBridge(
 fun RichHtmlCard(
     html: String,
     modifier: Modifier = Modifier,
-    maxInlineHeightDp: Int = 640,
+    maxInlineHeightDp: Int = 700,
     allowFullScreenReader: Boolean = true,
 ) {
     val haptics = rememberPremiumHaptics()
