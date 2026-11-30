@@ -3074,11 +3074,6 @@ fun CharacterInspectorSheet(
                                         }
                                     }
                                     val greetingRowState = rememberLazyListState()
-                                    LaunchedEffect(safeIndex, allGreetings.size) {
-                                        if (allGreetings.size > 1) {
-                                            greetingRowState.animateScrollToItem(safeIndex)
-                                        }
-                                    }
 
                                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                         if (allGreetings.size > 1) {

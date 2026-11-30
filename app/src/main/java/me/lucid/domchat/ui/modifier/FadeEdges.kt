@@ -214,10 +214,12 @@ fun Modifier.fadeEdges(
     fadeTop: Boolean,
     fadeBottom: Boolean,
     fadeHeight: Float = DEFAULT_FADE_HEIGHT,
+    edgeColor: Color = Color.Unspecified,
 ): Modifier = fadeEdges(
     topProgress = if (fadeTop) 1f else 0f,
     bottomProgress = if (fadeBottom) 1f else 0f,
     fadeHeight = fadeHeight,
+    edgeColor = edgeColor,
 )
 
 /**

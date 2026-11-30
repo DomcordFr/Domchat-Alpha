@@ -1076,7 +1076,7 @@ private fun EntryEditorSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .settingsEdgeBlur(scrollState = scrollState, topHeightDp = 44.dp, bottomHeightDp = 44.dp)
-                        .fadeEdges(fadeTop = canScrollUp, fadeBottom = canScrollDown, fadeHeight = 96f)
+                        .fadeEdges(fadeTop = canScrollUp, fadeBottom = canScrollDown, fadeHeight = 96f, edgeColor = Color(0xFF000000))
                         .verticalScroll(scrollState)
                         .padding(top = 16.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)

@@ -653,12 +653,24 @@ fun SettingPersonaPage(vm: SettingVM = koinViewModel()) {
                     ) { step ->
                         when (step) {
                         EditorStep.Persona -> {
+                            val personaEditScrollState = rememberScrollState()
+                            val personaEditCanScrollUp by remember { derivedStateOf { personaEditScrollState.value > 0 } }
+                            val personaEditCanScrollDown by remember { derivedStateOf { personaEditScrollState.value < personaEditScrollState.maxValue } }
+                            val personaEditTopFade by animateFloatAsState(if (personaEditCanScrollUp) 1f else 0f, tween(180), label = "persona_edit_top_fade")
+                            val personaEditBottomFade by animateFloatAsState(if (personaEditCanScrollDown) 1f else 0f, tween(180), label = "persona_edit_bot_fade")
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .fillMaxHeight()
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(bottom = 8.dp),
+                                    .settingsEdgeBlur(scrollState = personaEditScrollState, topHeightDp = 44.dp, bottomHeightDp = 44.dp)
+                                    .fadeEdges(
+                                        topProgress = { personaEditTopFade },
+                                        bottomProgress = { personaEditBottomFade },
+                                        fadeHeight = 72f,
+                                        edgeColor = Color(0xFF000000),
+                                    )
+                                    .verticalScroll(personaEditScrollState)
+                                    .padding(top = 6.dp, bottom = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
                             // Built-in Avatar Picker with Square Crop

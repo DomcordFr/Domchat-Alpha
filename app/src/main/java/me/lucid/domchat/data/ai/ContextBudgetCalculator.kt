@@ -34,7 +34,13 @@ object ContextBudgetCalculator {
         settings: Settings,
     ): Model {
         val configuredBudget = conversation.perChatContextBudget ?: settings.displaySetting.contextBudgetConfig
-        val configuredLimit = configuredBudget.maxContextTokens.takeIf { it > 0 } ?: return model
+        val budgetLimit = configuredBudget.maxContextTokens.takeIf { it > 0 }
+        val presetLimit = settings.displaySetting
+            .getActiveChatPreset(conversation.activeChatPresetId)
+            ?.samplers
+            ?.maxContextTokens
+            ?.takeIf { it > 0 }
+        val configuredLimit = listOfNotNull(budgetLimit, presetLimit).minOrNull() ?: return model
         val modelCap = model.contextCapacityTokens
         val effectiveLimit = if (modelCap != null && modelCap > 0) {
             minOf(modelCap, configuredLimit)

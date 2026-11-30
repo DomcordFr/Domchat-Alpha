@@ -1610,50 +1610,53 @@ private fun JanitorCharacterInspectorSheet(
                         .padding(horizontal = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text(
-                        text = character.name.takeIf { it.isNotBlank() } ?: "Character",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = contentTextColor,
-                    )
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = character.name.takeIf { it.isNotBlank() } ?: "Character",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = contentTextColor,
+                        )
 
-                    val displayCreator = (fullExtract?.creator ?: fullExtract?.creatorName ?: character.creator ?: character.creatorName)?.trim()
-                    val displayCreatorId = (fullExtract?.creatorId ?: character.resolvedCreatorId()).trim()
-                    val displayCreatorVerified = fullExtract?.creatorVerified ?: character.creatorVerified
-                    val sheetDismissForCreator = LocalSheetDismiss.current
-                    if (!displayCreator.isNullOrBlank()) {
-                        Surface(
-                            onClick = {
-                                haptics.perform(HapticPattern.Pop)
-                                onOpenCreatorProfile(
-                                    JanitorProfileTarget(
-                                        id = displayCreatorId,
-                                        name = displayCreator,
-                                        isVerified = displayCreatorVerified,
+                        val displayCreator = (fullExtract?.creator ?: fullExtract?.creatorName ?: character.creator ?: character.creatorName)?.trim()
+                        val displayCreatorId = (fullExtract?.creatorId ?: character.resolvedCreatorId()).trim()
+                        val displayCreatorVerified = fullExtract?.creatorVerified ?: character.creatorVerified
+                        val sheetDismissForCreator = LocalSheetDismiss.current
+                        if (!displayCreator.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Surface(
+                                onClick = {
+                                    haptics.perform(HapticPattern.Pop)
+                                    onOpenCreatorProfile(
+                                        JanitorProfileTarget(
+                                            id = displayCreatorId,
+                                            name = displayCreator,
+                                            isVerified = displayCreatorVerified,
+                                        )
                                     )
-                                )
-                                sheetDismissForCreator?.invoke() ?: onDismiss()
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            color = cardContainerColor,
-                            border = BorderStroke(0.5.dp, cardBorderColor),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    sheetDismissForCreator?.invoke() ?: onDismiss()
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = cardContainerColor,
+                                border = BorderStroke(0.5.dp, cardBorderColor),
                             ) {
-                                Text(
-                                    text = "Created by $displayCreator",
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color.White.copy(alpha = 0.85f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (displayCreatorVerified) {
-                                    Icon(Icons.Rounded.Verified, null, tint = Color(0xFF60A5FA), modifier = Modifier.size(14.dp))
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Text(
+                                        text = "Created by $displayCreator",
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color.White.copy(alpha = 0.85f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (displayCreatorVerified) {
+                                        Icon(Icons.Rounded.Verified, null, tint = Color(0xFF60A5FA), modifier = Modifier.size(14.dp))
+                                    }
+                                    Icon(Icons.Rounded.ChevronRight, null, tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(15.dp))
                                 }
-                                Icon(Icons.Rounded.ChevronRight, null, tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(15.dp))
                             }
                         }
                     }
@@ -1663,8 +1666,6 @@ private fun JanitorCharacterInspectorSheet(
                         (fullExtract?.alternateGreetings ?: character.alternateGreetings).size
                     val resolvedChats = maxOf(fullExtract?.chatCount ?: 0L, character.chatCount)
                     val resolvedMsgs = maxOf(fullExtract?.messageCount ?: 0L, character.messageCount)
-
-                    Spacer(modifier = Modifier.height(2.dp))
                     if (introsCount > 0) {
                         Box(
                             modifier = Modifier
@@ -2331,11 +2332,6 @@ private fun JanitorCharacterInspectorSheet(
                                     if (allGreetings.isNotEmpty()) {
                                         val safeIndex = activeGreetingIndex.coerceIn(0, allGreetings.lastIndex)
                                         val greetingRowState = rememberLazyListState()
-                                        LaunchedEffect(safeIndex, allGreetings.size) {
-                                            if (allGreetings.size > 1) {
-                                                greetingRowState.animateScrollToItem(safeIndex)
-                                            }
-                                        }
                                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                             if (allGreetings.size > 1) {
                                                 Box(

@@ -95,8 +95,9 @@ private val OpticalFadeFromBottomBrush = Brush.verticalGradient(
 )
 
 /**
- * Shared 5dp optical bar gradient blur fade chin for Settings headers, footers, and popovers,
- * matching the signature chat bar glass blur feel.
+ * Shared optical gradient fade chin for Settings headers, footers, and popovers.
+ * Uses a pure black-to-transparent gradient scrim (without Haze backdrop fallback) so
+ * dialogs and pop-overs never show a white frosted bar when scrolling.
  */
 @Composable
 fun SettingsOpticalFadeEdge(
@@ -113,10 +114,6 @@ fun SettingsOpticalFadeEdge(
             .fillMaxWidth()
             .height(height)
             .graphicsLayer { this.alpha = clamped }
-            .domChatBlurEffect(
-                containerColor = Color.Transparent,
-                blurRadius = 5.dp,
-            )
             .background(brush)
     )
 }

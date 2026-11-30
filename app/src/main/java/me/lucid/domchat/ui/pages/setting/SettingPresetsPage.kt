@@ -433,7 +433,7 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                 title = "Prompt Presets",
                 navigationIcon = { BackButton() },
                 scrollBehavior = scrollBehavior,
-                showBottomFade = false,
+                showBottomFade = true,
             )
         },
     ) { innerPadding ->
@@ -2507,21 +2507,44 @@ private fun PromptBlockEditorDialog(
         subtitle = if (block.marker) {
             "Dynamic marker slot (hold handle in list to reorder)"
         } else {
-            "Customize role, placement, and instructions"
+            null
         },
         onDismiss = onDismiss,
         footerLeft = if (!block.marker && onDelete != null) {
-            { RedDeleteButton(text = "Delete", onClick = onDelete) }
+            {
+                RedDeleteButton(
+                    text = "Delete",
+                    onClick = {
+                        haptics.perform(HapticPattern.Tick)
+                        onDelete()
+                    },
+                )
+            }
         } else null,
         footer = {
             if (block.marker) {
-                SettingActionButton("Done", primary = true, onClick = { onSave(block.copy(enabled = enabled), 0) })
+                SettingActionButton(
+                    "Done",
+                    primary = true,
+                    onClick = {
+                        haptics.perform(HapticPattern.Pop)
+                        onSave(block.copy(enabled = enabled), 0)
+                    },
+                )
             } else {
-                SettingActionButton("Cancel", primary = false, onClick = onDismiss)
+                SettingActionButton(
+                    "Cancel",
+                    primary = false,
+                    onClick = {
+                        haptics.perform(HapticPattern.Tick)
+                        onDismiss()
+                    },
+                )
                 SettingActionButton(
                     text = if (isCreating) "Add Block" else "Save",
                     primary = true,
                     onClick = {
+                        haptics.perform(HapticPattern.Pop)
                         val updated = block.copy(
                             name = name.trim().ifBlank { "Custom Prompt" },
                             role = role,
@@ -2702,25 +2725,27 @@ private fun PromptBlockEditorDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     listOf("{{char}}", "{{user}}", "{{persona}}", "{{scenario}}", "{{time}}").forEach { macro ->
-                        Surface(
-                            onClick = {
-                                haptics.perform(HapticPattern.Pop)
-                                content = if (content.isEmpty() || content.endsWith(" ") || content.endsWith("\n")) {
-                                    content + macro
-                                } else {
-                                    "$content $macro"
+                        val chipShape = RoundedCornerShape(8.dp)
+                        Box(
+                            modifier = Modifier
+                                .clip(chipShape)
+                                .background(PureBlack)
+                                .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, chipShape)
+                                .clickable {
+                                    haptics.perform(HapticPattern.Pop)
+                                    content = if (content.isEmpty() || content.endsWith(" ") || content.endsWith("\n")) {
+                                        content + macro
+                                    } else {
+                                        "$content $macro"
+                                    }
                                 }
-                            },
-                            shape = RoundedCornerShape(8.dp),
-                            color = PureBlack,
-                            border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
                         ) {
                             Text(
                                 text = macro,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color.White.copy(alpha = 0.88f),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             )
                         }
                     }
@@ -3176,12 +3201,13 @@ private fun ToggleableIntSamplerSlider(
 @Composable
 private fun PresetGlassDialog(
     title: String,
-    subtitle: String,
+    subtitle: String? = null,
     onDismiss: () -> Unit,
     footerLeft: (@Composable () -> Unit)? = null,
     footer: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    val dialogHaptics = rememberPremiumHaptics()
     ApplyDialogWindowBlur()
     val dialogShape = AppShapes.SettingDialog
     AlertDialog(
@@ -3221,21 +3247,29 @@ private fun PresetGlassDialog(
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
                             )
-                            Text(
-                                text = subtitle,
-                                fontSize = 12.sp,
-                                lineHeight = 15.sp,
-                                color = Color.White.copy(alpha = 0.58f),
-                            )
+                            if (!subtitle.isNullOrBlank()) {
+                                Text(
+                                    text = subtitle,
+                                    fontSize = 12.sp,
+                                    lineHeight = 15.sp,
+                                    color = Color.White.copy(alpha = 0.58f),
+                                )
+                            }
                         }
-                        IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
+                        IconButton(
+                            onClick = {
+                                dialogHaptics.perform(HapticPattern.Tick)
+                                onDismiss()
+                            },
+                            modifier = Modifier.size(30.dp),
+                        ) {
                             Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
                         }
                     }
 
                     HorizontalDivider(color = Color.White.copy(alpha = 0.09f), thickness = 0.5.dp)
 
-                    // Scrollable Body with smooth 5dp optical faded edges (capped height so footer is ALWAYS visible!)
+                    // Scrollable Body with smooth optical faded edges (capped height so footer is ALWAYS visible!)
                     val dialogScrollState = rememberScrollState()
                     val dialogCanScrollUp by remember { derivedStateOf { dialogScrollState.value > 0 } }
                     val dialogCanScrollDown by remember { derivedStateOf { dialogScrollState.value < dialogScrollState.maxValue } }
@@ -3254,7 +3288,7 @@ private fun PresetGlassDialog(
                                     topHeightDp = 36.dp,
                                     bottomHeightDp = 36.dp,
                                 )
-                                .fadeEdges(fadeTop = dialogCanScrollUp, fadeBottom = dialogCanScrollDown, fadeHeight = 36f)
+                                .fadeEdges(fadeTop = dialogCanScrollUp, fadeBottom = dialogCanScrollDown, fadeHeight = 36f, edgeColor = PureBlack)
                                 .verticalScroll(dialogScrollState),
                         ) {
                             content()

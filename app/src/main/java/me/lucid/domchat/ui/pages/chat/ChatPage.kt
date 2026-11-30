@@ -1714,12 +1714,26 @@ private fun ChatPageContent(
             }
     }
     val showContextSummary = settings.displaySetting.showContextTokenSummary
-    val configuredContextLimit = (conversation.perChatContextBudget ?: setting.displaySetting.contextBudgetConfig).maxContextTokens
+    val effectiveChatModel = remember(
+        currentChatModel,
+        conversation.perChatContextBudget,
+        conversation.activeChatPresetId,
+        setting.displaySetting.contextBudgetConfig,
+        setting.displaySetting.activeChatPresetId,
+        setting.displaySetting.chatPresets,
+    ) {
+        currentChatModel?.let { ContextBudgetCalculator.applyConfiguredLimit(it, conversation, setting) }
+    }
+    val configuredContextLimit = effectiveChatModel?.contextCapacityTokens
+        ?: (conversation.perChatContextBudget ?: setting.displaySetting.contextBudgetConfig).maxContextTokens
     val contextMeterUsage by produceState<ContextUsageBreakdown?>(
         initialValue = requestContextUsage?.takeIf { configuredContextLimit <= 0 || it.totalTokens <= configuredContextLimit },
+        conversation.id,
+        conversation.messageNodes.size,
         requestContextUsage,
         showContextSummary,
-        currentChatModel?.id,
+        effectiveChatModel?.id,
+        effectiveChatModel?.contextCapacityTokens,
         if (isGenerating) 0L else conversation.updateAt.toEpochMilli(),
         currentAssistant.id,
         debouncedPendingParts,
@@ -1728,6 +1742,9 @@ private fun ChatPageContent(
         activePersistenceMode,
         setting.displaySetting.contextBudgetConfig,
         conversation.perChatContextBudget,
+        conversation.activeChatPresetId,
+        setting.displaySetting.activeChatPresetId,
+        setting.displaySetting.chatPresets,
     ) {
         if (!showContextSummary) {
             value = null
@@ -1738,7 +1755,7 @@ private fun ChatPageContent(
         }
         withContext(Dispatchers.Default) {
             value = ContextBudgetCalculator.calculate(
-                model = currentChatModel,
+                model = effectiveChatModel,
                 conversation = conversation,
                 assistant = currentAssistant,
                 settings = setting,
@@ -2851,7 +2868,7 @@ private fun ChatPageContent(
                             activity = contextManagementActivity,
                             placement = toolbarPlacement,
                             popupScale = popupScale,
-                            model = currentChatModel,
+                            model = effectiveChatModel,
                             onUpdateModelLimit = { newLimit ->
                                 currentChatModel?.let { model ->
                                     vm.updateModelContextLimit(model.id, newLimit)
@@ -2869,7 +2886,7 @@ private fun ChatPageContent(
                         settings = setting,
                         conversation = conversation,
                         assistant = currentAssistant,
-                        model = currentChatModel,
+                        model = effectiveChatModel,
                         onDismissRequest = { showChatInfoSheet = false }
                     )
                 }
