@@ -28,6 +28,26 @@ import me.lucid.domchat.data.model.ModeAttachmentType
 import me.lucid.domchat.service.ChatPersistenceMode
 
 object ContextBudgetCalculator {
+    fun applyConfiguredLimit(
+        model: Model,
+        conversation: Conversation,
+        settings: Settings,
+    ): Model {
+        val configuredBudget = conversation.perChatContextBudget ?: settings.displaySetting.contextBudgetConfig
+        val configuredLimit = configuredBudget.maxContextTokens.takeIf { it > 0 } ?: return model
+        val modelCap = model.contextCapacityTokens
+        val effectiveLimit = if (modelCap != null && modelCap > 0) {
+            minOf(modelCap, configuredLimit)
+        } else {
+            configuredLimit
+        }
+        return if (effectiveLimit != model.contextCapacityTokens) {
+            model.copy(customContextLimitTokens = effectiveLimit)
+        } else {
+            model
+        }
+    }
+
     fun calculate(
         model: Model?,
         conversation: Conversation,
@@ -40,15 +60,10 @@ object ContextBudgetCalculator {
         isGenerating: Boolean = false,
     ): ContextUsageBreakdown? {
         val rawModel = model?.takeIf { (it.contextCapacityTokens ?: 0) > 0 } ?: return null
-        val configuredBudget = conversation.perChatContextBudget ?: settings.displaySetting.contextBudgetConfig
-        val configuredLimit = configuredBudget.maxContextTokens.takeIf { it > 0 }
-        val activeModel = if (rawModel.customContextLimitTokens != null) {
-            rawModel
-        } else if (configuredLimit != null) {
-            val capped = minOf(rawModel.contextCapacityTokens ?: configuredLimit, configuredLimit)
-            rawModel.copy(customContextLimitTokens = capped)
-        } else {
-            rawModel
+        val activeModel = applyConfiguredLimit(rawModel, conversation, settings)
+        val expectedCapacity = activeModel.contextCapacityTokens
+        val validRequestUsage = requestUsage?.takeIf { usage ->
+            expectedCapacity == null || usage.totalTokens == expectedCapacity
         }
         val hasPendingInput = pendingParts.any { part ->
             part !is UIMessagePart.Text || part.text.isNotBlank()
@@ -56,8 +71,8 @@ object ContextBudgetCalculator {
 
         // During active generation streaming, avoid recomputing 200k+ token breakdowns on the UI thread.
         // requestUsage contains the exact context breakdown computed at request start.
-        if (isGenerating && !hasPendingInput && requestUsage != null) {
-            return requestUsage
+        if (isGenerating && !hasPendingInput && validRequestUsage != null) {
+            return validRequestUsage
         }
 
         val smartActive = assistant.smartContextManagement && (activeModel.contextCapacityTokens ?: 0) > 0
@@ -87,7 +102,7 @@ object ContextBudgetCalculator {
         }.hashCode()
 
         val sourceKey = contextUsageSourceKey(conversation, assistant, activeModel, settings, memoryRevision)
-        val matchingRequestUsage = requestUsage?.takeIf { usage -> usage.sourceKey == sourceKey }
+        val matchingRequestUsage = validRequestUsage?.takeIf { usage -> usage.sourceKey == sourceKey }
         if (!hasPendingInput && matchingRequestUsage != null) return matchingRequestUsage
 
         val observedMemoryTokenTotals = rawMessages.asReversed().mapNotNull { message ->

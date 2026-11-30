@@ -396,9 +396,9 @@ fun SettingPage(
                 modifier = Modifier
                     .fillMaxSize()
                     .progressiveEdgeBlur(
-                        blurDp = 5f,
-                        topHeightDp = (64f * topFadeState.value).dp,
-                        bottomHeightDp = (72f * bottomFadeState.value).dp,
+                        blurDp = 3.2f,
+                        topHeightDp = (84f * topFadeState.value).dp,
+                        bottomHeightDp = (88f * bottomFadeState.value).dp,
                         topInsetDp = innerPadding.calculateTopPadding(),
                     )
                     .fadeEdges(

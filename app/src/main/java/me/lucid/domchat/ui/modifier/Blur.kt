@@ -538,17 +538,18 @@ fun Modifier.progressiveEdgeBlur(
 }
 
 /**
- * Convenience progressive 5dp optical edge blur for Settings subpages and pop-overs.
- * Smoothly feathers blur in/out as content scrolls under header/footer fade gradients.
+ * Convenience progressive optical edge blur for Settings subpages and pop-overs.
+ * Uses a gentle ~3.2dp frost spread across a generous feather ramp so scrolling
+ * content softens naturally under headers/footers without a harsh compressed band.
  */
 @Composable
 fun Modifier.settingsEdgeBlur(
     canScrollBack: Boolean,
     canScrollForward: Boolean = false,
     topInsetDp: Dp = 0.dp,
-    topHeightDp: Dp = 64.dp,
-    bottomHeightDp: Dp = 72.dp,
-    blurDp: Float = 5f,
+    topHeightDp: Dp = 84.dp,
+    bottomHeightDp: Dp = 88.dp,
+    blurDp: Float = 3.2f,
 ): Modifier {
     val topProgress by animateFloatAsState(
         targetValue = if (canScrollBack) 1f else 0f,
@@ -560,10 +561,12 @@ fun Modifier.settingsEdgeBlur(
         animationSpec = tween(200),
         label = "settings_edge_blur_bottom",
     )
+    val softTopHeight = if (topHeightDp > 0.dp) maxOf(topHeightDp, 64.dp) else 0.dp
+    val softBottomHeight = if (bottomHeightDp > 0.dp) maxOf(bottomHeightDp, 64.dp) else 0.dp
     return this.progressiveEdgeBlur(
         blurDp = blurDp,
-        topHeightDp = (topHeightDp.value * topProgress).dp,
-        bottomHeightDp = (bottomHeightDp.value * bottomProgress).dp,
+        topHeightDp = (softTopHeight.value * topProgress).dp,
+        bottomHeightDp = (softBottomHeight.value * bottomProgress).dp,
         topInsetDp = topInsetDp,
     )
 }
@@ -573,9 +576,9 @@ fun Modifier.settingsEdgeBlur(
     listState: LazyListState,
     topInsetDp: Dp = 0.dp,
     enableBottom: Boolean = true,
-    topHeightDp: Dp = 64.dp,
-    bottomHeightDp: Dp = 72.dp,
-    blurDp: Float = 5f,
+    topHeightDp: Dp = 84.dp,
+    bottomHeightDp: Dp = 88.dp,
+    blurDp: Float = 3.2f,
 ): Modifier {
     val canBack by remember(listState) { derivedStateOf { listState.canScrollBackward } }
     val canFwd by remember(listState, enableBottom) { derivedStateOf { enableBottom && listState.canScrollForward } }
@@ -594,9 +597,9 @@ fun Modifier.settingsEdgeBlur(
     gridState: LazyGridState,
     topInsetDp: Dp = 0.dp,
     enableBottom: Boolean = true,
-    topHeightDp: Dp = 64.dp,
-    bottomHeightDp: Dp = 72.dp,
-    blurDp: Float = 5f,
+    topHeightDp: Dp = 84.dp,
+    bottomHeightDp: Dp = 88.dp,
+    blurDp: Float = 3.2f,
 ): Modifier {
     val canBack by remember(gridState) { derivedStateOf { gridState.canScrollBackward } }
     val canFwd by remember(gridState, enableBottom) { derivedStateOf { enableBottom && gridState.canScrollForward } }
@@ -615,9 +618,9 @@ fun Modifier.settingsEdgeBlur(
     scrollState: ScrollState,
     topInsetDp: Dp = 0.dp,
     enableBottom: Boolean = true,
-    topHeightDp: Dp = 64.dp,
-    bottomHeightDp: Dp = 72.dp,
-    blurDp: Float = 5f,
+    topHeightDp: Dp = 84.dp,
+    bottomHeightDp: Dp = 88.dp,
+    blurDp: Float = 3.2f,
 ): Modifier {
     val canBack by remember(scrollState) { derivedStateOf { scrollState.canScrollBackward } }
     val canFwd by remember(scrollState, enableBottom) { derivedStateOf { enableBottom && scrollState.canScrollForward } }

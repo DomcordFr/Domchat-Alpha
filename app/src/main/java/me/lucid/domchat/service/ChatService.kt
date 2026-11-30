@@ -2044,7 +2044,12 @@ class ChatService(
             var conversation = normalizeConversation(getConversationFlow(conversationId).value)
             val conversationContext = settings.resolveConversationContext(conversation)
             val assistant = conversationContext.assistant
-            val model = conversationContext.chatModel ?: return
+            val rawModel = conversationContext.chatModel ?: return
+            val model = me.lucid.domchat.data.ai.ContextBudgetCalculator.applyConfiguredLimit(
+                model = rawModel,
+                conversation = conversation,
+                settings = settings,
+            )
 
             // reset suggestions
             updateConversation(conversationId, conversation.copy(chatSuggestions = emptyList()))

@@ -1714,8 +1714,9 @@ private fun ChatPageContent(
             }
     }
     val showContextSummary = settings.displaySetting.showContextTokenSummary
+    val configuredContextLimit = (conversation.perChatContextBudget ?: setting.displaySetting.contextBudgetConfig).maxContextTokens
     val contextMeterUsage by produceState<ContextUsageBreakdown?>(
-        initialValue = requestContextUsage,
+        initialValue = requestContextUsage?.takeIf { configuredContextLimit <= 0 || it.totalTokens <= configuredContextLimit },
         requestContextUsage,
         showContextSummary,
         currentChatModel?.id,
@@ -4535,7 +4536,7 @@ private fun ContextUsagePopupContent(
     }
     val safeFloor = minSafeFloorTokens.coerceAtMost(maxCapacityTokens)
 
-    val currentLimit = model?.customContextLimitTokens ?: usage.totalTokens
+    val currentLimit = usage.totalTokens
     var draggedTokens by remember(currentLimit, maxCapacityTokens) {
         mutableStateOf(currentLimit.coerceIn(safeFloor, maxCapacityTokens))
     }
