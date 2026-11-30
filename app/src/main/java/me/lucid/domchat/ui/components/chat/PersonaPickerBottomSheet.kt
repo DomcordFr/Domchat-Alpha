@@ -420,7 +420,7 @@ fun PersonaPickerBottomSheet(
                                 modifier = Modifier.size(24.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                AnimatedVisibility(
+                                androidx.compose.animation.AnimatedVisibility(
                                     visible = isActive,
                                     enter = fadeIn(tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
                                         scaleIn(

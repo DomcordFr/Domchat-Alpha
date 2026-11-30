@@ -165,6 +165,7 @@ import me.lucid.domchat.data.datastore.SavedJanitorCreator
 import me.lucid.domchat.ui.components.richtext.RichHtmlCard
 import me.lucid.domchat.ui.components.richtext.RichHtmlDetector
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.platform.LocalDensity
 import me.lucid.domchat.ui.modifier.fadeEdges
 import me.lucid.domchat.ui.modifier.settingsEdgeBlur
