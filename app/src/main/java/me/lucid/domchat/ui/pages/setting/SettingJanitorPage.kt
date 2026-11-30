@@ -786,6 +786,33 @@ fun SettingJanitorPage(initialCreatorName: String? = null) {
         }
     }
 
+    // Keep the 2-column JAI Hub grid balanced if local creator blocking leaves an odd visible count
+    LaunchedEffect(sortedFilteredItems.size, browseOverflowBuffer.size, blockedCreators.size, searchQuery, hubTab) {
+        if (
+            hubTab == 0 &&
+            searchQuery.isBlank() &&
+            !isLoading &&
+            !isLoadingMore &&
+            sortedFilteredItems.isNotEmpty() &&
+            sortedFilteredItems.size % 2 != 0 &&
+            browseOverflowBuffer.isNotEmpty()
+        ) {
+            val currentItems = (browseState as? JanitorLoadState.Success)?.items ?: return@LaunchedEffect
+            val normalizedTags = filterTags.map { normalizeTag(it) }.toSet()
+            val matchFromBuffer = browseOverflowBuffer.firstOrNull { ch ->
+                val cid = ch.resolvedCreatorId()
+                val cname = ch.resolvedCreatorName()
+                val unblocked = blockedCreators.none { isCreatorMatch(it, cid, cname) }
+                val tagOk = normalizedTags.isEmpty() || normalizedTags.all { it in ch.tags.map { t -> normalizeTag(t) }.toSet() }
+                unblocked && tagOk
+            }
+            if (matchFromBuffer != null) {
+                browseOverflowBuffer = browseOverflowBuffer.filterNot { it.id == matchFromBuffer.id }
+                browseState = JanitorLoadState.Success((currentItems + matchFromBuffer).distinctBy { it.id })
+            }
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = Color(0xFF000000),

@@ -1582,6 +1582,13 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                     }
                 }
             },
+            onOpenCreator = { creatorName ->
+                inspectingAssistant = null
+                scope.launch {
+                    delay(120)
+                    navController.navigate(Screen.SettingJanitor(initialCreatorName = creatorName))
+                }
+            },
             onEdit = {
                 inspectingAssistant = null
                 navController.navigate(Screen.AssistantDetail(id = char.id.toString()))
@@ -2193,6 +2200,7 @@ fun CharacterInspectorSheet(
     onUpdateVoice: ((Uuid?) -> Unit)? = null,
     onDismiss: () -> Unit,
     onStartChat: () -> Unit,
+    onOpenCreator: (String) -> Unit,
     onEdit: () -> Unit,
     onViewCreatorNotes: () -> Unit,
     onDuplicate: () -> Unit = {},
@@ -2324,8 +2332,6 @@ fun CharacterInspectorSheet(
                         .padding(horizontal = 20.dp)
                 ) {
                     // Character Title and Creator
-                    val sheetNavController = LocalNavController.current
-                    val sheetDismissAction = LocalSheetDismiss.current
                     Text(
                         text = assistant.effectiveDisplayName,
                         fontSize = 26.sp,
@@ -2338,11 +2344,7 @@ fun CharacterInspectorSheet(
                         Surface(
                             onClick = {
                                 haptics.perform(HapticPattern.Pop)
-                                scope.launch {
-                                    sheetDismissAction?.invoke() ?: onDismiss()
-                                    delay(140)
-                                    sheetNavController.navigate(Screen.SettingJanitor(initialCreatorName = creatorName))
-                                }
+                                onOpenCreator(creatorName)
                             },
                             shape = RoundedCornerShape(10.dp),
                             color = cardBgColor,
@@ -2569,8 +2571,6 @@ fun CharacterInspectorSheet(
                                             targetValue = 1f,
                                             animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
                                         )
-                                        sheetDismissAction?.invoke()
-                                        delay(90)
                                         onStartChat()
                                     }
                                 },
