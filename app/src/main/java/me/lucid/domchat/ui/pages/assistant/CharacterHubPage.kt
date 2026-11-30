@@ -2,6 +2,7 @@ package me.lucid.domchat.ui.pages.assistant
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -199,6 +200,8 @@ import me.lucid.domchat.ui.components.chat.CharacterNotesBottomSheet
 import me.lucid.domchat.ui.components.chat.formatRoleplayTextWithCdnImages
 import me.lucid.domchat.ui.components.chat.cleanHtmlImgToMarkdown
 import me.lucid.domchat.ui.components.richtext.MarkdownBlock
+import me.lucid.domchat.ui.components.richtext.RichHtmlCard
+import me.lucid.domchat.ui.components.richtext.RichHtmlDetector
 import me.lucid.domchat.ui.components.richtext.SimpleHtmlBlock
 import me.lucid.domchat.ui.components.ui.AppToasterState
 import me.lucid.domchat.ui.components.ui.DomChatGlassPillButton
@@ -2666,7 +2669,8 @@ fun CharacterInspectorSheet(
                     Spacer(modifier = Modifier.height(18.dp))
 
                     // TABS: 0: Notes, 1: Personality, 2: Greetings, 3: Lorebooks (when attached)
-                    var selectedTab by remember { mutableIntStateOf(0) }
+                    var selectedTab by rememberSaveable(assistant.id) { mutableIntStateOf(0) }
+                    var activeGreetingIndex by rememberSaveable(assistant.id) { mutableIntStateOf(0) }
                     val tabTitles = listOf("Notes", "Personality", "Greetings") + (if (hasAttachedLorebooks) listOf("Lorebooks") else emptyList())
 
                     LaunchedEffect(tabTitles) {
@@ -2732,17 +2736,21 @@ fun CharacterInspectorSheet(
                         }
                     }
 
-                    AnimatedContent(
-                        targetState = selectedTab,
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = minTabFloorDp),
+                        contentAlignment = Alignment.TopStart,
+                    ) {
+                    AnimatedContent(
+                        targetState = selectedTab,
+                        modifier = Modifier.fillMaxWidth(),
                         contentAlignment = Alignment.TopStart,
                         transitionSpec = {
                             val isForward = targetState > initialState
                             (fadeIn(animationSpec = tween(220)) + slideInHorizontally(animationSpec = tween(220)) { width -> if (isForward) width / 4 else -width / 4 }) togetherWith
                                 (fadeOut(animationSpec = tween(180)) + slideOutHorizontally(animationSpec = tween(180)) { width -> if (isForward) -width / 4 else width / 4 }) using
-                                androidx.compose.animation.SizeTransform(clip = false)
+                                SizeTransform(clip = false)
                         },
                         label = "CharacterHubTabsContent"
                     ) { tab ->
@@ -2759,24 +2767,38 @@ fun CharacterInspectorSheet(
                                 ) {
                                     val notes = assistant.creatorNotes?.trim().orEmpty()
                                     if (notes.isNotBlank()) {
-                                        val hasHtml = remember(notes) {
-                                            notes.contains("<p", ignoreCase = true) ||
-                                            notes.contains("<div", ignoreCase = true) ||
-                                            notes.contains("<img", ignoreCase = true) ||
-                                            notes.contains("<span", ignoreCase = true) ||
-                                            notes.contains("<center", ignoreCase = true) ||
-                                            notes.contains("<h1", ignoreCase = true) ||
-                                            notes.contains("<h2", ignoreCase = true) ||
-                                            notes.contains("<h3", ignoreCase = true) ||
-                                            notes.contains("<br", ignoreCase = true) ||
-                                            notes.contains("<hr", ignoreCase = true)
+                                        val hasRichCss = remember(notes) {
+                                            RichHtmlDetector.isRichStyledHtmlBlock(notes) ||
+                                                notes.contains("<style", ignoreCase = true)
                                         }
-                                        if (hasHtml) {
-                                            SimpleHtmlBlock(html = notes)
-                                        } else {
-                                            MarkdownBlock(
-                                                content = notes
-                                            )
+                                        val hasHtml = remember(notes) {
+                                            hasRichCss ||
+                                                notes.contains("<p", ignoreCase = true) ||
+                                                notes.contains("<div", ignoreCase = true) ||
+                                                notes.contains("<img", ignoreCase = true) ||
+                                                notes.contains("<span", ignoreCase = true) ||
+                                                notes.contains("<center", ignoreCase = true) ||
+                                                notes.contains("<h1", ignoreCase = true) ||
+                                                notes.contains("<h2", ignoreCase = true) ||
+                                                notes.contains("<h3", ignoreCase = true) ||
+                                                notes.contains("<br", ignoreCase = true) ||
+                                                notes.contains("<hr", ignoreCase = true)
+                                        }
+                                        when {
+                                            hasRichCss -> {
+                                                RichHtmlCard(
+                                                    html = notes,
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                )
+                                            }
+                                            hasHtml -> {
+                                                SimpleHtmlBlock(html = notes)
+                                            }
+                                            else -> {
+                                                MarkdownBlock(
+                                                    content = notes
+                                                )
+                                            }
                                         }
                                     } else {
                                         Text(
@@ -2856,7 +2878,22 @@ fun CharacterInspectorSheet(
                                         )
                                     }
                                 } else {
-                                    var activeGreetingIndex by remember { mutableIntStateOf(0) }
+                                    val safeIndex = activeGreetingIndex.coerceIn(0, allGreetings.lastIndex)
+                                    val formattedGreetings = remember(allGreetings) {
+                                        allGreetings.map { raw ->
+                                            if (raw.isNotBlank()) {
+                                                formatRoleplayTextWithCdnImages(sanitizeHtml(raw))
+                                            } else {
+                                                ""
+                                            }
+                                        }
+                                    }
+                                    val greetingRowState = rememberLazyListState()
+                                    LaunchedEffect(safeIndex, allGreetings.size) {
+                                        if (allGreetings.size > 1) {
+                                            greetingRowState.animateScrollToItem(safeIndex)
+                                        }
+                                    }
 
                                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                         if (allGreetings.size > 1) {
@@ -2869,12 +2906,13 @@ fun CharacterInspectorSheet(
                                                     .padding(horizontal = 8.dp, vertical = 6.dp)
                                             ) {
                                                 LazyRow(
+                                                    state = greetingRowState,
                                                     modifier = Modifier.fillMaxWidth(),
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
-                                                    items(allGreetings.size) { idx ->
-                                                        val isGreetingSelected = activeGreetingIndex == idx
+                                                    items(allGreetings.size, key = { it }) { idx ->
+                                                        val isGreetingSelected = safeIndex == idx
                                                         Box(
                                                             modifier = Modifier
                                                                 .clip(RoundedCornerShape(8.dp))
@@ -2892,7 +2930,12 @@ fun CharacterInspectorSheet(
                                                                     } else cardBorderColor,
                                                                     RoundedCornerShape(8.dp)
                                                                 )
-                                                                .clickable { activeGreetingIndex = idx }
+                                                                .clickable {
+                                                                    if (idx != safeIndex) {
+                                                                        haptics.perform(HapticPattern.Tick)
+                                                                        activeGreetingIndex = idx
+                                                                    }
+                                                                }
                                                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                                                         ) {
                                                             Text(
@@ -2907,17 +2950,23 @@ fun CharacterInspectorSheet(
                                             }
                                         }
 
-                                        val safeIndex = activeGreetingIndex.coerceIn(0, allGreetings.lastIndex)
                                         AnimatedContent(
                                             targetState = safeIndex,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            contentAlignment = Alignment.TopStart,
                                             transitionSpec = {
                                                 val direction = if (targetState > initialState) 1 else -1
-                                                (slideInHorizontally(animationSpec = tween(240)) { width -> width / 3 * direction } + fadeIn(animationSpec = tween(240))) togetherWith
-                                                    (slideOutHorizontally(animationSpec = tween(200)) { width -> -width / 3 * direction } + fadeOut(animationSpec = tween(200)))
+                                                (slideInHorizontally(animationSpec = tween(220, easing = FastOutSlowInEasing)) { width -> (width / 5) * direction } +
+                                                    fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing))) togetherWith
+                                                    (slideOutHorizontally(animationSpec = tween(160, easing = FastOutSlowInEasing)) { width -> (-width / 5) * direction } +
+                                                        fadeOut(animationSpec = tween(160, easing = FastOutSlowInEasing))) using
+                                                    SizeTransform(clip = false) { _, _ ->
+                                                        tween(durationMillis = 260, easing = FastOutSlowInEasing)
+                                                    }
                                             },
                                             label = "greetings_carousel"
                                         ) { currentIdx ->
-                                            val greetingText = allGreetings.getOrNull(currentIdx).orEmpty()
+                                            val greetingContent = formattedGreetings.getOrNull(currentIdx).orEmpty()
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -2926,11 +2975,9 @@ fun CharacterInspectorSheet(
                                                     .border(0.5.dp, cardBorderColor, RoundedCornerShape(16.dp))
                                                     .padding(16.dp)
                                             ) {
-                                                if (greetingText.isNotBlank()) {
+                                                if (greetingContent.isNotBlank()) {
                                                     MarkdownBlock(
-                                                        content = formatRoleplayTextWithCdnImages(
-                                                            sanitizeHtml(greetingText)
-                                                        )
+                                                        content = greetingContent
                                                     )
                                                 } else {
                                                     Text(
@@ -3086,6 +3133,7 @@ fun CharacterInspectorSheet(
                                 }
                             }
                         }
+                    }
                     }
 
                     Spacer(modifier = Modifier.height(36.dp))

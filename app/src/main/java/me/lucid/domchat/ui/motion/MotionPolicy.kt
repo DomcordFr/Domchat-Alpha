@@ -37,11 +37,11 @@ import me.lucid.domchat.Screen
 
 internal const val TOP_LEVEL_FADE_IN_DURATION_MS = 220
 internal const val TOP_LEVEL_FADE_OUT_DURATION_MS = 170
-private const val FORWARD_BACK_SLIDE_DURATION_MS = 520
-private const val BACK_POP_SLIDE_DURATION_MS = 620
-private const val BACK_POP_FADE_DURATION_MS = 560
-private const val FORWARD_BACK_FADE_IN_DURATION_MS = 460
-private const val FORWARD_BACK_FADE_OUT_DURATION_MS = 420
+private const val FORWARD_BACK_SLIDE_DURATION_MS = 400
+private const val BACK_POP_SLIDE_DURATION_MS = 460
+private const val BACK_POP_FADE_DURATION_MS = 400
+private const val FORWARD_BACK_FADE_IN_DURATION_MS = 350
+private const val FORWARD_BACK_FADE_OUT_DURATION_MS = 320
 // Balanced ease-out with zero harsh initial whip: smooth, visible mid-flight glide and feather-soft landing
 private val LushGlideEasing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 0.61f, 0.36f, 1f)
 

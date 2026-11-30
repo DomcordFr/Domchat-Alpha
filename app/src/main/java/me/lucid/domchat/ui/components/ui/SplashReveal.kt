@@ -118,7 +118,7 @@ fun SplashRevealOverlay() {
         }
 
         // Hold generously after the slow specular shimmer finishes so the logo & wordmark linger clearly
-        delay(motionPolicy.duration(2150).toLong())
+        delay(motionPolicy.duration(2050).toLong())
 
         // Phase 2: Slow, silky depth release directly into the real UI
         launch {

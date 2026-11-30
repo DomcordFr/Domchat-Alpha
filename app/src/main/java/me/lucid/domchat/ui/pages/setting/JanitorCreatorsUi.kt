@@ -2396,14 +2396,15 @@ private fun JanitorCreatorProfileScreen(
                                     rawBioHtml.contains("<img", ignoreCase = true) ||
                                     rawBioHtml.contains("<br", ignoreCase = true)
                             }
-                            val isLongBio = cleanBioText.length > 150 || rawBioHtml.length > 240 || hasRichCss
+                            val isLongBio = cleanBioText.length > 150 || rawBioHtml.length > 240
+                            val canExpandTextBio = isLongBio && !hasRichCss
                             val arrowRotation by animateFloatAsState(
                                 targetValue = if (bioExpanded) 180f else 0f,
                                 animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
                                 label = "bio_arrow_rot",
                             )
                             val fadeScrimAlpha by animateFloatAsState(
-                                targetValue = if (!bioExpanded && isLongBio) 1f else 0f,
+                                targetValue = if (!bioExpanded && canExpandTextBio) 1f else 0f,
                                 animationSpec = tween(240),
                                 label = "bio_scrim_alpha",
                             )
@@ -2437,7 +2438,7 @@ private fun JanitorCreatorProfileScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .then(
-                                                if (!bioExpanded && isLongBio) {
+                                                if (!bioExpanded && canExpandTextBio) {
                                                     Modifier.heightIn(max = 136.dp)
                                                 } else {
                                                     Modifier
@@ -2449,7 +2450,8 @@ private fun JanitorCreatorProfileScreen(
                                                 RichHtmlCard(
                                                     html = rawBioHtml,
                                                     modifier = Modifier.fillMaxWidth(),
-                                                    allowFullScreenReader = bioExpanded,
+                                                    maxInlineHeightDp = 340,
+                                                    allowFullScreenReader = true,
                                                 )
                                             }
                                             hasHtml -> {
@@ -2478,7 +2480,7 @@ private fun JanitorCreatorProfileScreen(
                                         }
                                     }
 
-                                    if (isLongBio) {
+                                    if (canExpandTextBio) {
                                         Surface(
                                             onClick = {
                                                 haptics.perform(HapticPattern.Pop)

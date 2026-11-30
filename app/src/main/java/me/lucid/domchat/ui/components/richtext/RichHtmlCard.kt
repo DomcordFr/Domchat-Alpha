@@ -61,6 +61,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import me.lucid.domchat.ui.components.webview.WebView
 import me.lucid.domchat.ui.components.webview.rememberWebViewState
+import me.lucid.domchat.ui.hooks.HapticPattern
+import me.lucid.domchat.ui.hooks.rememberPremiumHaptics
 import me.lucid.domchat.ui.theme.LiquidGlassTokens
 
 /**
@@ -229,16 +231,17 @@ private class RichHtmlHeightBridge(
  * - Sanitizes & builds HTML asynchronously on `Dispatchers.Default` (never blocks UI thread on 240KB notes).
  * - Uses `baseUrl = "https://janitorai.com/"` so Chromium streams arbitrarily large HTML without data-URI truncation.
  * - Avoids `.clip(...)` hardware offscreen layers on tall WebViews so Android GPU never cuts off tall content.
- * - For massive notes (> 2600dp), enables smooth internal scroll AND offers a one-tap Full View reader.
+ * - Caps inline rendering to a fixed scrollable box (no inline expansion) AND offers a one-tap Full View reader.
  */
 @SuppressLint("ClickableViewAccessibility")
 @Composable
 fun RichHtmlCard(
     html: String,
     modifier: Modifier = Modifier,
-    maxInlineHeightDp: Int = 2600,
+    maxInlineHeightDp: Int = 360,
     allowFullScreenReader: Boolean = true,
 ) {
+    val haptics = rememberPremiumHaptics()
     val colorScheme = MaterialTheme.colorScheme
     val accentHex = remember(colorScheme) { colorScheme.primary.toRichCssHex() }
 
@@ -281,7 +284,7 @@ fun RichHtmlCard(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (allowFullScreenReader && (isOverflowingInline || measuredHeightPx > 520)) {
+        if (allowFullScreenReader) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -289,7 +292,7 @@ fun RichHtmlCard(
             ) {
                 if (isOverflowingInline) {
                     Text(
-                        text = "Long custom CSS note · scroll or open full view",
+                        text = "Scroll inside or open full view",
                         fontSize = 11.sp,
                         lineHeight = 14.sp,
                         color = Color.White.copy(alpha = 0.56f),
@@ -303,7 +306,10 @@ fun RichHtmlCard(
                     Spacer(Modifier.weight(1f))
                 }
                 Surface(
-                    onClick = { showFullScreenReader = true },
+                    onClick = {
+                        haptics.perform(HapticPattern.Pop)
+                        showFullScreenReader = true
+                    },
                     shape = RoundedCornerShape(10.dp),
                     color = Color(0xFF000000),
                     border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
@@ -383,10 +389,20 @@ fun RichHtmlCard(
                         if (webView.isVerticalScrollBarEnabled != isOverflowingInline) {
                             webView.isVerticalScrollBarEnabled = isOverflowingInline
                             if (isOverflowingInline) {
+                                var lastTouchY = 0f
                                 webView.setOnTouchListener { v, event ->
                                     when (event.actionMasked) {
-                                        MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE ->
+                                        MotionEvent.ACTION_DOWN -> {
+                                            lastTouchY = event.y
                                             v.parent?.requestDisallowInterceptTouchEvent(true)
+                                        }
+                                        MotionEvent.ACTION_MOVE -> {
+                                            val dy = event.y - lastTouchY
+                                            lastTouchY = event.y
+                                            val atTopAndPullingDown = dy > 0f && !v.canScrollVertically(-1)
+                                            val atBottomAndPushingUp = dy < 0f && !v.canScrollVertically(1)
+                                            v.parent?.requestDisallowInterceptTouchEvent(!(atTopAndPullingDown || atBottomAndPushingUp))
+                                        }
                                         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
                                             v.parent?.requestDisallowInterceptTouchEvent(false)
                                     }
@@ -413,7 +429,10 @@ fun RichHtmlCard(
     if (showFullScreenReader && preparedDoc != null) {
         FullScreenRichHtmlDialog(
             documentHtml = preparedDoc!!,
-            onDismiss = { showFullScreenReader = false },
+            onDismiss = {
+                haptics.perform(HapticPattern.Tick)
+                showFullScreenReader = false
+            },
         )
     }
 }

@@ -72,6 +72,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -1380,7 +1381,8 @@ private fun JanitorCharacterInspectorSheet(
         settings.assistants.any { it.name.trim().equals(character.name.trim(), ignoreCase = true) }
     }
 
-    var sheetSelectedTab by remember { mutableIntStateOf(0) }
+    var sheetSelectedTab by rememberSaveable(character.id) { mutableIntStateOf(0) }
+    var activeGreetingIndex by rememberSaveable(character.id) { mutableIntStateOf(0) }
     val sheetTabTitles = listOf("Notes", "Personality", "Greetings")
 
     var fullExtract by remember(character.id) { mutableStateOf<JanitorExtractResponse?>(null) }
@@ -2078,24 +2080,28 @@ private fun JanitorCharacterInspectorSheet(
                     }
 
                     val minTabFloorDp = with(LocalDensity.current) {
-                        if (sheetScrollState.value > 0 && sheetViewportHeightPx > 0) {
+                        if (!isExtractLoading && sheetScrollState.value > 0 && sheetViewportHeightPx > 0) {
                             (sheetViewportHeightPx - 120).coerceAtLeast(0).toDp()
                         } else {
                             0.dp
                         }
                     }
 
-                    AnimatedContent<Int>(
-                        targetState = sheetSelectedTab,
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = minTabFloorDp),
+                        contentAlignment = Alignment.TopStart,
+                    ) {
+                    AnimatedContent<Int>(
+                        targetState = sheetSelectedTab,
+                        modifier = Modifier.fillMaxWidth(),
                         contentAlignment = Alignment.TopStart,
                         transitionSpec = {
                             val isForward = targetState > initialState
                             (fadeIn(animationSpec = tween(220)) + slideInHorizontally(animationSpec = tween(220)) { width -> if (isForward) width / 4 else -width / 4 }) togetherWith
                                 (fadeOut(animationSpec = tween(180)) + slideOutHorizontally(animationSpec = tween(180)) { width -> if (isForward) -width / 4 else width / 4 }) using
-                                androidx.compose.animation.SizeTransform(clip = false)
+                                SizeTransform(clip = false)
                         },
                         label = "JanitorSheetTabsContent"
                     ) { tab ->
@@ -2224,12 +2230,22 @@ private fun JanitorCharacterInspectorSheet(
                                         alts.filter { it.isNotBlank() && !isDummyGreeting(it) }.forEach { list.add(it) }
                                         list
                                     }
-                                    var activeGreetingIndex by rememberSaveable(character.id) { mutableIntStateOf(0) }
+                                    val formattedGreetings = remember(allGreetings) {
+                                        allGreetings.map { raw ->
+                                            formatRoleplayTextWithCdnImages(cleanHtmlImgToMarkdown(raw))
+                                        }
+                                    }
 
                                     if (allGreetings.isNotEmpty()) {
+                                        val safeIndex = activeGreetingIndex.coerceIn(0, allGreetings.lastIndex)
+                                        val greetingRowState = rememberLazyListState()
+                                        LaunchedEffect(safeIndex, allGreetings.size) {
+                                            if (allGreetings.size > 1) {
+                                                greetingRowState.animateScrollToItem(safeIndex)
+                                            }
+                                        }
                                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                             if (allGreetings.size > 1) {
-                                                val greetingRowState = rememberLazyListState()
                                                 Box(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
@@ -2244,8 +2260,8 @@ private fun JanitorCharacterInspectorSheet(
                                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                         verticalAlignment = Alignment.CenterVertically
                                                     ) {
-                                                        items(allGreetings.size) { idx ->
-                                                            val isGreetingSelected = activeGreetingIndex == idx
+                                                        items(allGreetings.size, key = { it }) { idx ->
+                                                            val isGreetingSelected = safeIndex == idx
                                                             Box(
                                                                 modifier = Modifier
                                                                     .clip(RoundedCornerShape(8.dp))
@@ -2263,7 +2279,12 @@ private fun JanitorCharacterInspectorSheet(
                                                                         } else cardBorderColor,
                                                                         RoundedCornerShape(8.dp)
                                                                     )
-                                                                    .clickable { activeGreetingIndex = idx }
+                                                                    .clickable {
+                                                                        if (idx != safeIndex) {
+                                                                            haptics.perform(HapticPattern.Tick)
+                                                                            activeGreetingIndex = idx
+                                                                        }
+                                                                    }
                                                                     .padding(horizontal = 12.dp, vertical = 6.dp)
                                                             ) {
                                                                 Text(
@@ -2278,17 +2299,23 @@ private fun JanitorCharacterInspectorSheet(
                                                 }
                                             }
 
-                                            val safeIndex = activeGreetingIndex.coerceIn(0, (allGreetings.size - 1).coerceAtLeast(0))
                                             AnimatedContent(
                                                 targetState = safeIndex,
+                                                modifier = Modifier.fillMaxWidth(),
+                                                contentAlignment = Alignment.TopStart,
                                                 transitionSpec = {
                                                     val direction = if (targetState > initialState) 1 else -1
-                                                    (slideInHorizontally(animationSpec = tween(240)) { width -> width / 3 * direction } + fadeIn(animationSpec = tween(240))) togetherWith
-                                                        (slideOutHorizontally(animationSpec = tween(200)) { width -> -width / 3 * direction } + fadeOut(animationSpec = tween(200)))
+                                                    (slideInHorizontally(animationSpec = tween(220, easing = FastOutSlowInEasing)) { width -> (width / 5) * direction } +
+                                                        fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing))) togetherWith
+                                                        (slideOutHorizontally(animationSpec = tween(160, easing = FastOutSlowInEasing)) { width -> (-width / 5) * direction } +
+                                                            fadeOut(animationSpec = tween(160, easing = FastOutSlowInEasing))) using
+                                                        SizeTransform(clip = false) { _, _ ->
+                                                            tween(durationMillis = 260, easing = FastOutSlowInEasing)
+                                                        }
                                                 },
                                                 label = "janitor_greetings_carousel"
                                             ) { currentIdx ->
-                                                val greetingText = allGreetings.getOrNull(currentIdx).orEmpty()
+                                                val greetingContent = formattedGreetings.getOrNull(currentIdx).orEmpty()
                                                 Box(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
@@ -2298,7 +2325,7 @@ private fun JanitorCharacterInspectorSheet(
                                                         .padding(16.dp)
                                                 ) {
                                                     MarkdownBlock(
-                                                        content = formatRoleplayTextWithCdnImages(cleanHtmlImgToMarkdown(greetingText)),
+                                                        content = greetingContent,
                                                     )
                                                 }
                                             }
@@ -2322,6 +2349,7 @@ private fun JanitorCharacterInspectorSheet(
                                 }
                             }
                         }
+                    }
                     }
 
                     Spacer(modifier = Modifier.height(10.dp).navigationBarsPadding())

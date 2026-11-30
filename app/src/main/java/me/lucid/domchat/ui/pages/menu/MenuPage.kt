@@ -144,36 +144,36 @@ private fun MenuStatsContent(
         label = "stats_glass_sweep_progress",
     )
 
+    val isLoaded = loadedStats != null
     val revealStage = rememberStatsWidgetRevealStage(
         isLoading = uiState is MenuUiState.Loading,
-        revealKey = uiState !is MenuUiState.Loading
+        revealKey = isLoaded
     )
 
-    // Smooth per-section entrance progress (rises gently as each card reveals)
+    // Smooth per-section entrance progress (never keyed on revealStage so in-flight springs aren't cancelled)
     val sectionAnims = remember {
         List(4) { Animatable(if (motionPolicy.reduceMotion) 1f else 0f) }
     }
-    LaunchedEffect(revealStage, motionPolicy.reduceMotion) {
+    LaunchedEffect(isLoaded, motionPolicy.reduceMotion) {
         if (motionPolicy.reduceMotion) {
             sectionAnims.forEach { it.snapTo(1f) }
             return@LaunchedEffect
         }
-        if (revealStage < 0) {
+        if (!isLoaded) {
             sectionAnims.forEach { it.snapTo(0f) }
             return@LaunchedEffect
         }
         coroutineScope {
-            for (idx in 0..revealStage.coerceAtMost(sectionAnims.lastIndex)) {
-                if (sectionAnims[idx].targetValue < 1f) {
-                    launch {
-                        sectionAnims[idx].animateTo(
-                            targetValue = 1f,
-                            animationSpec = spring(
-                                dampingRatio = 0.84f,
-                                stiffness = 170f,
-                            ),
-                        )
-                    }
+            sectionAnims.forEachIndexed { idx, anim ->
+                launch {
+                    delay(220L + idx * 75L)
+                    anim.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(
+                            dampingRatio = 0.84f,
+                            stiffness = 170f,
+                        ),
+                    )
                 }
             }
         }

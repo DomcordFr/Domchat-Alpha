@@ -43,7 +43,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.clickable
@@ -243,8 +242,8 @@ private class SmoothExpandingHeightNode : Modifier.Node(), LayoutModifierNode {
                 data.anim.animateTo(
                     targetValue = targetHeight.toFloat(),
                     animationSpec = spring(
-                        dampingRatio = 0.96f,
-                        stiffness = if (targetHeight > data.anim.value) 170f else 190f,
+                        dampingRatio = 0.72f,
+                        stiffness = if (targetHeight > data.anim.value) 210f else 240f,
                     ),
                 )
             }
@@ -1611,49 +1610,33 @@ private fun UserMessageTurn(
 
     val versionIndices: List<Int> = remember(node.messages) { node.versionSelectionIndices() }
     val currentVersionPos: Int = remember(node.messages, node.selectIndex) { node.versionSelectionPosition() }
-    val userSwipeDensity = LocalDensity.current
-    val userSwipeScope = rememberCoroutineScope()
-    val userMaxDragPx = remember(userSwipeDensity) { with(userSwipeDensity) { 28.dp.toPx() } }
-    val userSwipeDragOffset = remember(node.id) { Animatable(0f) }
     val swipeModifier = if (versionIndices.size > 1) {
-        Modifier
-            .graphicsLayer { translationX = userSwipeDragOffset.value }
-            .pointerInput(node.id, currentVersionPos) {
-                var totalDrag = 0f
-                detectHorizontalDragGestures(
-                    onHorizontalDrag = { change: androidx.compose.ui.input.pointer.PointerInputChange, dragAmount: Float ->
-                        change.consume()
-                        totalDrag += dragAmount
-                        val damped = (totalDrag * 0.30f).coerceIn(-userMaxDragPx, userMaxDragPx)
-                        userSwipeScope.launch { userSwipeDragOffset.snapTo(damped) }
-                    },
-                    onDragEnd = {
-                        if (totalDrag > 50f && currentVersionPos > 0) {
-                            val targetIndex = versionIndices.getOrNull(currentVersionPos - 1)
-                            if (targetIndex != null) {
-                                haptics.perform(HapticPattern.Pop)
-                                onUpdate(node.copy(selectIndex = targetIndex))
-                            }
-                        } else if (totalDrag < -50f && currentVersionPos < versionIndices.lastIndex) {
-                            val targetIndex = versionIndices.getOrNull(currentVersionPos + 1)
-                            if (targetIndex != null) {
-                                haptics.perform(HapticPattern.Pop)
-                                onUpdate(node.copy(selectIndex = targetIndex))
-                            }
+        Modifier.pointerInput(node.id, currentVersionPos) {
+            var totalDrag = 0f
+            detectHorizontalDragGestures(
+                onHorizontalDrag = { change: androidx.compose.ui.input.pointer.PointerInputChange, dragAmount: Float ->
+                    change.consume()
+                    totalDrag += dragAmount
+                },
+                onDragEnd = {
+                    if (totalDrag > 50f && currentVersionPos > 0) {
+                        val targetIndex = versionIndices.getOrNull(currentVersionPos - 1)
+                        if (targetIndex != null) {
+                            haptics.perform(HapticPattern.Pop)
+                            onUpdate(node.copy(selectIndex = targetIndex))
                         }
-                        totalDrag = 0f
-                        userSwipeScope.launch {
-                            userSwipeDragOffset.animateTo(0f, tween(340, easing = SmoothSwipeEasing))
-                        }
-                    },
-                    onDragCancel = {
-                        totalDrag = 0f
-                        userSwipeScope.launch {
-                            userSwipeDragOffset.animateTo(0f, tween(340, easing = SmoothSwipeEasing))
+                    } else if (totalDrag < -50f && currentVersionPos < versionIndices.lastIndex) {
+                        val targetIndex = versionIndices.getOrNull(currentVersionPos + 1)
+                        if (targetIndex != null) {
+                            haptics.perform(HapticPattern.Pop)
+                            onUpdate(node.copy(selectIndex = targetIndex))
                         }
                     }
-                )
-            }
+                    totalDrag = 0f
+                },
+                onDragCancel = { totalDrag = 0f }
+            )
+        }
     } else {
         Modifier
     }
@@ -2111,9 +2094,6 @@ private fun AssistantMessageTurn(
     val currentVersionPos = remember(assistantNode.messages, assistantNode.selectIndex) { assistantNode.versionSelectionPosition() }
     val density = LocalDensity.current
     val swipeThresholdPx = remember(density) { with(density) { 48.dp.toPx() } }
-    val assistantMaxDragPx = remember(density) { with(density) { 28.dp.toPx() } }
-    val assistantSwipeScope = rememberCoroutineScope()
-    val assistantDragOffset = remember(assistantNode.id) { Animatable(0f) }
 
     val latestAssistantNode by androidx.compose.runtime.rememberUpdatedState(assistantNode)
     val latestVersionIndices by androidx.compose.runtime.rememberUpdatedState(versionIndices)
@@ -2124,53 +2104,41 @@ private fun AssistantMessageTurn(
     val latestOnAddCustomGreeting by androidx.compose.runtime.rememberUpdatedState(onAddCustomGreeting)
 
     val assistantSwipeModifier = if (!loading && !isIntroLocked) {
-        Modifier
-            .graphicsLayer { translationX = assistantDragOffset.value }
-            .pointerInput(assistantNode.id) {
-                var totalDrag = 0f
-                detectHorizontalDragGestures(
-                    onHorizontalDrag = { change, dragAmount ->
-                        change.consume()
-                        totalDrag += dragAmount
-                        val damped = (totalDrag * 0.30f).coerceIn(-assistantMaxDragPx, assistantMaxDragPx)
-                        assistantSwipeScope.launch { assistantDragOffset.snapTo(damped) }
-                    },
-                    onDragEnd = {
-                        val pos = latestCurrentVersionPos
-                        val indices = latestVersionIndices
-                        if (totalDrag > swipeThresholdPx && pos > 0) {
-                            val targetIndex = indices.getOrNull(pos - 1)
-                            if (targetIndex != null) {
-                                haptics.perform(HapticPattern.Pop)
-                                latestOnUpdate(latestAssistantNode.copy(selectIndex = targetIndex))
-                            }
-                        } else if (totalDrag < -swipeThresholdPx && pos < indices.lastIndex) {
-                            val targetIndex = indices.getOrNull(pos + 1)
-                            if (targetIndex != null) {
-                                haptics.perform(HapticPattern.Pop)
-                                latestOnUpdate(latestAssistantNode.copy(selectIndex = targetIndex))
-                            }
-                        } else if (totalDrag < -swipeThresholdPx && pos >= indices.lastIndex) {
+        Modifier.pointerInput(assistantNode.id) {
+            var totalDrag = 0f
+            detectHorizontalDragGestures(
+                onHorizontalDrag = { change, dragAmount ->
+                    change.consume()
+                    totalDrag += dragAmount
+                },
+                onDragEnd = {
+                    val pos = latestCurrentVersionPos
+                    val indices = latestVersionIndices
+                    if (totalDrag > swipeThresholdPx && pos > 0) {
+                        val targetIndex = indices.getOrNull(pos - 1)
+                        if (targetIndex != null) {
                             haptics.perform(HapticPattern.Pop)
-                            if (latestIsIntroMessage) {
-                                latestOnAddCustomGreeting()
-                            } else {
-                                latestOnRegenerate()
-                            }
+                            latestOnUpdate(latestAssistantNode.copy(selectIndex = targetIndex))
                         }
-                        totalDrag = 0f
-                        assistantSwipeScope.launch {
-                            assistantDragOffset.animateTo(0f, tween(340, easing = SmoothSwipeEasing))
+                    } else if (totalDrag < -swipeThresholdPx && pos < indices.lastIndex) {
+                        val targetIndex = indices.getOrNull(pos + 1)
+                        if (targetIndex != null) {
+                            haptics.perform(HapticPattern.Pop)
+                            latestOnUpdate(latestAssistantNode.copy(selectIndex = targetIndex))
                         }
-                    },
-                    onDragCancel = {
-                        totalDrag = 0f
-                        assistantSwipeScope.launch {
-                            assistantDragOffset.animateTo(0f, tween(340, easing = SmoothSwipeEasing))
+                    } else if (totalDrag < -swipeThresholdPx && pos >= indices.lastIndex) {
+                        haptics.perform(HapticPattern.Pop)
+                        if (latestIsIntroMessage) {
+                            latestOnAddCustomGreeting()
+                        } else {
+                            latestOnRegenerate()
                         }
                     }
-                )
-            }
+                    totalDrag = 0f
+                },
+                onDragCancel = { totalDrag = 0f }
+            )
+        }
     } else {
         Modifier
     }
@@ -2797,7 +2765,9 @@ private fun AssistantMessageTurn(
                         slideOutHorizontally(animationSpec = tween(320, easing = FastOutSlowInEasing)) { width ->
                             if (forward) (-width * 0.16f).toInt() else (width * 0.16f).toInt()
                         }) using
-                    SizeTransform(clip = false) { _, _ -> tween(380, easing = SmoothSwipeEasing) }
+                    SizeTransform(clip = false) { _, _ ->
+                        spring(dampingRatio = 0.72f, stiffness = 220f)
+                    }
                 },
                 contentAlignment = Alignment.TopStart,
                 label = "assistant_version_content_switch"
