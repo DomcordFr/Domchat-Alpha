@@ -60,7 +60,7 @@ fun DomChatSettingsGroup(
             modifier = Modifier
                 .padding(horizontal = horizontalPadding)
                 .fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(16.dp),
             color = Color(0xFF000000),
             border = androidx.compose.foundation.BorderStroke(
                 0.5.dp,

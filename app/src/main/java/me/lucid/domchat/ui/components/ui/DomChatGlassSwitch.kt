@@ -70,11 +70,11 @@ fun DomChatGlassSwitch(
     val haptics = rememberPremiumHaptics()
     val scope = rememberCoroutineScope()
 
-    val trackWidthDp = 60.dp
+    val trackWidthDp = 56.dp
     val trackHeightDp = 28.dp
-    val thumbWidthDp = 36.dp
-    val thumbHeightDp = 24.dp
-    val paddingDp = 2.dp
+    val thumbWidthDp = 30.dp
+    val thumbHeightDp = 22.dp
+    val paddingDp = 3.dp
     val dragWidthDp = trackWidthDp - thumbWidthDp - (paddingDp * 2) // 20.dp
     val dragWidthPx = with(density) { dragWidthDp.toPx() }
 

@@ -163,6 +163,10 @@ fun PersonaPickerBottomSheet(
     }
 
     val activePersona = settings.displaySetting.getActivePersona()
+    var visualActiveId by remember { mutableStateOf(activePersona.id) }
+    androidx.compose.runtime.LaunchedEffect(activePersona.id) {
+        visualActiveId = activePersona.id
+    }
     var personaToDelete by remember { mutableStateOf<UserPersona?>(null) }
 
     fun deletePersona(id: String) {
@@ -181,9 +185,11 @@ fun PersonaPickerBottomSheet(
     }
 
     fun selectPersona(id: String) {
-        if (id == activePersona.id) return
+        if (id == visualActiveId) return
+        val oldName = currentPersonas.find { it.id == visualActiveId }?.name?.ifBlank { "Default" }
+            ?: activePersona.name.ifBlank { "Default" }
+        visualActiveId = id
         haptics.perform(HapticPattern.Pop)
-        val oldName = activePersona.name.ifBlank { "Default" }
         val newPersona = currentPersonas.find { it.id == id }
         val newName = newPersona?.name?.ifBlank { "Default" } ?: "Default"
         scope.launch {
@@ -269,7 +275,7 @@ fun PersonaPickerBottomSheet(
                     .nestedScroll(overscrollAbsorber)
             ) {
                 items(filteredPersonas, key = { it.id }) { persona ->
-                    val isActive = persona.id == activePersona.id || (persona.isDefault && activePersona.id == null)
+                    val isActive = persona.id == visualActiveId
                     val cardShape = RoundedCornerShape(18.dp)
 
                     Surface(
@@ -312,30 +318,36 @@ fun PersonaPickerBottomSheet(
                                     )
 
                                     if (persona.pronouns.isNotBlank()) {
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = Color.Transparent,
-                                            modifier = Modifier.liquidGlassSurface(
-                                                shape = RoundedCornerShape(6.dp),
-                                                borderWidth = 0.5.dp,
-                                                specularBrush = LiquidGlassTokens.SpecularBorderBrush,
-                                                fillColor = Color.Transparent
-                                            )
-                                        ) {
-                                            Text(
-                                                text = persona.pronouns,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 10.sp,
-                                                color = Color.White,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
-                                        }
+                                        Text(
+                                            text = persona.pronouns,
+                                            fontWeight = FontWeight.Normal,
+                                            fontSize = 11.5.sp,
+                                            color = Color.White.copy(alpha = 0.50f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
 
                                     AnimatedVisibility(
                                         visible = isActive,
-                                        enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.8f, animationSpec = tween(180)),
-                                        exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.8f, animationSpec = tween(140))
+                                        enter = fadeIn(tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
+                                            androidx.compose.animation.expandHorizontally(
+                                                animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 240f),
+                                                expandFrom = Alignment.Start
+                                            ) +
+                                            scaleIn(
+                                                initialScale = 0.80f,
+                                                animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.76f, stiffness = 260f)
+                                            ),
+                                        exit = fadeOut(tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
+                                            androidx.compose.animation.shrinkHorizontally(
+                                                animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.88f, stiffness = 260f),
+                                                shrinkTowards = Alignment.Start
+                                            ) +
+                                            scaleOut(
+                                                targetScale = 0.80f,
+                                                animationSpec = tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                                            )
                                     ) {
                                         Surface(
                                             shape = RoundedCornerShape(6.dp),
@@ -372,8 +384,16 @@ fun PersonaPickerBottomSheet(
 
                             AnimatedVisibility(
                                 visible = isActive,
-                                enter = fadeIn(tween(180)) + scaleIn(tween(180)),
-                                exit = fadeOut(tween(140)) + scaleOut(tween(140))
+                                enter = fadeIn(tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
+                                    scaleIn(
+                                        initialScale = 0.72f,
+                                        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.74f, stiffness = 260f)
+                                    ),
+                                exit = fadeOut(tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
+                                    scaleOut(
+                                        targetScale = 0.72f,
+                                        animationSpec = tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                                    )
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Check,

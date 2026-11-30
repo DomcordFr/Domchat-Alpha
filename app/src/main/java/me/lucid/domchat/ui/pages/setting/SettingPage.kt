@@ -121,36 +121,6 @@ fun SettingPage(
     val motionPolicy = LocalMotionPolicy.current
     val context = LocalContext.current
     var hasPlayedEntrance by rememberSaveable { mutableStateOf(false) }
-    val categoryCardAnims = remember {
-        List(5) {
-            androidx.compose.animation.core.Animatable(
-                if (hasPlayedEntrance || motionPolicy.reduceMotion) 1f else 0f
-            )
-        }
-    }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        if (hasPlayedEntrance || motionPolicy.reduceMotion) {
-            categoryCardAnims.forEach { it.snapTo(1f) }
-            hasPlayedEntrance = true
-            return@LaunchedEffect
-        }
-        hasPlayedEntrance = true
-        kotlinx.coroutines.delay(45L)
-        kotlinx.coroutines.coroutineScope {
-            categoryCardAnims.forEachIndexed { idx, anim ->
-                launch {
-                    kotlinx.coroutines.delay(idx * 95L)
-                    anim.animateTo(
-                        targetValue = 1f,
-                        animationSpec = androidx.compose.animation.core.spring(
-                            dampingRatio = 0.88f,
-                            stiffness = 135f,
-                        ),
-                    )
-                }
-            }
-        }
-    }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val mainItemPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
 
@@ -297,6 +267,86 @@ fun SettingPage(
         )
     }
 
+    val categories = remember {
+        listOf(
+            "Roleplay & Characters",
+            "Visuals & Atmosphere",
+            "AI Models & Endpoints",
+            "Data & Storage",
+            "System & About"
+        )
+    }
+    val groupedSettings = remember(allSettings) {
+        allSettings.groupBy { it.category }
+    }
+    val orderedItemIndexByTitle = remember(categories, groupedSettings) {
+        buildMap {
+            var idx = 0
+            categories.forEach { cat ->
+                groupedSettings[cat].orEmpty().forEach { item ->
+                    put(item.title, idx++)
+                }
+            }
+        }
+    }
+    val firstItemIndexByCategory = remember(categories, groupedSettings) {
+        buildMap {
+            var idx = 0
+            categories.forEach { cat ->
+                put(cat, idx)
+                idx += groupedSettings[cat].orEmpty().size
+            }
+        }
+    }
+    val itemCardAnims = remember(allSettings.size) {
+        List(allSettings.size) {
+            androidx.compose.animation.core.Animatable(
+                if (hasPlayedEntrance || motionPolicy.reduceMotion) 1f else 0f
+            )
+        }
+    }
+    val groupShellAnims = remember(categories.size) {
+        List(categories.size) {
+            androidx.compose.animation.core.Animatable(
+                if (hasPlayedEntrance || motionPolicy.reduceMotion) 1f else 0f
+            )
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (hasPlayedEntrance || motionPolicy.reduceMotion) {
+            itemCardAnims.forEach { it.snapTo(1f) }
+            groupShellAnims.forEach { it.snapTo(1f) }
+            hasPlayedEntrance = true
+            return@LaunchedEffect
+        }
+        hasPlayedEntrance = true
+        kotlinx.coroutines.delay(35L)
+        kotlinx.coroutines.coroutineScope {
+            categories.forEachIndexed { catIdx, cat ->
+                val startIdx = firstItemIndexByCategory[cat] ?: 0
+                launch {
+                    kotlinx.coroutines.delay(startIdx * 45L)
+                    groupShellAnims[catIdx].animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(320),
+                    )
+                }
+            }
+            itemCardAnims.forEachIndexed { itemIdx, anim ->
+                launch {
+                    kotlinx.coroutines.delay(itemIdx * 45L)
+                    anim.animateTo(
+                        targetValue = 1f,
+                        animationSpec = androidx.compose.animation.core.spring(
+                            dampingRatio = 0.86f,
+                            stiffness = 175f,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
     val trimmedQuery = searchQuery.trim()
     val filteredSettings = remember(trimmedQuery) {
         if (trimmedQuery.isBlank()) {
@@ -339,9 +389,6 @@ fun SettingPage(
         val canScrollForward by remember { derivedStateOf { lazyListState.canScrollForward } }
         val topFadeState = animateFloatAsState(if (canScrollBack) 1f else 0f, tween(200), label = "settings_top_fade")
         val bottomFadeState = animateFloatAsState(if (canScrollForward) 1f else 0f, tween(200), label = "settings_bottom_fade")
-        val groupedSettings = remember(allSettings) {
-            allSettings.groupBy { it.category }
-        }
 
         Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
@@ -454,7 +501,6 @@ fun SettingPage(
                                     },
                                     contentPadding = mainItemPadding,
                                     onClick = {
-                                        haptics.perform(HapticPattern.Pop)
                                         navController.navigate(item.target)
                                     }
                                 )
@@ -463,31 +509,30 @@ fun SettingPage(
                     }
                 }
             } else {
-                // Categorized Layout
-                val categories = listOf(
-                    "Roleplay & Characters",
-                    "Visuals & Atmosphere",
-                    "AI Models & Endpoints",
-                    "Data & Storage",
-                    "System & About"
-                )
-
+                // Categorized Layout: every setting item glides upward separately in a silky cascade
                 categories.forEachIndexed { catIdx, cat ->
                     val itemsInCat = groupedSettings[cat].orEmpty()
-                    val cardAnim = categoryCardAnims[catIdx.coerceIn(0, categoryCardAnims.lastIndex)]
+                    val shellAnim = groupShellAnims[catIdx.coerceIn(0, groupShellAnims.lastIndex)]
                     item(key = "settings_cat_$cat", contentType = "settings_category_group") {
                         Box(
                             modifier = Modifier.graphicsLayer {
-                                val p = cardAnim.value
-                                alpha = p.coerceIn(0f, 1f)
-                                val s = 0.96f + 0.04f * p
-                                scaleX = s
-                                scaleY = s
-                                translationY = 30.dp.toPx() * (1f - p)
+                                alpha = shellAnim.value.coerceIn(0f, 1f)
                             }
                         ) {
                         SettingsGroup(title = cat) {
                             itemsInCat.forEach { item ->
+                                val itemIdx = orderedItemIndexByTitle[item.title] ?: 0
+                                val itemAnim = itemCardAnims[itemIdx.coerceIn(0, itemCardAnims.lastIndex)]
+                                Box(
+                                    modifier = Modifier.graphicsLayer {
+                                        val p = itemAnim.value
+                                        alpha = p.coerceIn(0f, 1f)
+                                        val s = 0.965f + 0.035f * p
+                                        scaleX = s
+                                        scaleY = s
+                                        translationY = 28.dp.toPx() * (1f - p)
+                                    }
+                                ) {
                                 SettingGroupItem(
                                     title = item.title,
                                     subtitle = item.subtitle,
@@ -517,13 +562,11 @@ fun SettingPage(
                                     },
                                     contentPadding = mainItemPadding,
                                     onClick = {
-                                        haptics.perform(HapticPattern.Pop)
                                         navController.navigate(item.target)
                                     }
                                 )
+                                }
                             }
-
-
                         }
                         }
                     }

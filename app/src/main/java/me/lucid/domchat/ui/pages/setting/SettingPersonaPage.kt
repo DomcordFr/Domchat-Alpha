@@ -211,7 +211,6 @@ fun SettingPersonaPage(vm: SettingVM = koinViewModel()) {
     }
 
     fun openEdit(persona: UserPersona) {
-        haptics.perform(HapticPattern.Pop)
         editingTargetId = persona.id
         formName = persona.name
         formPronouns = persona.pronouns
@@ -223,7 +222,6 @@ fun SettingPersonaPage(vm: SettingVM = koinViewModel()) {
     }
 
     fun savePersona() {
-        haptics.perform(HapticPattern.Pop)
         val nameToSave = formName.trim().ifBlank { "User" }
         scope.launch {
             settingsStore.update { cur ->
@@ -265,7 +263,6 @@ fun SettingPersonaPage(vm: SettingVM = koinViewModel()) {
     }
 
     fun setActive(id: String) {
-        haptics.perform(HapticPattern.Pop)
         scope.launch {
             settingsStore.update { cur ->
                 cur.copy(displaySetting = cur.displaySetting.withActivePersona(id))
@@ -274,7 +271,6 @@ fun SettingPersonaPage(vm: SettingVM = koinViewModel()) {
     }
 
     fun deletePersona(id: String) {
-        haptics.perform(HapticPattern.Pop)
         scope.launch {
             settingsStore.update { cur ->
                 val remaining = cur.displaySetting.personas.filterNot { it.id == id }
@@ -393,6 +389,7 @@ fun SettingPersonaPage(vm: SettingVM = koinViewModel()) {
                         )
                         .clickable {
                             if (!isActive) {
+                                haptics.perform(HapticPattern.Pop)
                                 setActive(persona.id)
                             }
                         }

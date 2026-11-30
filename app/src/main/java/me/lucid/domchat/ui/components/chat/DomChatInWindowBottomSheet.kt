@@ -149,10 +149,10 @@ fun DomChatSheetHeader(
             actions?.invoke()
             IconButton(
                 onClick = {
-                    haptics.perform(me.lucid.domchat.ui.hooks.HapticPattern.Pop)
                     if (dismiss != null) {
                         dismiss()
                     } else {
+                        haptics.perform(me.lucid.domchat.ui.hooks.HapticPattern.Pop)
                         onCloseClick?.invoke()
                     }
                 },
@@ -350,10 +350,6 @@ fun DomChatInWindowBottomSheet(
     val scrimAlpha = remember { Animatable(0f) }
     var isDismissing by remember { mutableStateOf(false) }
     val sheetHaptics = me.lucid.domchat.ui.hooks.rememberPremiumHaptics()
-
-    LaunchedEffect(Unit) {
-        sheetHaptics.perform(me.lucid.domchat.ui.hooks.HapticPattern.Pop)
-    }
 
     fun dismissWithAnimation() {
         if (isDismissing) return

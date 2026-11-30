@@ -2373,6 +2373,68 @@ fun CharacterInspectorSheet(
                         }
                     }
 
+                    // Token stats row matching JAI Hub inspector (Permanent / Temporary / Total Tokens)
+                    val permTokens = remember(assistant.systemPrompt, assistant.scenario, assistant.exampleDialogue) {
+                        val permChars = assistant.systemPrompt.length +
+                            assistant.scenario.orEmpty().length +
+                            assistant.exampleDialogue.orEmpty().length
+                        if (permChars > 0) (permChars / 4).coerceAtLeast(1) else 0
+                    }
+                    val tempTokens = remember(assistant.firstMessage, assistant.presetMessages) {
+                        val fmText = assistant.firstMessage.ifBlank {
+                            assistant.presetMessages.firstOrNull()?.toText().orEmpty()
+                        }
+                        if (fmText.isNotBlank()) (fmText.length / 4).coerceAtLeast(1) else 0
+                    }
+                    val totalTokens = permTokens + tempTokens
+                    if (totalTokens > 0 || permTokens > 0 || tempTokens > 0) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf(
+                                "Permanent" to permTokens,
+                                "Temporary" to tempTokens,
+                                "Total Tokens" to totalTokens,
+                            ).forEach { (label, count) ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = cardBgColor,
+                                    border = BorderStroke(0.5.dp, cardBorderColor),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        val formatted = when {
+                                            count <= 0 -> "N/A"
+                                            label == "Total Tokens" -> "$count"
+                                            else -> "~$count"
+                                        }
+                                        Text(
+                                            text = formatted,
+                                            fontSize = 13.sp,
+                                            lineHeight = 16.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                        )
+                                        Text(
+                                            text = label,
+                                            fontSize = 10.sp,
+                                            lineHeight = 12.sp,
+                                            color = Color.White.copy(alpha = 0.56f),
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Horizontal scrollable tag pill row — resolves names from settings.assistantTags
                     val resolvedSheetTags = assistant.tags.mapNotNull { tagId ->
                         settings?.assistantTags?.find { it.id == tagId }?.name?.takeIf { name ->
@@ -2380,7 +2442,7 @@ fun CharacterInspectorSheet(
                         }
                     }.distinct()
                     if (resolvedSheetTags.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
                         Text(
                             text = "Tags",
                             fontSize = 13.sp,

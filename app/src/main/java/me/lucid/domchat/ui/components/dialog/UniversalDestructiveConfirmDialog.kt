@@ -177,7 +177,6 @@ fun UniversalDestructiveConfirmDialog(
     val animState = remember { MutableTransitionState(false) }
 
     LaunchedEffect(Unit) {
-        haptics.perform(HapticPattern.Pop)
         animState.targetState = true
     }
 
@@ -319,7 +318,6 @@ fun ChatDestructiveConfirmDialog(
     val animState = remember { MutableTransitionState(false) }
 
     LaunchedEffect(Unit) {
-        haptics.perform(HapticPattern.Pop)
         animState.targetState = true
     }
 
@@ -443,7 +441,6 @@ fun SettingsDestructiveConfirmDialog(
     val animState = remember { MutableTransitionState(false) }
 
     LaunchedEffect(Unit) {
-        haptics.perform(HapticPattern.Pop)
         animState.targetState = true
     }
 
