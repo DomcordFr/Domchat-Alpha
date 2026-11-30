@@ -193,6 +193,32 @@ private data class AssistantRegenerationContext(
     val previousSelectIndex: Int,
 )
 
+internal fun formatCharacterChatTitle(displayName: String): String {
+    val cleaned = displayName.trim().replace(Regex("\\s+"), " ")
+    if (cleaned.isBlank()) return ""
+    val words = cleaned.split(" ")
+    return when {
+        words.size > 3 -> {
+            val threeWords = words.take(3).joinToString(" ")
+            val prefix = if (threeWords.length > 24) words.take(2).joinToString(" ") else threeWords
+            "${prefix.trimEnd(',', '.', ';', ':', '-', '!', '?')}..."
+        }
+        cleaned.length > 26 -> {
+            if (words.size == 3) {
+                val twoWords = words.take(2).joinToString(" ")
+                if (twoWords.length <= 24) {
+                    "${twoWords.trimEnd(',', '.', ';', ':', '-', '!', '?')}..."
+                } else {
+                    "${cleaned.take(23).trimEnd()}..."
+                }
+            } else {
+                "${cleaned.take(23).trimEnd()}..."
+            }
+        }
+        else -> cleaned
+    }
+}
+
 internal fun shouldPreserveInMemoryConversation(
     conversation: Conversation?,
     persistenceMode: ChatPersistenceMode,
@@ -1106,7 +1132,7 @@ class ChatService(
             id = Uuid.random(),
             assistantId = assistant.id,
             messages = initialNodes,
-        ).copy(title = assistant.effectiveChatName)
+        ).copy(title = formatCharacterChatTitle(assistant.effectiveDisplayName))
         setConversationPersistenceMode(conversation.id, ChatPersistenceMode.NORMAL)
         updateConversation(conversation.id, conversation)
         return conversation
@@ -1652,19 +1678,25 @@ class ChatService(
                 }
                 var effectiveContent = content
                 val currentConversation = getConversationFlow(conversationId).value
+                val settings = settingsStore.settingsFlow.first()
+                val conversationContext = settings.resolveConversationContext(currentConversation)
+                val resolvedTitle = currentConversation.title.ifBlank {
+                    formatCharacterChatTitle(
+                        conversationContext.assistant?.effectiveDisplayName
+                            ?: settings.getCurrentAssistant().effectiveDisplayName
+                    )
+                }
                 val newUserNode = UIMessage(
                     role = MessageRole.USER,
                     parts = effectiveContent,
                 ).toMessageNode()
                 // Show the user's message immediately before any workspace file IO or DB persistence
                 val newConversation = currentConversation.copy(
+                    title = resolvedTitle,
                     messageNodes = currentConversation.messageNodes + newUserNode,
                     updateAt = Instant.now(),
                 )
                 updateConversation(conversationId, newConversation)
-
-                val settings = settingsStore.settingsFlow.first()
-                val conversationContext = settings.resolveConversationContext(newConversation)
                 val workspaceId = conversationContext.assistant?.workspaceId?.toString()
 
                 val hasLocalFileUploads = effectiveContent.any { part ->
@@ -2855,7 +2887,7 @@ class ChatService(
         )
     }
 
-    // 生成标题
+    // 设置角色显示名为对话标题（不再调用模型生成）
     suspend fun generateTitle(
         conversationId: Uuid,
         conversation: Conversation,
@@ -2870,53 +2902,22 @@ class ChatService(
             LogUtil.d(TAG, "generateTitle: skipped (title='${conversation.title.take(20)}', force=$force)")
             return
         }
-        LogUtil.d(TAG, "generateTitle: starting for conversation ${conversation.id}, messages=${conversation.messageNodes.size}")
 
         runCatchingCancellable {
             val settings = settingsStore.settingsFlow.first()
-            val conversationContext = settings.resolveConversationContext(conversation)
-            val model =
-                settings.findModelById(settings.titleModelId) ?: conversationContext.chatModel
-            if (model == null) {
-                Log.w(TAG, "generateTitle: No model found for titleModelId=${settings.titleModelId} and no current chat model")
-                return
-            }
-            val provider = model.findProvider(settings.providers)
-            if (provider == null) {
-                Log.w(TAG, "generateTitle: No provider found for model ${model.displayName}")
-                return
-            }
+            val assistant = settings.getAssistantById(conversation.assistantId)
+                ?: settings.getCurrentAssistant()
+            val characterTitle = formatCharacterChatTitle(assistant.effectiveDisplayName)
+            if (characterTitle.isBlank()) return
 
-            val providerHandler = providerManager.getProviderByType(provider)
-            
-            // Check if we have content to generate a title from
-            val contentForTitle = conversation.currentMessages.truncate(conversation.truncateIndex)
-                .joinToString("\n\n") { it.summaryAsText() }
-            
-            if (contentForTitle.isBlank()) {
-                Log.w(TAG, "generateTitle: No content available for title generation (messages=${conversation.messageNodes.size}, truncateIndex=${conversation.truncateIndex})")
-                return
-            }
-            
-            val result = providerHandler.generateText(
-                providerSetting = provider,
-                messages = listOf(
-                    UIMessage.user(
-                        prompt = settings.titlePrompt.applyPlaceholders(
-                            "locale" to context.appLocale().displayName,
-                            "content" to contentForTitle)
-                    ),
-                ),
-                params = settings.buildTitleGenerationParams(model),
-            )
-
-            // 生成完，conversation可能不是最新了，因此需要重新获取
-            getConversationSnapshot(conversationId)?.let {
-                saveConversation(
-                    conversationId = conversationId,
-                    conversation = it.copy(title = result.choices[0].message?.toContentText()?.trim() ?: ""),
-                    preserveConsolidation = true,
-                )
+            getConversationSnapshot(conversationId)?.let { latest ->
+                if (force || latest.title.isBlank()) {
+                    saveConversation(
+                        conversationId = conversationId,
+                        conversation = latest.copy(title = characterTitle),
+                        preserveConsolidation = true,
+                    )
+                }
             }
         }.onFailure {
             Log.e(TAG, "generateTitle failed: ${it.message}", it)
