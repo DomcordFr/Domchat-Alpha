@@ -299,11 +299,17 @@ fun AssistantPickerSheet(
             contentPadding = PaddingValues(top = 8.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            // Filter tags with smooth right-edge fade that unfades when scrolled to the end
+            // Filter tags with smooth left & right edge fades that unfade at each end
             if (distinctTags.isNotEmpty()) {
                 item {
                     val tagsRowState = rememberLazyListState()
+                    val canScrollTagsLeft by remember { derivedStateOf { tagsRowState.canScrollBackward } }
                     val canScrollTagsRight by remember { derivedStateOf { tagsRowState.canScrollForward } }
+                    val leftFadeState = animateFloatAsState(
+                        targetValue = if (canScrollTagsLeft) 1f else 0f,
+                        animationSpec = tween(220),
+                        label = "character_picker_tags_left_fade",
+                    )
                     val rightFadeState = animateFloatAsState(
                         targetValue = if (canScrollTagsRight) 1f else 0f,
                         animationSpec = tween(220),
@@ -314,6 +320,7 @@ fun AssistantPickerSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .fadeHorizontalEdges(
+                                leftProgress = { leftFadeState.value },
                                 rightProgress = { rightFadeState.value },
                                 fadeWidthDp = 42.dp,
                             ),
