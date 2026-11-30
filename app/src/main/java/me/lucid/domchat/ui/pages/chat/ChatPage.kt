@@ -4241,6 +4241,10 @@ private fun ChatToolbar(
             onUpdateLorebookIds = { newIds ->
                 val updated = currentAssistant.copy(enabledLorebookIds = newIds)
                 vm.updateConversationAssistant(updated)
+            },
+            onOpenCreator = { creatorName ->
+                showCharacterNotesSheet = false
+                navController.navigate(Screen.SettingJanitor(initialCreatorName = creatorName))
             }
         )
     }
