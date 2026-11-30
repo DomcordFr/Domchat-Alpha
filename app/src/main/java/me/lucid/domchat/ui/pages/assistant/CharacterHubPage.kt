@@ -24,6 +24,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -1792,27 +1793,50 @@ fun FullCharacterCardImage(
                 val context = LocalContext.current
                 // ImageRequest.build() can throw on a malformed avatar URL; never let one bad
                 // avatar crash hub composition — fall back to a null model (AsyncImage is null-safe).
-                val request = remember(avatar.url) {
+                // Disable Coil CrossfadePainter which forces center alignment instead of TopCenter.
+                val request = remember(avatar.url, context) {
                     try {
                         ImageRequest.Builder(context)
                             .data(avatar.url)
                             .size(360, 520)
                             .precision(Precision.INEXACT)
-                            .crossfade(true)
+                            .crossfade(false)
                             .build()
                     } catch (_: Exception) {
                         null
                     }
                 }
-                AsyncImage(
-                    model = request,
-                    contentDescription = name,
+                var loadedInstant by remember(avatar.url) { mutableStateOf(false) }
+                var loadedAnimated by remember(avatar.url) { mutableStateOf(false) }
+                val imageAlpha by animateFloatAsState(
+                    targetValue = if (loadedAnimated) 1f else 0f,
+                    animationSpec = tween(220),
+                    label = "hub_card_img_fade",
+                )
+                Image(
+                    painter = placeholderPainter,
+                    contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
                     alignment = Alignment.TopCenter,
                     contentScale = ContentScale.Crop,
-                    placeholder = placeholderPainter,
-                    fallback = placeholderPainter,
-                    error = placeholderPainter,
+                )
+                AsyncImage(
+                    model = request,
+                    contentDescription = name,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = if (loadedInstant) 1f else imageAlpha },
+                    alignment = Alignment.TopCenter,
+                    contentScale = ContentScale.Crop,
+                    onSuccess = { state ->
+                        if (state.result.dataSource == coil3.decode.DataSource.MEMORY_CACHE ||
+                            state.result.dataSource == coil3.decode.DataSource.MEMORY
+                        ) {
+                            loadedInstant = true
+                        } else {
+                            loadedAnimated = true
+                        }
+                    },
                 )
             }
             is Avatar.Resource -> {
@@ -1825,17 +1849,40 @@ fun FullCharacterCardImage(
                         .data(safeId)
                         .size(360, 520)
                         .precision(Precision.INEXACT)
+                        .crossfade(false)
                         .build()
                 }
-                AsyncImage(
-                    model = request,
-                    contentDescription = name,
+                var loadedInstant by remember(safeId) { mutableStateOf(false) }
+                var loadedAnimated by remember(safeId) { mutableStateOf(false) }
+                val imageAlpha by animateFloatAsState(
+                    targetValue = if (loadedAnimated) 1f else 0f,
+                    animationSpec = tween(220),
+                    label = "hub_res_img_fade",
+                )
+                Image(
+                    painter = placeholderPainter,
+                    contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
                     alignment = Alignment.TopCenter,
                     contentScale = ContentScale.Crop,
-                    placeholder = placeholderPainter,
-                    fallback = placeholderPainter,
-                    error = placeholderPainter,
+                )
+                AsyncImage(
+                    model = request,
+                    contentDescription = name,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = if (loadedInstant) 1f else imageAlpha },
+                    alignment = Alignment.TopCenter,
+                    contentScale = ContentScale.Crop,
+                    onSuccess = { state ->
+                        if (state.result.dataSource == coil3.decode.DataSource.MEMORY_CACHE ||
+                            state.result.dataSource == coil3.decode.DataSource.MEMORY
+                        ) {
+                            loadedInstant = true
+                        } else {
+                            loadedAnimated = true
+                        }
+                    },
                 )
             }
             is Avatar.Emoji -> {

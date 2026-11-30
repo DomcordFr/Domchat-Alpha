@@ -1567,23 +1567,46 @@ private fun JanitorCharacterInspectorSheet(
                             )
                     ) {
                         val heroPlaceholder = painterResource(id = R.drawable.placeholder_dark)
+                        Image(
+                            painter = heroPlaceholder,
+                            contentDescription = if (imageUrl.isBlank()) character.name else null,
+                            modifier = Modifier.fillMaxSize(),
+                            alignment = Alignment.TopCenter,
+                            contentScale = ContentScale.Crop,
+                        )
                         if (imageUrl.isNotBlank()) {
+                            val heroContext = LocalContext.current
+                            val heroRequest = remember(imageUrl, heroContext) {
+                                ImageRequest.Builder(heroContext)
+                                    .data(imageUrl)
+                                    .precision(Precision.INEXACT)
+                                    .crossfade(false)
+                                    .build()
+                            }
+                            var heroLoadedInstant by remember(imageUrl) { mutableStateOf(false) }
+                            var heroLoadedAnimated by remember(imageUrl) { mutableStateOf(false) }
+                            val heroAlpha by animateFloatAsState(
+                                targetValue = if (heroLoadedAnimated) 1f else 0f,
+                                animationSpec = tween(220),
+                                label = "jai_hero_img_fade",
+                            )
                             AsyncImage(
-                                model = imageUrl,
+                                model = heroRequest,
                                 contentDescription = character.name,
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer { alpha = if (heroLoadedInstant) 1f else heroAlpha },
                                 alignment = Alignment.TopCenter,
                                 contentScale = ContentScale.Crop,
-                                placeholder = heroPlaceholder,
-                                fallback = heroPlaceholder,
-                                error = heroPlaceholder,
-                            )
-                        } else {
-                            Image(
-                                painter = heroPlaceholder,
-                                contentDescription = character.name,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop,
+                                onSuccess = { state ->
+                                    if (state.result.dataSource == coil3.decode.DataSource.MEMORY_CACHE ||
+                                        state.result.dataSource == coil3.decode.DataSource.MEMORY
+                                    ) {
+                                        heroLoadedInstant = true
+                                    } else {
+                                        heroLoadedAnimated = true
+                                    }
+                                },
                             )
                         }
                         Box(
@@ -2645,8 +2668,15 @@ internal fun CharacterCard(
             )
             .clickable(onClick = onClick),
     ) {
-        // Full-bleed avatar background
+        // Full-bleed avatar background (disable Coil CrossfadePainter which forces center alignment)
         val placeholderPainter = painterResource(id = R.drawable.placeholder_dark)
+        Image(
+            painter = placeholderPainter,
+            contentDescription = if (imageUrl.isBlank()) character.name else null,
+            modifier = Modifier.fillMaxSize(),
+            alignment = Alignment.TopCenter,
+            contentScale = ContentScale.Crop,
+        )
         if (imageUrl.isNotBlank()) {
             val context = LocalContext.current
             val imageRequest = remember(imageUrl, context) {
@@ -2654,25 +2684,33 @@ internal fun CharacterCard(
                     .data(imageUrl)
                     .size(360, 520)
                     .precision(Precision.INEXACT)
-                    .crossfade(true)
+                    .crossfade(false)
                     .build()
             }
+            var loadedInstant by remember(imageUrl) { mutableStateOf(false) }
+            var loadedAnimated by remember(imageUrl) { mutableStateOf(false) }
+            val imageAlpha by animateFloatAsState(
+                targetValue = if (loadedAnimated) 1f else 0f,
+                animationSpec = tween(220),
+                label = "jai_card_img_fade",
+            )
             AsyncImage(
                 model = imageRequest,
                 contentDescription = character.name,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = if (loadedInstant) 1f else imageAlpha },
                 alignment = Alignment.TopCenter,
                 contentScale = ContentScale.Crop,
-                placeholder = placeholderPainter,
-                fallback = placeholderPainter,
-                error = placeholderPainter,
-            )
-        } else {
-            Image(
-                painter = placeholderPainter,
-                contentDescription = character.name,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
+                onSuccess = { state ->
+                    if (state.result.dataSource == coil3.decode.DataSource.MEMORY_CACHE ||
+                        state.result.dataSource == coil3.decode.DataSource.MEMORY
+                    ) {
+                        loadedInstant = true
+                    } else {
+                        loadedAnimated = true
+                    }
+                },
             )
         }
 

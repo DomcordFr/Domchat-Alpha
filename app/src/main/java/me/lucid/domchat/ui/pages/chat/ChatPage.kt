@@ -979,7 +979,7 @@ fun ChatPage(
         }
     }
 
-    // Crisp single haptic when opening the side menu (works for both button tap and edge swipe)
+    // Crisp single haptic when opening or closing the side menu (button tap, swipe, backdrop tap, or back press)
     val drawerHaptics = rememberPremiumHaptics(enabled = settings.displaySetting.enableUIHaptics)
     LaunchedEffect(drawerState) {
         var previousTarget = drawerState.targetValue
@@ -988,6 +988,8 @@ fun ChatPage(
             .collect { target ->
                 if (previousTarget == DrawerValue.Closed && target == DrawerValue.Open) {
                     drawerHaptics.perform(HapticPattern.Pop)
+                } else if (previousTarget == DrawerValue.Open && target == DrawerValue.Closed) {
+                    drawerHaptics.perform(HapticPattern.Tick)
                 }
                 previousTarget = target
             }

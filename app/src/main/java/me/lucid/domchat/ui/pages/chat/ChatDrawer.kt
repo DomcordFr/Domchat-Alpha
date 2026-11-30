@@ -386,7 +386,11 @@ fun ChatDrawerContent(
                                     dismissDrawerAfterSelection()
                                 }
                             },
-                            onHaptic = { haptics.perform(HapticPattern.Tick) },
+                            onHaptic = {
+                                if (presentation == ChatDrawerPresentation.PermanentPane) {
+                                    haptics.perform(HapticPattern.Tick)
+                                }
+                            },
                             icon = {
                                 Icon(
                                     imageVector = Icons.Rounded.Home,
@@ -404,7 +408,11 @@ fun ChatDrawerContent(
                                 navController.navigate(Screen.Menu)
                                 dismissDrawerAfterSelection()
                             },
-                            onHaptic = { haptics.perform(HapticPattern.Tick) },
+                            onHaptic = {
+                                if (presentation == ChatDrawerPresentation.PermanentPane) {
+                                    haptics.perform(HapticPattern.Tick)
+                                }
+                            },
                             icon = { DomChatBarChartIcon(contentDescription = null, tint = if (isDark) Color(0xFFF2F2F7) else Color.Unspecified) },
                         )
                         DomChatDrawerQuickAction(
@@ -415,7 +423,11 @@ fun ChatDrawerContent(
                                 navController.navigate(Screen.SettingJanitor())
                                 dismissDrawerAfterSelection()
                             },
-                            onHaptic = { haptics.perform(HapticPattern.Tick) },
+                            onHaptic = {
+                                if (presentation == ChatDrawerPresentation.PermanentPane) {
+                                    haptics.perform(HapticPattern.Tick)
+                                }
+                            },
                             icon = {
                                 Image(
                                     painter = painterResource(id = R.drawable.janitorai_logo),
@@ -433,7 +445,11 @@ fun ChatDrawerContent(
                                 navController.navigate(Screen.CharacterHub)
                                 dismissDrawerAfterSelection()
                             },
-                            onHaptic = { haptics.perform(HapticPattern.Tick) },
+                            onHaptic = {
+                                if (presentation == ChatDrawerPresentation.PermanentPane) {
+                                    haptics.perform(HapticPattern.Tick)
+                                }
+                            },
                             icon = {
                                 Icon(
                                     imageVector = Icons.Rounded.Group,
@@ -474,7 +490,9 @@ fun ChatDrawerContent(
                                     specularBrush = if (isDark) LiquidGlassTokens.SpecularBorderSubtle else LiquidGlassTokens.LightSpecularBorder,
                                 )
                                 .clickable {
-                                    haptics.perform(HapticPattern.Pop)
+                                    if (presentation == ChatDrawerPresentation.PermanentPane) {
+                                        haptics.perform(HapticPattern.Pop)
+                                    }
                                     // Await drawer close animation completion before opening the
                                     // assistant picker so drawer sliding and sheet loading do not
                                     // fight on the UI thread.

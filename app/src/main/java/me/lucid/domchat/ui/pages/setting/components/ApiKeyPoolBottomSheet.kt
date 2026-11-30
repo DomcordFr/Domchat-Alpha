@@ -164,7 +164,7 @@ fun ApiKeyPoolBottomSheet(
 
                     IconButton(
                         onClick = {
-                            haptics.perform(HapticPattern.Pop)
+                            // Single open haptic is handled by DomChatInWindowBottomSheet inside ApiKeyEditDialog
                             showAddDialog = true
                         }
                     ) {
