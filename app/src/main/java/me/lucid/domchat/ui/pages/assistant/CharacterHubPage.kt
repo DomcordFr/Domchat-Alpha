@@ -1586,9 +1586,8 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                 }
             },
             onOpenCreator = { creatorName ->
-                inspectingAssistant = null
                 scope.launch {
-                    delay(120)
+                    delay(180)
                     navController.navigate(Screen.SettingJanitor(initialCreatorName = creatorName))
                 }
             },
@@ -2344,10 +2343,12 @@ fun CharacterInspectorSheet(
                     if (!assistant.creator.isNullOrBlank()) {
                         Spacer(modifier = Modifier.height(8.dp))
                         val creatorName = assistant.creator.trim()
+                        val sheetDismissForCreator = LocalSheetDismiss.current
                         Surface(
                             onClick = {
                                 haptics.perform(HapticPattern.Pop)
                                 onOpenCreator(creatorName)
+                                sheetDismissForCreator?.invoke() ?: onDismiss()
                             },
                             shape = RoundedCornerShape(10.dp),
                             color = cardBgColor,
@@ -2859,57 +2860,17 @@ fun CharacterInspectorSheet(
                         }
                     }
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(cardBgColor)
-                            .border(0.5.dp, cardBorderColor, RoundedCornerShape(14.dp))
-                            .padding(4.dp)
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        tabTitles.forEachIndexed { index, title ->
-                            val isSelected = selectedTab == index
-                            val tabShape = RoundedCornerShape(10.dp)
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(tabShape)
-                                    .background(
-                                        if (isSelected) {
-                                            Color(0xFF000000)
-                                        } else Color.Transparent
-                                    )
-                                    .then(
-                                        if (isSelected) {
-                                            Modifier.border(
-                                                0.5.dp,
-                                                me.lucid.domchat.ui.theme.LiquidGlassTokens.SpecularBorderBrush,
-                                                tabShape,
-                                            )
-                                        } else Modifier
-                                    )
-                                    .clickable {
-                                        if (selectedTab != index) {
-                                            haptics.perform(HapticPattern.Tick)
-                                            selectedTab = index
-                                        }
-                                    }
-                                    .padding(horizontal = 4.dp, vertical = 9.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = title,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) contentTextColor else contentTextColor.copy(alpha = 0.6f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
+                    me.lucid.domchat.ui.motion.LiquidGlassSegmentedTabs(
+                        tabs = tabTitles,
+                        selectedIndex = selectedTab,
+                        onSelect = { selectedTab = it },
+                        height = 42.dp,
+                        fontSize = 13.sp,
+                        containerCornerRadius = 14.dp,
+                        thumbCornerRadius = 10.dp,
+                        containerColor = cardBgColor,
+                        thumbColor = Color(0xFF000000),
+                    )
 
                     Spacer(modifier = Modifier.height(14.dp))
 

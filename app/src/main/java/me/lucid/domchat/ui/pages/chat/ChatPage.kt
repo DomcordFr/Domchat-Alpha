@@ -979,6 +979,20 @@ fun ChatPage(
         }
     }
 
+    // Crisp single haptic when opening the side menu (works for both button tap and edge swipe)
+    val drawerHaptics = rememberPremiumHaptics(enabled = settings.displaySetting.enableUIHaptics)
+    LaunchedEffect(drawerState) {
+        var previousTarget = drawerState.targetValue
+        snapshotFlow { drawerState.targetValue }
+            .distinctUntilChanged()
+            .collect { target ->
+                if (previousTarget == DrawerValue.Closed && target == DrawerValue.Open) {
+                    drawerHaptics.perform(HapticPattern.Pop)
+                }
+                previousTarget = target
+            }
+    }
+
     val windowSize = currentWindowDpSize()
     val useWideLayout = shouldUseWideChatLayout(windowSize.width, windowSize.height)
     val wideDrawerExpandedWidth = 336.dp
@@ -4260,8 +4274,10 @@ private fun ChatToolbar(
                 vm.updateConversationAssistant(updated)
             },
             onOpenCreator = { creatorName ->
-                showCharacterNotesSheet = false
-                navController.navigate(Screen.SettingJanitor(initialCreatorName = creatorName))
+                scope.launch {
+                    delay(180)
+                    navController.navigate(Screen.SettingJanitor(initialCreatorName = creatorName))
+                }
             }
         )
     }

@@ -2120,57 +2120,18 @@ private fun JanitorCharacterInspectorSheet(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // 3 Inspection Tabs (Notes, Personality, Greetings)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(cardContainerColor)
-                            .border(0.5.dp, cardBorderColor, RoundedCornerShape(14.dp))
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        sheetTabTitles.forEachIndexed { index, title ->
-                            val isSelected = sheetSelectedTab == index
-                            val tabShape = RoundedCornerShape(10.dp)
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(tabShape)
-                                    .background(
-                                        if (isSelected) {
-                                            Color(0xFF000000)
-                                        } else Color.Transparent
-                                    )
-                                    .then(
-                                        if (isSelected) {
-                                            Modifier.border(
-                                                0.5.dp,
-                                                LiquidGlassTokens.SpecularBorderBrush,
-                                                tabShape,
-                                            )
-                                        } else Modifier
-                                    )
-                                    .clickable {
-                                        if (sheetSelectedTab != index) {
-                                            haptics.perform(HapticPattern.Tick)
-                                            sheetSelectedTab = index
-                                        }
-                                    }
-                                    .padding(horizontal = 4.dp, vertical = 9.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = title,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) contentTextColor else contentTextColor.copy(alpha = 0.6f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
+                    // 3 Inspection Tabs (Notes, Personality, Greetings) with spring-gliding glass pill
+                    me.lucid.domchat.ui.motion.LiquidGlassSegmentedTabs(
+                        tabs = sheetTabTitles,
+                        selectedIndex = sheetSelectedTab,
+                        onSelect = { sheetSelectedTab = it },
+                        height = 42.dp,
+                        fontSize = 13.sp,
+                        containerCornerRadius = 14.dp,
+                        thumbCornerRadius = 10.dp,
+                        containerColor = cardContainerColor,
+                        thumbColor = Color(0xFF000000),
+                    )
 
                     val minTabFloorDp = with(LocalDensity.current) {
                         if (!isExtractLoading && sheetScrollState.value > 0 && sheetViewportHeightPx > 0) {
