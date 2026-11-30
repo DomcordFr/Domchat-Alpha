@@ -825,9 +825,29 @@ fun SettingJanitorPage(initialCreatorName: String? = null) {
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
     ) { innerPadding ->
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Stationary gliding tab bar — stays pinned in place at the exact same top position while only content below animates
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = innerPadding.calculateTopPadding() + 28.dp,
+                        bottom = 14.dp,
+                    ),
+            ) {
+                JanitorHubMainTabBar(
+                    selectedTab = hubTab,
+                    onSelectTab = { hubTab = it },
+                )
+            }
+
         AnimatedContent(
             targetState = hubTab,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
             transitionSpec = {
                 val forward = targetState > initialState
                 (slideInHorizontally(spring(dampingRatio = 0.86f, stiffness = 360f)) { if (forward) it / 3 else -it / 3 } + fadeIn(tween(180))) togetherWith
@@ -852,7 +872,7 @@ fun SettingJanitorPage(initialCreatorName: String? = null) {
                             .fillMaxSize()
                             .settingsEdgeBlur(
                                 gridState = botsGridState,
-                                topInsetDp = innerPadding.calculateTopPadding(),
+                                topInsetDp = 0.dp,
                             )
                             .fadeEdges(
                                 topProgress = { botsTopFadeState.value },
@@ -862,13 +882,13 @@ fun SettingJanitorPage(initialCreatorName: String? = null) {
                         contentPadding = PaddingValues(
                             start = 16.dp,
                             end = 16.dp,
-                            top = innerPadding.calculateTopPadding() + 28.dp,
+                            top = 16.dp,
                             bottom = 120.dp + innerPadding.calculateBottomPadding(),
                         ),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                // Unified non-sticky header: 3 Hub Tabs -> Search Bar -> Feed/Sort/Filter controls
+                // Search Bar -> Feed/Sort/Filter controls
                 item(
                     span = { GridItemSpan(maxLineSpan) },
                     key = "bots_unified_header",
@@ -876,13 +896,6 @@ fun SettingJanitorPage(initialCreatorName: String? = null) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        JanitorHubMainTabBar(
-                            selectedTab = hubTab,
-                            onSelectTab = { hubTab = it },
-                        )
-
-                        Spacer(modifier = Modifier.height(22.dp))
-
                         // Search bar (full width, text queries and Janitor bot URLs)
                         OutlinedTextField(
                             value = searchQuery,
@@ -1272,7 +1285,7 @@ fun SettingJanitorPage(initialCreatorName: String? = null) {
                     JanitorCreatorsTab(
                         hubTab = hubTab,
                         onSelectHubTab = { hubTab = it },
-                        topPadding = innerPadding.calculateTopPadding(),
+                        topPadding = 16.dp,
                         bottomPadding = innerPadding.calculateBottomPadding(),
                         httpClient = httpClient,
                         baseUrl = JANITOR_BASE_URL,
@@ -1288,7 +1301,7 @@ fun SettingJanitorPage(initialCreatorName: String? = null) {
                     JanitorFollowingTab(
                         hubTab = hubTab,
                         onSelectHubTab = { hubTab = it },
-                        topPadding = innerPadding.calculateTopPadding(),
+                        topPadding = 16.dp,
                         bottomPadding = innerPadding.calculateBottomPadding(),
                         httpClient = httpClient,
                         baseUrl = JANITOR_BASE_URL,
@@ -1304,6 +1317,7 @@ fun SettingJanitorPage(initialCreatorName: String? = null) {
                     )
                 }
             }
+        }
         }
     }
 

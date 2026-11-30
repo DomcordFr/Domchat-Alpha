@@ -237,7 +237,9 @@ internal fun JanitorHubMainTabBar(
         onSelect = onSelectTab,
         modifier = modifier,
         height = 42.dp,
-        fontSize = 12.5.sp,
+        fontSize = 13.sp,
+        containerCornerRadius = 14.dp,
+        thumbCornerRadius = 10.dp,
     )
 }
 
@@ -989,25 +991,19 @@ internal fun JanitorCreatorsTab(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .settingsEdgeBlur(listState = listState, topInsetDp = topPadding)
-                .fadeEdges(topProgress = topFade, fadeHeight = 96f),
+                .settingsEdgeBlur(listState = listState, topInsetDp = 0.dp)
+                .fadeEdges(topProgress = topFade, fadeHeight = 96f, edgeColor = Color(0xFF000000)),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = topPadding + 28.dp,
+                top = topPadding,
                 bottom = bottomPadding + 120.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Unified non-sticky header: 3 Hub Tabs -> Search Bar -> Browse | Blocked sub-tabs
+            // Search Bar -> Browse | Blocked sub-tabs
             item(key = "creators_unified_header") {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    JanitorHubMainTabBar(
-                        selectedTab = hubTab,
-                        onSelectTab = onSelectHubTab,
-                    )
-                    Spacer(Modifier.height(22.dp))
-
                     OutlinedTextField(
                         value = creatorSearch,
                         onValueChange = { creatorSearch = it },
@@ -1447,25 +1443,19 @@ internal fun JanitorFollowingTab(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .settingsEdgeBlur(listState = listState, topInsetDp = topPadding)
-                .fadeEdges(topProgress = topFade, fadeHeight = 96f),
+                .settingsEdgeBlur(listState = listState, topInsetDp = 0.dp)
+                .fadeEdges(topProgress = topFade, fadeHeight = 96f, edgeColor = Color(0xFF000000)),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = topPadding + 28.dp,
+                top = topPadding,
                 bottom = bottomPadding + 120.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Unified non-sticky header: 3 Hub Tabs -> Search Bar -> Followed count badge
+            // Search Bar -> Followed count badge
             item(key = "following_unified_header") {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    JanitorHubMainTabBar(
-                        selectedTab = hubTab,
-                        onSelectTab = onSelectHubTab,
-                    )
-                    Spacer(Modifier.height(22.dp))
-
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
