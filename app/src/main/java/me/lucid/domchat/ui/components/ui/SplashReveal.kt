@@ -52,9 +52,11 @@ import me.lucid.domchat.ui.theme.LiquidGlassTokens
  *   (no jarring fake chat skeletons).
  */
 @Composable
-fun SplashRevealOverlay() {
+fun SplashRevealOverlay(allowColdStartReveal: Boolean = true) {
     val motionPolicy = LocalMotionPolicy.current
-    var visible by remember { mutableStateOf(true) }
+    var visible by remember {
+        mutableStateOf(allowColdStartReveal && !motionPolicy.reduceMotion && !SplashShown.once)
+    }
 
     val overlayAlpha = remember { Animatable(1f) }
     val logoAlpha = remember { Animatable(0f) }
@@ -67,6 +69,11 @@ fun SplashRevealOverlay() {
     val wordmarkOffsetY = remember { Animatable(14f) }
 
     LaunchedEffect(Unit) {
+        if (!allowColdStartReveal) {
+            SplashShown.once = true
+            visible = false
+            return@LaunchedEffect
+        }
         if (motionPolicy.reduceMotion || SplashShown.once) {
             visible = false
             return@LaunchedEffect

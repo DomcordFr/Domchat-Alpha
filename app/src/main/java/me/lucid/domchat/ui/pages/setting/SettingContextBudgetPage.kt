@@ -126,6 +126,7 @@ fun SettingContextBudgetPage(vm: SettingVM = koinViewModel()) {
 
     var isDraggingContextSlider by remember { mutableStateOf(false) }
     var isDraggingResponseSlider by remember { mutableStateOf(false) }
+    var graphReleaseTrigger by remember { mutableIntStateOf(0) }
 
     val systemPercent = (100 - historyPercent - memoryPercent).coerceAtLeast(10)
 
@@ -276,10 +277,10 @@ fun SettingContextBudgetPage(vm: SettingVM = koinViewModel()) {
                                     Color(0xFFF59E0B) to displayMemoryTokensFloat,
                                 )
                             },
-                            triggerKey = maxContextTokens,
-                            height = 24.dp,
+                            triggerKey = graphReleaseTrigger,
+                            height = 44.dp,
                             modifier = Modifier.specularSweepOnTrigger(
-                                triggerKey = maxContextTokens,
+                                triggerKey = graphReleaseTrigger,
                                 peakAlpha = 0.24f,
                                 durationMs = 760,
                             ),
@@ -439,6 +440,7 @@ fun SettingContextBudgetPage(vm: SettingVM = koinViewModel()) {
                                                         haptics.perform(HapticPattern.Tick)
                                                         isDraggingContextSlider = false
                                                         maxContextTokens = tokens
+                                                        graphReleaseTrigger++
                                                         persist(newMaxContext = tokens)
                                                     }
                                                     .padding(vertical = 10.dp),
@@ -486,6 +488,7 @@ fun SettingContextBudgetPage(vm: SettingVM = koinViewModel()) {
                             },
                             onValueChangeFinished = {
                                 isDraggingContextSlider = false
+                                graphReleaseTrigger++
                                 haptics.perform(HapticPattern.Tick)
                                 persist(newMaxContext = maxContextTokens)
                             },
@@ -534,6 +537,7 @@ fun SettingContextBudgetPage(vm: SettingVM = koinViewModel()) {
                                 }
                             },
                             onValueChangeFinished = {
+                                graphReleaseTrigger++
                                 haptics.perform(HapticPattern.Tick)
                                 persist(newHistoryPercent = historyPercent)
                             },
@@ -553,6 +557,7 @@ fun SettingContextBudgetPage(vm: SettingVM = koinViewModel()) {
                                 }
                             },
                             onValueChangeFinished = {
+                                graphReleaseTrigger++
                                 haptics.perform(HapticPattern.Tick)
                                 persist(newMemoryPercent = memoryPercent)
                             },
@@ -628,6 +633,7 @@ fun SettingContextBudgetPage(vm: SettingVM = koinViewModel()) {
                             },
                             onValueChangeFinished = {
                                 isDraggingResponseSlider = false
+                                graphReleaseTrigger++
                                 haptics.perform(HapticPattern.Tick)
                                 persist(newMaxResponse = maxResponseTokens)
                             },
@@ -738,6 +744,7 @@ fun SettingContextBudgetPage(vm: SettingVM = koinViewModel()) {
                                     compactionThreshold = it.roundToInt().coerceIn(50, 95)
                                 },
                                 onValueChangeFinished = {
+                                    graphReleaseTrigger++
                                     haptics.perform(HapticPattern.Tick)
                                     persist(newCompactionThreshold = compactionThreshold)
                                 },

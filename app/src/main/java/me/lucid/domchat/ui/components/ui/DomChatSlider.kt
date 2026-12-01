@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -62,9 +63,17 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import kotlinx.coroutines.isActive
+import me.lucid.domchat.data.model.LiquidGlassMode
 import me.lucid.domchat.ui.hooks.HapticPattern
 import me.lucid.domchat.ui.hooks.rememberPremiumHaptics
 import me.lucid.domchat.ui.theme.LiquidGlassTokens
+import me.lucid.domchat.ui.theme.liquidGlassSurface
+
+/**
+ * When true, [DomChatSlider] and [LivingLiquidBudgetBar] render their unfilled vessel with
+ * translucent Liquid Glass refraction/sheen instead of a solid AMOLED black container.
+ */
+val LocalLiquidGlassSlider = compositionLocalOf { false }
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -159,6 +168,7 @@ fun DomChatSlider(
     thumbColorOverride: Color? = null,
     label: String? = null,
     valueText: String? = null,
+    glassSurface: Boolean = LocalLiquidGlassSlider.current,
 ) {
     val haptics = rememberPremiumHaptics()
 
@@ -363,6 +373,25 @@ fun DomChatSlider(
                 }
             },
     ) {
+        val containerModifier = if (glassSurface) {
+            Modifier.liquidGlassSurface(
+                shape = tankShape,
+                borderWidth = if (isDragging) 1.0.dp else 0.65.dp,
+                specularBrush = if (isDragging) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
+                fillColor = Color.White.copy(alpha = 0.06f),
+                glassMode = LiquidGlassMode.BALANCED_BLEND,
+                isFloatingControl = true,
+            )
+        } else {
+            Modifier
+                .background(Color(0xFF000000).copy(alpha = 0.78f))
+                .border(
+                    width = if (isDragging) 0.9.dp else 0.5.dp,
+                    brush = if (isDragging) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
+                    shape = tankShape,
+                )
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -372,12 +401,7 @@ fun DomChatSlider(
                     scaleY = 1f + 0.12f * liftProgress
                 }
                 .clip(tankShape)
-                .background(Color(0xFF000000).copy(alpha = 0.78f))
-                .border(
-                    width = if (isDragging) 0.9.dp else 0.5.dp,
-                    brush = if (isDragging) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
-                    shape = tankShape,
-                )
+                .then(containerModifier)
                 .pointerInput(enabled) {
                     if (!enabled) return@pointerInput
                     val touchSlop = viewConfiguration.touchSlop
@@ -819,7 +843,8 @@ fun LivingLiquidBudgetBar(
     segments: List<Pair<Color, Float>>,
     triggerKey: Any? = null,
     modifier: Modifier = Modifier,
-    height: Dp = 26.dp,
+    height: Dp = 42.dp,
+    glassSurface: Boolean = LocalLiquidGlassSlider.current,
 ) {
     val totalWeight = segments.sumOf { it.second.toDouble() }.toFloat().coerceAtLeast(1f)
     val fracs = remember(segments) {
@@ -879,14 +904,28 @@ fun LivingLiquidBudgetBar(
         }
     }
 
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(15.dp)
+    val barContainerModifier = if (glassSurface) {
+        Modifier.liquidGlassSurface(
+            shape = shape,
+            borderWidth = 0.65.dp,
+            specularBrush = LiquidGlassTokens.SpecularBorderSubtle,
+            fillColor = Color.White.copy(alpha = 0.06f),
+            glassMode = LiquidGlassMode.BALANCED_BLEND,
+            isFloatingControl = true,
+        )
+    } else {
+        Modifier
+            .background(Color(0xFF000000))
+            .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, shape)
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
             .clip(shape)
-            .background(Color(0xFF000000))
-            .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, shape),
+            .then(barContainerModifier),
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             @Suppress("UNUSED_EXPRESSION")

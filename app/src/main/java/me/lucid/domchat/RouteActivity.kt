@@ -322,9 +322,11 @@ class RouteActivity : ComponentActivity() {
     private var initialChatScreen by mutableStateOf<Screen.Chat?>(null)
     private var hasSuccessfulReplyBeforeSetup by mutableStateOf<Boolean?>(null)
     private var lastNavigatedChatId: String? = null
+    private var allowColdStartSplash by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        allowColdStartSplash = savedInstanceState == null
         try {
             enableEdgeToEdge()
             androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -1306,8 +1308,8 @@ class RouteActivity : ComponentActivity() {
                 }
                 // Toast host must be last so it renders on top of all content
                 AppToasterHost(state = toastState)
-                // Brand splash sits above everything and fades itself out on start.
-                SplashRevealOverlay()
+                // Brand splash sits above everything and fades itself out on cold start.
+                SplashRevealOverlay(allowColdStartReveal = allowColdStartSplash)
                 }
             }
         }

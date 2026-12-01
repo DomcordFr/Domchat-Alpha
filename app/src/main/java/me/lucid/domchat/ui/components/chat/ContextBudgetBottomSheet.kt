@@ -44,6 +44,7 @@ import androidx.compose.material3.SliderDefaults
 import me.lucid.domchat.ui.components.ui.DomChatGlassSwitch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -68,7 +69,9 @@ import me.lucid.domchat.ui.theme.liquidGlassSurface
 import me.lucid.domchat.ui.modifier.domChatBlurEffect
 import me.lucid.domchat.ui.components.ui.DomChatSlider
 import me.lucid.domchat.ui.components.ui.LivingLiquidBudgetBar
+import me.lucid.domchat.ui.components.ui.LocalLiquidGlassSlider
 import me.lucid.domchat.ui.components.ui.DomChatGlassPillButton
+import me.lucid.domchat.ui.motion.specularSweepOnTrigger
 import me.lucid.domchat.ui.modifier.domChatCardContainerColor
 import me.lucid.domchat.ui.modifier.domChatSheetContainerColor
 
@@ -107,6 +110,7 @@ fun ContextBudgetBottomSheet(
     var autoPrune by remember { mutableStateOf(initialBudget.autoPruneOverflow) }
     var enableCompaction by remember { mutableStateOf(initialBudget.enableCompaction) }
     var compactionThreshold by remember { mutableIntStateOf(initialBudget.compactionThresholdPercent) }
+    var graphReleaseTrigger by remember { mutableIntStateOf(0) }
 
     fun commitChanges() {
         val newConfig = ContextBudgetConfig(
@@ -160,6 +164,7 @@ fun ContextBudgetBottomSheet(
         },
         shape = sheetShape,
     ) {
+        CompositionLocalProvider(LocalLiquidGlassSlider provides true) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -240,8 +245,13 @@ fun ContextBudgetBottomSheet(
                                     Color(0xFF8B5CF6) to memoryPercent.toFloat(),
                                 )
                             },
-                            triggerKey = maxContextTokens,
-                            height = 24.dp,
+                            triggerKey = graphReleaseTrigger,
+                            height = 42.dp,
+                            modifier = Modifier.specularSweepOnTrigger(
+                                triggerKey = graphReleaseTrigger,
+                                peakAlpha = 0.24f,
+                                durationMs = 760,
+                            ),
                         )
 
                         // Legend
@@ -287,6 +297,7 @@ fun ContextBudgetBottomSheet(
                                     onValueChange = { index: Float ->
                                         maxContextTokens = contextSteps[index.toInt().coerceIn(0, contextSteps.lastIndex)]
                                     },
+                                    onValueChangeFinished = { graphReleaseTrigger++ },
                                     valueRange = 0f..7f,
                                     steps = 6,
                                     label = "Target Context Window Size",
@@ -318,6 +329,7 @@ fun ContextBudgetBottomSheet(
                                 DomChatSlider(
                                     value = maxResponseTokens.toFloat(),
                                     onValueChange = { newVal: Float -> maxResponseTokens = newVal.toInt() },
+                                    onValueChangeFinished = { graphReleaseTrigger++ },
                                     valueRange = 1024f..16384f,
                                     steps = 14,
                                     label = "Max Response Output Tokens",
@@ -353,6 +365,7 @@ fun ContextBudgetBottomSheet(
                                         // Auto adjust history so sum is ~100
                                         historyPercent = (100 - systemPercent - memoryPercent).coerceIn(20, 85)
                                     },
+                                    onValueChangeFinished = { graphReleaseTrigger++ },
                                     valueRange = 10f..45f,
                                     activeTrackColorOverride = Color(0xFF3B82F6),
                                     label = "Character & System Prompt Budget",
@@ -387,6 +400,7 @@ fun ContextBudgetBottomSheet(
                                         historyPercent = newVal.toInt()
                                         memoryPercent = (100 - systemPercent - historyPercent).coerceIn(5, 40)
                                     },
+                                    onValueChangeFinished = { graphReleaseTrigger++ },
                                     valueRange = 30f..85f,
                                     activeTrackColorOverride = Color(0xFF10B981),
                                     label = "Chat Message History Budget",
@@ -421,6 +435,7 @@ fun ContextBudgetBottomSheet(
                                         memoryPercent = newVal.toInt()
                                         historyPercent = (100 - systemPercent - memoryPercent).coerceIn(20, 85)
                                     },
+                                    onValueChangeFinished = { graphReleaseTrigger++ },
                                     valueRange = 5f..35f,
                                     activeTrackColorOverride = Color(0xFF8B5CF6),
                                     label = "Lorebook & Memory (RAG) Budget",
@@ -533,6 +548,7 @@ fun ContextBudgetBottomSheet(
                                             onValueChange = { newVal: Float ->
                                                 compactionThreshold = newVal.toInt().coerceIn(50, 95)
                                             },
+                                            onValueChangeFinished = { graphReleaseTrigger++ },
                                             valueRange = 50f..95f,
                                             steps = 44,
                                             label = "Compaction Threshold",
@@ -562,6 +578,7 @@ fun ContextBudgetBottomSheet(
                                     autoPrune = true
                                     enableCompaction = false
                                     compactionThreshold = 75
+                                    graphReleaseTrigger++
                                 }
                             )
                         }
@@ -570,6 +587,7 @@ fun ContextBudgetBottomSheet(
 
                 Spacer(modifier = Modifier.height(30.dp))
             }
+        }
         }
     }
 }

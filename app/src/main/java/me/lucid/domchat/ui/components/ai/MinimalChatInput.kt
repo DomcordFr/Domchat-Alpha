@@ -157,6 +157,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -244,6 +245,7 @@ import me.lucid.domchat.ui.components.ui.permission.rememberPermissionState
 import me.lucid.domchat.ui.theme.AppShapes
 import me.lucid.domchat.ui.theme.AppSize
 import me.lucid.domchat.ui.theme.LocalDarkMode
+import me.lucid.domchat.ui.components.ui.LocalLiquidGlassSlider
 import me.lucid.domchat.ui.context.LocalToaster
 import me.lucid.domchat.ui.context.LocalSTTState
 import me.lucid.domchat.ui.hooks.ChatInputState
@@ -1917,6 +1919,7 @@ fun MinimalChatInput(
         )
     }
 
+    CompositionLocalProvider(LocalLiquidGlassSlider provides true) {
     if (showTextStylingDialog) {
         val currentRules = settings.displaySetting.rpStyleRules
         var expandedIndex by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -2577,219 +2580,93 @@ fun MinimalChatInput(
                         .fadeEdges(fadeTop = canScrollUp, fadeBottom = canScrollDown, fadeHeight = 36f)
                         .verticalScroll(samplerScrollState)
                         .padding(top = 8.dp, bottom = 36.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
 
                 // Temperature
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = Color.Transparent,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .liquidGlassSurface(
-                            shape = RoundedCornerShape(16.dp),
-                            fillColor = Color(0xFF000000).copy(alpha = 0.40f),
-                            borderWidth = 0.5.dp,
-                            specularBrush = LiquidGlassTokens.SpecularBorderSubtle
-                        )
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        DomChatSlider(
-                            value = tempDraft,
-                            onValueChange = {
-                                if (kotlin.math.abs(it - tempDraft) >= 0.05f) haptics.perform(HapticPattern.Tick)
-                                tempDraft = it
-                            },
-                            valueRange = 0.0f..2.0f,
-                            label = "Temperature",
-                            valueText = String.format(java.util.Locale.US, "%.2f", tempDraft),
-                        )
-                    }
-                }
+                DomChatSlider(
+                    value = tempDraft,
+                    onValueChange = {
+                        if (kotlin.math.abs(it - tempDraft) >= 0.05f) haptics.perform(HapticPattern.Tick)
+                        tempDraft = it
+                    },
+                    valueRange = 0.0f..2.0f,
+                    label = "Temperature",
+                    valueText = String.format(java.util.Locale.US, "%.2f", tempDraft),
+                )
 
                 // Top-K (continuous track without dot ticks)
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = Color.Transparent,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .liquidGlassSurface(
-                            shape = RoundedCornerShape(16.dp),
-                            fillColor = Color(0xFF000000).copy(alpha = 0.40f),
-                            borderWidth = 0.5.dp,
-                            specularBrush = LiquidGlassTokens.SpecularBorderSubtle
-                        )
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val topKInt = topKDraft.toInt()
-                        DomChatSlider(
-                            value = topKDraft,
-                            onValueChange = {
-                                if (it.toInt() != topKDraft.toInt()) haptics.perform(HapticPattern.Tick)
-                                topKDraft = it
-                            },
-                            valueRange = 0.0f..100.0f,
-                            label = "Top-K",
-                            valueText = if (topKInt <= 0) "Off (Default)" else "$topKInt",
-                        )
-                    }
-                }
+                val topKInt = topKDraft.toInt()
+                DomChatSlider(
+                    value = topKDraft,
+                    onValueChange = {
+                        if (it.toInt() != topKDraft.toInt()) haptics.perform(HapticPattern.Tick)
+                        topKDraft = it
+                    },
+                    valueRange = 0.0f..100.0f,
+                    label = "Top-K",
+                    valueText = if (topKInt <= 0) "Off (Default)" else "$topKInt",
+                )
 
                 // Min-P
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = Color.Transparent,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .liquidGlassSurface(
-                            shape = RoundedCornerShape(16.dp),
-                            fillColor = Color(0xFF000000).copy(alpha = 0.40f),
-                            borderWidth = 0.5.dp,
-                            specularBrush = LiquidGlassTokens.SpecularBorderSubtle
-                        )
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        DomChatSlider(
-                            value = minPDraft,
-                            onValueChange = {
-                                if (kotlin.math.abs(it - minPDraft) >= 0.05f) haptics.perform(HapticPattern.Tick)
-                                minPDraft = it
-                            },
-                            valueRange = 0.0f..1.0f,
-                            label = "Min-P Sampling",
-                            valueText = String.format(java.util.Locale.US, "%.2f", minPDraft),
-                        )
-                    }
-                }
+                DomChatSlider(
+                    value = minPDraft,
+                    onValueChange = {
+                        if (kotlin.math.abs(it - minPDraft) >= 0.05f) haptics.perform(HapticPattern.Tick)
+                        minPDraft = it
+                    },
+                    valueRange = 0.0f..1.0f,
+                    label = "Min-P Sampling",
+                    valueText = String.format(java.util.Locale.US, "%.2f", minPDraft),
+                )
 
                 // Top-P
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = Color.Transparent,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .liquidGlassSurface(
-                            shape = RoundedCornerShape(16.dp),
-                            fillColor = Color(0xFF000000).copy(alpha = 0.40f),
-                            borderWidth = 0.5.dp,
-                            specularBrush = LiquidGlassTokens.SpecularBorderSubtle
-                        )
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        DomChatSlider(
-                            value = topPDraft,
-                            onValueChange = {
-                                if (kotlin.math.abs(it - topPDraft) >= 0.05f) haptics.perform(HapticPattern.Tick)
-                                topPDraft = it
-                            },
-                            valueRange = 0.0f..1.0f,
-                            label = "Top-P",
-                            valueText = String.format(java.util.Locale.US, "%.2f", topPDraft),
-                        )
-                    }
-                }
+                DomChatSlider(
+                    value = topPDraft,
+                    onValueChange = {
+                        if (kotlin.math.abs(it - topPDraft) >= 0.05f) haptics.perform(HapticPattern.Tick)
+                        topPDraft = it
+                    },
+                    valueRange = 0.0f..1.0f,
+                    label = "Top-P",
+                    valueText = String.format(java.util.Locale.US, "%.2f", topPDraft),
+                )
 
                 // Frequency Penalty
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = Color.Transparent,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .liquidGlassSurface(
-                            shape = RoundedCornerShape(16.dp),
-                            fillColor = Color(0xFF000000).copy(alpha = 0.40f),
-                            borderWidth = 0.5.dp,
-                            specularBrush = LiquidGlassTokens.SpecularBorderSubtle
-                        )
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        DomChatSlider(
-                            value = freqDraft,
-                            onValueChange = {
-                                if (kotlin.math.abs(it - freqDraft) >= 0.1f) haptics.perform(HapticPattern.Tick)
-                                freqDraft = it
-                            },
-                            valueRange = -2.0f..2.0f,
-                            label = "Frequency Penalty",
-                            valueText = String.format(java.util.Locale.US, "%.2f", freqDraft),
-                        )
-                    }
-                }
+                DomChatSlider(
+                    value = freqDraft,
+                    onValueChange = {
+                        if (kotlin.math.abs(it - freqDraft) >= 0.1f) haptics.perform(HapticPattern.Tick)
+                        freqDraft = it
+                    },
+                    valueRange = -2.0f..2.0f,
+                    label = "Frequency Penalty",
+                    valueText = String.format(java.util.Locale.US, "%.2f", freqDraft),
+                )
 
                 // Presence Penalty
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = Color.Transparent,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .liquidGlassSurface(
-                            shape = RoundedCornerShape(16.dp),
-                            fillColor = Color(0xFF000000).copy(alpha = 0.40f),
-                            borderWidth = 0.5.dp,
-                            specularBrush = LiquidGlassTokens.SpecularBorderSubtle
-                        )
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        DomChatSlider(
-                            value = presDraft,
-                            onValueChange = {
-                                if (kotlin.math.abs(it - presDraft) >= 0.1f) haptics.perform(HapticPattern.Tick)
-                                presDraft = it
-                            },
-                            valueRange = -2.0f..2.0f,
-                            label = "Presence Penalty",
-                            valueText = String.format(java.util.Locale.US, "%.2f", presDraft),
-                        )
-                    }
-                }
+                DomChatSlider(
+                    value = presDraft,
+                    onValueChange = {
+                        if (kotlin.math.abs(it - presDraft) >= 0.1f) haptics.perform(HapticPattern.Tick)
+                        presDraft = it
+                    },
+                    valueRange = -2.0f..2.0f,
+                    label = "Presence Penalty",
+                    valueText = String.format(java.util.Locale.US, "%.2f", presDraft),
+                )
 
                 // Repetition Penalty
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = Color.Transparent,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .liquidGlassSurface(
-                            shape = RoundedCornerShape(16.dp),
-                            fillColor = Color(0xFF000000).copy(alpha = 0.40f),
-                            borderWidth = 0.5.dp,
-                            specularBrush = LiquidGlassTokens.SpecularBorderSubtle
-                        )
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        DomChatSlider(
-                            value = repDraft,
-                            onValueChange = {
-                                if (kotlin.math.abs(it - repDraft) >= 0.05f) haptics.perform(HapticPattern.Tick)
-                                repDraft = it
-                            },
-                            valueRange = 1.0f..2.0f,
-                            label = "Repetition Penalty",
-                            valueText = String.format(java.util.Locale.US, "%.2f", repDraft),
-                        )
-                    }
-                }
+                DomChatSlider(
+                    value = repDraft,
+                    onValueChange = {
+                        if (kotlin.math.abs(it - repDraft) >= 0.05f) haptics.perform(HapticPattern.Tick)
+                        repDraft = it
+                    },
+                    valueRange = 1.0f..2.0f,
+                    label = "Repetition Penalty",
+                    valueText = String.format(java.util.Locale.US, "%.2f", repDraft),
+                )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -3134,6 +3011,7 @@ fun MinimalChatInput(
                 }
             }
         }
+    }
     }
 
     if (showReasoningPicker) {
