@@ -13,7 +13,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -826,29 +830,38 @@ fun SettingJanitorPage(initialCreatorName: String? = null) {
         },
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
     ) { innerPadding ->
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Stationary gliding tab bar — stays pinned in place at the exact same top position while only content below animates
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = innerPadding.calculateTopPadding() + 28.dp,
-                        bottom = 14.dp,
-                    ),
-            ) {
-                JanitorHubMainTabBar(
-                    selectedTab = hubTab,
-                    onSelectTab = { hubTab = it },
-                )
-            }
+        val density = LocalDensity.current
+        val botsGridState = rememberLazyGridState()
+        val creatorsListState = rememberLazyListState()
+        val followingListState = rememberLazyListState()
 
+        val tabCollapseRangePx = with(density) { 84.dp.toPx() }
+        val targetTabCollapsePx by remember(hubTab) {
+            derivedStateOf {
+                val offsetPx = when (hubTab) {
+                    0 -> if (botsGridState.firstVisibleItemIndex > 0) tabCollapseRangePx else botsGridState.firstVisibleItemScrollOffset.toFloat()
+                    1 -> if (creatorsListState.firstVisibleItemIndex > 0) tabCollapseRangePx else creatorsListState.firstVisibleItemScrollOffset.toFloat()
+                    else -> if (followingListState.firstVisibleItemIndex > 0) tabCollapseRangePx else followingListState.firstVisibleItemScrollOffset.toFloat()
+                }
+                offsetPx.coerceIn(0f, tabCollapseRangePx)
+            }
+        }
+        val tabCollapsePx by animateFloatAsState(
+            targetValue = targetTabCollapsePx,
+            animationSpec = spring(dampingRatio = 0.94f, stiffness = 1200f),
+            label = "janitor_tab_collapse",
+        )
+        val tabOverlayAlpha = (1f - (tabCollapsePx / (tabCollapseRangePx * 0.85f))).coerceIn(0f, 1f)
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = innerPadding.calculateTopPadding())
+                .clipToBounds(),
+        ) {
         AnimatedContent(
             targetState = hubTab,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
+            modifier = Modifier.fillMaxSize(),
             transitionSpec = {
                 val forward = targetState > initialState
                 (slideInHorizontally(spring(dampingRatio = 0.86f, stiffness = 360f)) { if (forward) it / 3 else -it / 3 } + fadeIn(tween(180))) togetherWith
@@ -858,7 +871,6 @@ fun SettingJanitorPage(initialCreatorName: String? = null) {
         ) { currentHubTab ->
             when (currentHubTab) {
                 0 -> {
-                    val botsGridState = rememberLazyGridState()
                     val botsCanScrollBack by remember { derivedStateOf { botsGridState.canScrollBackward } }
                     val botsTopFadeState = animateFloatAsState(
                         targetValue = if (botsCanScrollBack) 1f else 0f,
@@ -883,7 +895,7 @@ fun SettingJanitorPage(initialCreatorName: String? = null) {
                         contentPadding = PaddingValues(
                             start = 16.dp,
                             end = 16.dp,
-                            top = 16.dp,
+                            top = 100.dp,
                             bottom = 120.dp + innerPadding.calculateBottomPadding(),
                         ),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -1286,7 +1298,7 @@ fun SettingJanitorPage(initialCreatorName: String? = null) {
                     JanitorCreatorsTab(
                         hubTab = hubTab,
                         onSelectHubTab = { hubTab = it },
-                        topPadding = 16.dp,
+                        topPadding = 100.dp,
                         bottomPadding = innerPadding.calculateBottomPadding(),
                         httpClient = httpClient,
                         baseUrl = JANITOR_BASE_URL,
@@ -1295,6 +1307,7 @@ fun SettingJanitorPage(initialCreatorName: String? = null) {
                         onToggleFollow = { creator -> toggleFollowCreator(creator) },
                         onUnblockCreator = { creator -> toggleBlockCreator(creator) },
                         onOpenCreatorProfile = { target -> activeCreatorProfile = target },
+                        listState = creatorsListState,
                     )
                 }
 
@@ -1302,7 +1315,7 @@ fun SettingJanitorPage(initialCreatorName: String? = null) {
                     JanitorFollowingTab(
                         hubTab = hubTab,
                         onSelectHubTab = { hubTab = it },
-                        topPadding = 16.dp,
+                        topPadding = 100.dp,
                         bottomPadding = innerPadding.calculateBottomPadding(),
                         httpClient = httpClient,
                         baseUrl = JANITOR_BASE_URL,
@@ -1315,10 +1328,30 @@ fun SettingJanitorPage(initialCreatorName: String? = null) {
                             showLatestFeedOverlay = true
                         },
                         onSelectBot = { bot -> selectedCharacter = bot },
+                        listState = followingListState,
                     )
                 }
             }
         }
+            // Collapsible main hub tab bar: stays outside AnimatedContent so horizontal tab switches never slide it,
+            // and scrolls cleanly upward off-screen above OneUITopAppBar so no frozen gap remains while browsing.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .offset { IntOffset(0, -tabCollapsePx.roundToInt()) }
+                    .graphicsLayer { alpha = tabOverlayAlpha }
+                    .padding(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 28.dp,
+                    ),
+            ) {
+                JanitorHubMainTabBar(
+                    selectedTab = hubTab,
+                    onSelectTab = { hubTab = it },
+                )
+            }
         }
     }
 

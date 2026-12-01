@@ -2256,14 +2256,6 @@ fun MinimalChatInput(
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     // Red Slider
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text("Red", style = MaterialTheme.typography.bodySmall, color = Color(0xFFFF5252), fontWeight = FontWeight.SemiBold)
-                                        Text("$draftR", style = MaterialTheme.typography.labelSmall, color = Color.White)
-                                    }
                                     DomChatSlider(
                                         value = draftR.toFloat(),
                                         onValueChange = { newR ->
@@ -2276,17 +2268,11 @@ fun MinimalChatInput(
                                         valueRange = 0f..255f,
                                         activeTrackColorOverride = Color(0xFFFF5252),
                                         thumbColorOverride = Color(0xFFFF5252),
+                                        label = "Red",
+                                        valueText = "$draftR",
                                     )
 
                                     // Green Slider
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text("Green", style = MaterialTheme.typography.bodySmall, color = Color(0xFF4CAF50), fontWeight = FontWeight.SemiBold)
-                                        Text("$draftG", style = MaterialTheme.typography.labelSmall, color = Color.White)
-                                    }
                                     DomChatSlider(
                                         value = draftG.toFloat(),
                                         onValueChange = { newG ->
@@ -2299,17 +2285,11 @@ fun MinimalChatInput(
                                         valueRange = 0f..255f,
                                         activeTrackColorOverride = Color(0xFF4CAF50),
                                         thumbColorOverride = Color(0xFF4CAF50),
+                                        label = "Green",
+                                        valueText = "$draftG",
                                     )
 
                                     // Blue Slider
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text("Blue", style = MaterialTheme.typography.bodySmall, color = Color(0xFF448AFF), fontWeight = FontWeight.SemiBold)
-                                        Text("$draftB", style = MaterialTheme.typography.labelSmall, color = Color.White)
-                                    }
                                     DomChatSlider(
                                         value = draftB.toFloat(),
                                         onValueChange = { newB ->
@@ -2322,6 +2302,8 @@ fun MinimalChatInput(
                                         valueRange = 0f..255f,
                                         activeTrackColorOverride = Color(0xFF448AFF),
                                         thumbColorOverride = Color(0xFF448AFF),
+                                        label = "Blue",
+                                        valueText = "$draftB",
                                     )
                                 }
                             }
@@ -2413,37 +2395,23 @@ fun MinimalChatInput(
                         )
                     }
 
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Fade Duration", style = MaterialTheme.typography.bodyMedium)
-                            Text("${durationDraft.toInt()} ms", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                        }
-                        DomChatSlider(
-                            value = durationDraft,
-                            onValueChange = { durationDraft = it },
-                            valueRange = 100f..1000f,
-                            steps = 17
-                        )
-                    }
+                    DomChatSlider(
+                        value = durationDraft,
+                        onValueChange = { durationDraft = it },
+                        valueRange = 100f..1000f,
+                        steps = 17,
+                        label = "Fade Duration",
+                        valueText = "${durationDraft.toInt()} ms",
+                    )
 
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Starting Opacity", style = MaterialTheme.typography.bodyMedium)
-                            Text("${(startAlphaDraft * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                        }
-                        DomChatSlider(
-                            value = startAlphaDraft,
-                            onValueChange = { startAlphaDraft = it },
-                            valueRange = 0f..0.8f,
-                            steps = 15
-                        )
-                    }
+                    DomChatSlider(
+                        value = startAlphaDraft,
+                        onValueChange = { startAlphaDraft = it },
+                        valueRange = 0f..0.8f,
+                        steps = 15,
+                        label = "Starting Opacity",
+                        valueText = "${(startAlphaDraft * 100).toInt()}%",
+                    )
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     }
@@ -2538,28 +2506,14 @@ fun MinimalChatInput(
                             cursorColor = Color.White,
                         )
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Injection Depth",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Text(
-                                text = "${depthDraft.toInt()} messages from bottom",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        DomChatSlider(
-                            value = depthDraft,
-                            onValueChange = { depthDraft = it },
-                            valueRange = 0f..10f,
-                            steps = 9
-                        )
-                    }
+                    DomChatSlider(
+                        value = depthDraft,
+                        onValueChange = { depthDraft = it },
+                        valueRange = 0f..10f,
+                        steps = 9,
+                        label = "Injection Depth",
+                        valueText = "${depthDraft.toInt()} messages from bottom",
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End,
@@ -2643,38 +2597,15 @@ fun MinimalChatInput(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Temperature", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = Color.Transparent,
-                                modifier = Modifier.liquidGlassSurface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    fillColor = Color.Transparent,
-                                    borderWidth = 0.5.dp,
-                                    specularBrush = LiquidGlassTokens.SpecularBorderSubtle
-                                )
-                            ) {
-                                Text(
-                                    text = String.format(java.util.Locale.US, "%.2f", tempDraft),
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
                         DomChatSlider(
                             value = tempDraft,
                             onValueChange = {
                                 if (kotlin.math.abs(it - tempDraft) >= 0.05f) haptics.perform(HapticPattern.Tick)
                                 tempDraft = it
                             },
-                            valueRange = 0.0f..2.0f
+                            valueRange = 0.0f..2.0f,
+                            label = "Temperature",
+                            valueText = String.format(java.util.Locale.US, "%.2f", tempDraft),
                         )
                     }
                 }
@@ -2696,39 +2627,16 @@ fun MinimalChatInput(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Top-K", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
-                            val topKInt = topKDraft.toInt()
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = Color.Transparent,
-                                modifier = Modifier.liquidGlassSurface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    fillColor = Color.Transparent,
-                                    borderWidth = 0.5.dp,
-                                    specularBrush = LiquidGlassTokens.SpecularBorderSubtle
-                                )
-                            ) {
-                                Text(
-                                    text = if (topKInt <= 0) "Off (Default)" else "$topKInt",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
+                        val topKInt = topKDraft.toInt()
                         DomChatSlider(
                             value = topKDraft,
                             onValueChange = {
                                 if (it.toInt() != topKDraft.toInt()) haptics.perform(HapticPattern.Tick)
                                 topKDraft = it
                             },
-                            valueRange = 0.0f..100.0f
+                            valueRange = 0.0f..100.0f,
+                            label = "Top-K",
+                            valueText = if (topKInt <= 0) "Off (Default)" else "$topKInt",
                         )
                     }
                 }
@@ -2750,38 +2658,15 @@ fun MinimalChatInput(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Min-P Sampling", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = Color.Transparent,
-                                modifier = Modifier.liquidGlassSurface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    fillColor = Color.Transparent,
-                                    borderWidth = 0.5.dp,
-                                    specularBrush = LiquidGlassTokens.SpecularBorderSubtle
-                                )
-                            ) {
-                                Text(
-                                    text = String.format(java.util.Locale.US, "%.2f", minPDraft),
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
                         DomChatSlider(
                             value = minPDraft,
                             onValueChange = {
                                 if (kotlin.math.abs(it - minPDraft) >= 0.05f) haptics.perform(HapticPattern.Tick)
                                 minPDraft = it
                             },
-                            valueRange = 0.0f..1.0f
+                            valueRange = 0.0f..1.0f,
+                            label = "Min-P Sampling",
+                            valueText = String.format(java.util.Locale.US, "%.2f", minPDraft),
                         )
                     }
                 }
@@ -2803,38 +2688,15 @@ fun MinimalChatInput(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Top-P", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = Color.Transparent,
-                                modifier = Modifier.liquidGlassSurface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    fillColor = Color.Transparent,
-                                    borderWidth = 0.5.dp,
-                                    specularBrush = LiquidGlassTokens.SpecularBorderSubtle
-                                )
-                            ) {
-                                Text(
-                                    text = String.format(java.util.Locale.US, "%.2f", topPDraft),
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
                         DomChatSlider(
                             value = topPDraft,
                             onValueChange = {
                                 if (kotlin.math.abs(it - topPDraft) >= 0.05f) haptics.perform(HapticPattern.Tick)
                                 topPDraft = it
                             },
-                            valueRange = 0.0f..1.0f
+                            valueRange = 0.0f..1.0f,
+                            label = "Top-P",
+                            valueText = String.format(java.util.Locale.US, "%.2f", topPDraft),
                         )
                     }
                 }
@@ -2856,38 +2718,15 @@ fun MinimalChatInput(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Frequency Penalty", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = Color.Transparent,
-                                modifier = Modifier.liquidGlassSurface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    fillColor = Color.Transparent,
-                                    borderWidth = 0.5.dp,
-                                    specularBrush = LiquidGlassTokens.SpecularBorderSubtle
-                                )
-                            ) {
-                                Text(
-                                    text = String.format(java.util.Locale.US, "%.2f", freqDraft),
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
                         DomChatSlider(
                             value = freqDraft,
                             onValueChange = {
                                 if (kotlin.math.abs(it - freqDraft) >= 0.1f) haptics.perform(HapticPattern.Tick)
                                 freqDraft = it
                             },
-                            valueRange = -2.0f..2.0f
+                            valueRange = -2.0f..2.0f,
+                            label = "Frequency Penalty",
+                            valueText = String.format(java.util.Locale.US, "%.2f", freqDraft),
                         )
                     }
                 }
@@ -2909,38 +2748,15 @@ fun MinimalChatInput(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Presence Penalty", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = Color.Transparent,
-                                modifier = Modifier.liquidGlassSurface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    fillColor = Color.Transparent,
-                                    borderWidth = 0.5.dp,
-                                    specularBrush = LiquidGlassTokens.SpecularBorderSubtle
-                                )
-                            ) {
-                                Text(
-                                    text = String.format(java.util.Locale.US, "%.2f", presDraft),
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
                         DomChatSlider(
                             value = presDraft,
                             onValueChange = {
                                 if (kotlin.math.abs(it - presDraft) >= 0.1f) haptics.perform(HapticPattern.Tick)
                                 presDraft = it
                             },
-                            valueRange = -2.0f..2.0f
+                            valueRange = -2.0f..2.0f,
+                            label = "Presence Penalty",
+                            valueText = String.format(java.util.Locale.US, "%.2f", presDraft),
                         )
                     }
                 }
@@ -2962,38 +2778,15 @@ fun MinimalChatInput(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Repetition Penalty", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = Color.Transparent,
-                                modifier = Modifier.liquidGlassSurface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    fillColor = Color.Transparent,
-                                    borderWidth = 0.5.dp,
-                                    specularBrush = LiquidGlassTokens.SpecularBorderSubtle
-                                )
-                            ) {
-                                Text(
-                                    text = String.format(java.util.Locale.US, "%.2f", repDraft),
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
                         DomChatSlider(
                             value = repDraft,
                             onValueChange = {
                                 if (kotlin.math.abs(it - repDraft) >= 0.05f) haptics.perform(HapticPattern.Tick)
                                 repDraft = it
                             },
-                            valueRange = 1.0f..2.0f
+                            valueRange = 1.0f..2.0f,
+                            label = "Repetition Penalty",
+                            valueText = String.format(java.util.Locale.US, "%.2f", repDraft),
                         )
                     }
                 }
@@ -3236,24 +3029,13 @@ fun MinimalChatInput(
                     }
 
                     // Background Blur Slider
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Background Blur", style = MaterialTheme.typography.bodyMedium, color = Color.White)
-                            Text("${blurDraft.toInt()} dp", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.85f))
-                        }
-                        DomChatSlider(
-                            value = blurDraft,
-                            onValueChange = { blurDraft = it },
-                            valueRange = 0f..100f
-                        )
-                    }
+                    DomChatSlider(
+                        value = blurDraft,
+                        onValueChange = { blurDraft = it },
+                        valueRange = 0f..100f,
+                        label = "Background Blur",
+                        valueText = "${blurDraft.toInt()} dp",
+                    )
 
                     // Blur Height Reach (only when Bottom Fade)
                     AnimatedVisibility(
@@ -3261,45 +3043,23 @@ fun MinimalChatInput(
                         enter = expandVertically(spring(0.85f, 380f)) + fadeIn(tween(200)),
                         exit = shrinkVertically(spring(0.85f, 380f)) + fadeOut(tween(180))
                     ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Blur Height Reach", style = MaterialTheme.typography.bodyMedium, color = Color.White)
-                                Text("${(blurHeightFractionDraft * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.85f))
-                            }
-                            DomChatSlider(
-                                value = blurHeightFractionDraft,
-                                onValueChange = { blurHeightFractionDraft = it },
-                                valueRange = 0.05f..1.0f
-                            )
-                        }
+                        DomChatSlider(
+                            value = blurHeightFractionDraft,
+                            onValueChange = { blurHeightFractionDraft = it },
+                            valueRange = 0.05f..1.0f,
+                            label = "Blur Height Reach",
+                            valueText = "${(blurHeightFractionDraft * 100).toInt()}%",
+                        )
                     }
 
                     // Background Dim Slider
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Background Dim", style = MaterialTheme.typography.bodyMedium, color = Color.White)
-                            Text("${(dimDraft * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.85f))
-                        }
-                        DomChatSlider(
-                            value = dimDraft,
-                            onValueChange = { dimDraft = it },
-                            valueRange = 0f..0.95f
-                        )
-                    }
+                    DomChatSlider(
+                        value = dimDraft,
+                        onValueChange = { dimDraft = it },
+                        valueRange = 0f..0.95f,
+                        label = "Background Dim",
+                        valueText = "${(dimDraft * 100).toInt()}%",
+                    )
                 }
 
                 // Sticky Bottom Apply Button with top fade gradient

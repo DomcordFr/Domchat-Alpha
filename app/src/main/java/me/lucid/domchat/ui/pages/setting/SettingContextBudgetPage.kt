@@ -45,6 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import me.lucid.domchat.ui.components.ui.DomChatSlider
+import me.lucid.domchat.ui.components.ui.LivingLiquidBudgetBar
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -266,51 +267,30 @@ fun SettingContextBudgetPage(vm: SettingVM = koinViewModel()) {
                             )
                         }
 
-                        // Segmented Bar with smooth animated weights & preset switch sheen
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(16.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF000000))
-                                .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(8.dp))
-                                .specularSweepOnTrigger(
-                                    triggerKey = maxContextTokens,
-                                    peakAlpha = 0.24f,
-                                    durationMs = 760,
+                        // Living Liquid Budget Allocation Bar
+                        LivingLiquidBudgetBar(
+                            segments = remember(displaySystemTokensFloat, displayHistoryTokensFloat, displayMemoryTokensFloat) {
+                                listOf(
+                                    Color(0xFF8B5CF6) to displaySystemTokensFloat,
+                                    Color(0xFF10B981) to displayHistoryTokensFloat,
+                                    Color(0xFFF59E0B) to displayMemoryTokensFloat,
                                 )
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxSize(),
-                                horizontalArrangement = Arrangement.spacedBy(1.5.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .weight(displaySystemTokensFloat)
-                                        .fillMaxHeight()
-                                        .background(Color(0xFF8B5CF6))
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .weight(displayHistoryTokensFloat)
-                                        .fillMaxHeight()
-                                        .background(Color(0xFF10B981))
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .weight(displayMemoryTokensFloat)
-                                        .fillMaxHeight()
-                                        .background(Color(0xFFF59E0B))
-                                )
-                            }
-                        }
+                            },
+                            triggerKey = maxContextTokens,
+                            height = 24.dp,
+                            modifier = Modifier.specularSweepOnTrigger(
+                                triggerKey = maxContextTokens,
+                                peakAlpha = 0.24f,
+                                durationMs = 760,
+                            ),
+                        )
 
-                        // Clean full-width allocation breakdown rows
+                        // Clean full-width allocation breakdown rows (pure black + liquid glass)
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White.copy(alpha = 0.035f))
+                                .background(Color(0xFF000000))
                                 .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(12.dp))
                                 .padding(horizontal = 12.dp, vertical = 4.dp)
                         ) {
@@ -478,7 +458,7 @@ fun SettingContextBudgetPage(vm: SettingVM = koinViewModel()) {
                                 }
                             }
 
-                            // Gliding 2D liquid-glass active highlight overlay
+                            // Gliding 2D liquid-glass active highlight overlay (pure glass rim, zero grey fill)
                             if (pillInitialized && pillAlpha > 0.01f) {
                                 val pillWidthDp = with(density) { pillW.value.toDp() }
                                 val pillHeightDp = with(density) { pillH.value.toDp() }
@@ -488,43 +468,31 @@ fun SettingContextBudgetPage(vm: SettingVM = koinViewModel()) {
                                         .size(width = pillWidthDp, height = pillHeightDp)
                                         .graphicsLayer { alpha = pillAlpha }
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(Color.White.copy(alpha = 0.12f))
-                                        .border(1.dp, LiquidGlassTokens.SpecularBorderBrush, RoundedCornerShape(12.dp))
+                                        .border(1.25.dp, LiquidGlassTokens.SpecularBorderBrush, RoundedCornerShape(12.dp))
                                 )
                             }
                         }
 
-                        // Slider
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("Window Capacity", style = MaterialTheme.typography.bodyMedium)
-                                Text(
-                                    text = "${formatTokens(displayMaxContextTokens)} tokens",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = Color.White,
-                                )
-                            }
-                            DomChatSlider(
-                                value = animatedMaxContextFloat.coerceIn(4096f, 262144f),
-                                onValueChange = {
-                                    isDraggingContextSlider = true
-                                    val step = 4096f
-                                    val rounded = ((it / step).roundToInt() * step.toInt()).coerceIn(4096, 262144)
-                                    if (rounded != maxContextTokens) {
-                                        maxContextTokens = rounded
-                                    }
-                                },
-                                onValueChangeFinished = {
-                                    isDraggingContextSlider = false
-                                    haptics.perform(HapticPattern.Tick)
-                                    persist(newMaxContext = maxContextTokens)
-                                },
-                                valueRange = 4096f..262144f
-                            )
-                        }
+                        // Window Capacity Living Liquid Slider
+                        DomChatSlider(
+                            value = animatedMaxContextFloat.coerceIn(4096f, 262144f),
+                            onValueChange = {
+                                isDraggingContextSlider = true
+                                val step = 4096f
+                                val rounded = ((it / step).roundToInt() * step.toInt()).coerceIn(4096, 262144)
+                                if (rounded != maxContextTokens) {
+                                    maxContextTokens = rounded
+                                }
+                            },
+                            onValueChangeFinished = {
+                                isDraggingContextSlider = false
+                                haptics.perform(HapticPattern.Tick)
+                                persist(newMaxContext = maxContextTokens)
+                            },
+                            valueRange = 4096f..262144f,
+                            label = "Window Capacity",
+                            valueText = "${formatTokens(displayMaxContextTokens)} tokens",
+                        )
                     }
                 }
             }
@@ -557,70 +525,42 @@ fun SettingContextBudgetPage(vm: SettingVM = koinViewModel()) {
                         )
 
                         // Chat History
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Rounded.Chat, null, tint = Color(0xFF10B981), modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Chat History Budget", style = MaterialTheme.typography.bodyMedium)
+                        DomChatSlider(
+                            value = historyPercent.toFloat(),
+                            onValueChange = {
+                                val newHist = it.roundToInt().coerceIn(15, 80)
+                                if (newHist + memoryPercent <= 90) {
+                                    historyPercent = newHist
                                 }
-                                Text(
-                                    text = "$displayHistoryPctInt% (${formatTokens(displayHistoryTokens)} tk)",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = Color(0xFF10B981),
-                                )
-                            }
-                            DomChatSlider(
-                                value = historyPercent.toFloat(),
-                                onValueChange = {
-                                    val newHist = it.roundToInt().coerceIn(15, 80)
-                                    if (newHist + memoryPercent <= 90) {
-                                        historyPercent = newHist
-                                    }
-                                },
-                                onValueChangeFinished = {
-                                    haptics.perform(HapticPattern.Tick)
-                                    persist(newHistoryPercent = historyPercent)
-                                },
-                                valueRange = 15f..80f,
-                            )
-                        }
+                            },
+                            onValueChangeFinished = {
+                                haptics.perform(HapticPattern.Tick)
+                                persist(newHistoryPercent = historyPercent)
+                            },
+                            valueRange = 15f..80f,
+                            activeTrackColorOverride = Color(0xFF10B981),
+                            label = "Chat History Budget",
+                            valueText = "$displayHistoryPctInt% (${formatTokens(displayHistoryTokens)} tk)",
+                        )
 
                         // Memory & Lorebooks
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Rounded.AutoStories, null, tint = Color(0xFFF59E0B), modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Memory & Lorebooks", style = MaterialTheme.typography.bodyMedium)
+                        DomChatSlider(
+                            value = memoryPercent.toFloat(),
+                            onValueChange = {
+                                val newMem = it.roundToInt().coerceIn(5, 50)
+                                if (newMem + historyPercent <= 90) {
+                                    memoryPercent = newMem
                                 }
-                                Text(
-                                    text = "$displayMemoryPctInt% (${formatTokens(displayMemoryTokens)} tk)",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = Color(0xFFF59E0B),
-                                )
-                            }
-                            DomChatSlider(
-                                value = memoryPercent.toFloat(),
-                                onValueChange = {
-                                    val newMem = it.roundToInt().coerceIn(5, 50)
-                                    if (newMem + historyPercent <= 90) {
-                                        memoryPercent = newMem
-                                    }
-                                },
-                                onValueChangeFinished = {
-                                    haptics.perform(HapticPattern.Tick)
-                                    persist(newMemoryPercent = memoryPercent)
-                                },
-                                valueRange = 5f..50f,
-                            )
-                        }
+                            },
+                            onValueChangeFinished = {
+                                haptics.perform(HapticPattern.Tick)
+                                persist(newMemoryPercent = memoryPercent)
+                            },
+                            valueRange = 5f..50f,
+                            activeTrackColorOverride = Color(0xFFF59E0B),
+                            label = "Memory & Lorebooks",
+                            valueText = "$displayMemoryPctInt% (${formatTokens(displayMemoryTokens)} tk)",
+                        )
 
                         // System Prompt (automatic remaining)
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -676,36 +616,25 @@ fun SettingContextBudgetPage(vm: SettingVM = koinViewModel()) {
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                         )
 
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("Max Response Tokens", style = MaterialTheme.typography.bodyMedium)
-                                Text(
-                                    text = "${formatTokens(displayMaxResponseTokens)} tk",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = Color.White,
-                                )
-                            }
-                            DomChatSlider(
-                                value = animatedMaxResponseFloat.coerceIn(512f, 16384f),
-                                onValueChange = {
-                                    isDraggingResponseSlider = true
-                                    val step = 256f
-                                    val rounded = ((it / step).roundToInt() * step.toInt()).coerceIn(512, 16384)
-                                    if (rounded != maxResponseTokens) {
-                                        maxResponseTokens = rounded
-                                    }
-                                },
-                                onValueChangeFinished = {
-                                    isDraggingResponseSlider = false
-                                    haptics.perform(HapticPattern.Tick)
-                                    persist(newMaxResponse = maxResponseTokens)
-                                },
-                                valueRange = 512f..16384f
-                            )
-                        }
+                        DomChatSlider(
+                            value = animatedMaxResponseFloat.coerceIn(512f, 16384f),
+                            onValueChange = {
+                                isDraggingResponseSlider = true
+                                val step = 256f
+                                val rounded = ((it / step).roundToInt() * step.toInt()).coerceIn(512, 16384)
+                                if (rounded != maxResponseTokens) {
+                                    maxResponseTokens = rounded
+                                }
+                            },
+                            onValueChangeFinished = {
+                                isDraggingResponseSlider = false
+                                haptics.perform(HapticPattern.Tick)
+                                persist(newMaxResponse = maxResponseTokens)
+                            },
+                            valueRange = 512f..16384f,
+                            label = "Max Response Tokens",
+                            valueText = "${formatTokens(displayMaxResponseTokens)} tk",
+                        )
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -803,26 +732,19 @@ fun SettingContextBudgetPage(vm: SettingVM = koinViewModel()) {
                                        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 300f)
                                    ) { -it },
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("Compaction Threshold", style = MaterialTheme.typography.bodyMedium)
-                                    Text("$compactionThreshold%", style = MaterialTheme.typography.labelLarge, color = Color.White)
-                                }
-                                DomChatSlider(
-                                    value = compactionThreshold.toFloat(),
-                                    onValueChange = {
-                                        compactionThreshold = it.roundToInt().coerceIn(50, 95)
-                                    },
-                                    onValueChangeFinished = {
-                                        haptics.perform(HapticPattern.Tick)
-                                        persist(newCompactionThreshold = compactionThreshold)
-                                    },
-                                    valueRange = 50f..95f,
-                                )
-                            }
+                            DomChatSlider(
+                                value = compactionThreshold.toFloat(),
+                                onValueChange = {
+                                    compactionThreshold = it.roundToInt().coerceIn(50, 95)
+                                },
+                                onValueChangeFinished = {
+                                    haptics.perform(HapticPattern.Tick)
+                                    persist(newCompactionThreshold = compactionThreshold)
+                                },
+                                valueRange = 50f..95f,
+                                label = "Compaction Threshold",
+                                valueText = "$compactionThreshold%",
+                            )
                         }
                     }
                 }
@@ -877,8 +799,8 @@ private fun BudgetLegendRow(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .background(accentColor.copy(alpha = 0.14f))
-                    .border(0.5.dp, accentColor.copy(alpha = 0.42f), RoundedCornerShape(8.dp))
+                    .background(Color(0xFF000000))
+                    .border(0.75.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
                     .padding(horizontal = 7.dp, vertical = 2.dp),
                 contentAlignment = Alignment.Center,
             ) {

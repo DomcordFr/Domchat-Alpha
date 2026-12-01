@@ -413,38 +413,58 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
         }
     }
 
-    // Import file launcher
+    // Import file launcher (supports single or batch character card import)
     val importLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
             scope.launch {
                 try {
-                    val result = withContext(Dispatchers.IO) {
-                        AssistantExportImport.parseImport(uri, context)
+                    val imported = mutableListOf<Assistant>()
+                    val errors = mutableListOf<String>()
+                    withContext(Dispatchers.IO) {
+                        for (uri in uris) {
+                            when (val result = AssistantExportImport.parseImport(uri, context)) {
+                                is AssistantExportImport.ImportResult.Success -> {
+                                    imported.add(result.assistant)
+                                }
+                                is AssistantExportImport.ImportResult.Configurable -> {
+                                    val finalAssistant = result.exportV1?.let {
+                                        AssistantExportImport.finalizeLastChatImport(
+                                            export = it,
+                                            context = context,
+                                            importMemories = result.hasMemories,
+                                            importLorebooks = result.hasLorebooks
+                                        )
+                                    } ?: result.assistant
+                                    imported.add(finalAssistant)
+                                }
+                                is AssistantExportImport.ImportResult.Error -> {
+                                    errors.add(result.message)
+                                }
+                            }
+                        }
                     }
-                    when (result) {
-                        is AssistantExportImport.ImportResult.Success -> {
-                            vm.addAssistant(result.assistant)
-                            toaster?.show("Imported ${result.assistant.name}")
+                    if (imported.isNotEmpty()) {
+                        vm.addAssistants(imported)
+                        haptics.perform(HapticPattern.Success)
+                        val msg = if (imported.size == 1) {
+                            "Imported ${imported.first().name}"
+                        } else {
+                            "Imported ${imported.size} characters"
                         }
-                        is AssistantExportImport.ImportResult.Configurable -> {
-                            val finalAssistant = result.exportV1?.let {
-                                AssistantExportImport.finalizeLastChatImport(
-                                    export = it,
-                                    context = context,
-                                    importMemories = result.hasMemories,
-                                    importLorebooks = result.hasLorebooks
-                                )
-                            } ?: result.assistant
-                            vm.addAssistant(finalAssistant)
-                            toaster?.show("Imported ${finalAssistant.name}")
+                        toaster?.show(msg)
+                    }
+                    if (errors.isNotEmpty()) {
+                        val errMsg = if (errors.size == 1 && imported.isEmpty()) {
+                            errors.first()
+                        } else {
+                            "${errors.size} file${if (errors.size == 1) "" else "s"} failed to import"
                         }
-                        is AssistantExportImport.ImportResult.Error -> {
-                            toaster?.show(result.message, ToastType.Error)
-                        }
+                        toaster?.show(errMsg, ToastType.Error)
                     }
                 } catch (e: Exception) {
+                    if (e is CancellationException) throw e
                     toaster?.show("Import failed: ${e.message}", ToastType.Error)
                 }
             }
@@ -4366,6 +4386,7 @@ private fun CharacterActionPopover(
     onDeleteGroup: (String) -> Unit
 ) {
     if (!visible) return
+    val haptics = rememberPremiumHaptics()
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -4499,7 +4520,10 @@ private fun CharacterActionPopover(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Surface(
-                                    onClick = { isExporting = true },
+                                    onClick = {
+                                        haptics.perform(HapticPattern.Pop)
+                                        isExporting = true
+                                    },
                                     shape = RoundedCornerShape(16.dp),
                                     color = Color.Transparent,
                                     modifier = Modifier
@@ -4586,7 +4610,10 @@ private fun CharacterActionPopover(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    IconButton(onClick = { isExporting = false }) {
+                                    IconButton(onClick = {
+                                        haptics.perform(HapticPattern.Tick)
+                                        isExporting = false
+                                    }) {
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                             contentDescription = "Back",
@@ -4602,7 +4629,10 @@ private fun CharacterActionPopover(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                IconButton(onClick = onDismiss) {
+                                IconButton(onClick = {
+                                    haptics.perform(HapticPattern.Tick)
+                                    onDismiss()
+                                }) {
                                     Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White)
                                 }
                             }
@@ -4618,6 +4648,7 @@ private fun CharacterActionPopover(
                             // Option 1: SillyTavern PNG
                             Surface(
                                 onClick = {
+                                    haptics.perform(HapticPattern.Pop)
                                     onExportPng()
                                     onDismiss()
                                 },
@@ -4682,6 +4713,7 @@ private fun CharacterActionPopover(
                             // Option 2: JSON
                             Surface(
                                 onClick = {
+                                    haptics.perform(HapticPattern.Pop)
                                     onExportJson()
                                     onDismiss()
                                 },

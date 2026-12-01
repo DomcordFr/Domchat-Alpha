@@ -52,6 +52,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -916,6 +917,7 @@ internal fun JanitorCreatorsTab(
     onToggleFollow: (SavedJanitorCreator) -> Unit,
     onUnblockCreator: (SavedJanitorCreator) -> Unit,
     onOpenCreatorProfile: (JanitorProfileTarget) -> Unit,
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val haptics = rememberPremiumHaptics()
     val scope = rememberCoroutineScope()
@@ -973,7 +975,6 @@ internal fun JanitorCreatorsTab(
         fetchCreators(creatorSearch)
     }
 
-    val listState = rememberLazyListState()
     val canScrollBack by remember { derivedStateOf { listState.canScrollBackward } }
     val topFade by animateFloatAsState(if (canScrollBack) 1f else 0f, tween(200), label = "creators_top_fade")
 
@@ -1373,6 +1374,7 @@ internal fun JanitorFollowingTab(
     onOpenCreatorProfile: (JanitorProfileTarget) -> Unit,
     onOpenLatestFeed: (List<JanitorCharacter>, Boolean) -> Unit,
     onSelectBot: (JanitorCharacter) -> Unit,
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val haptics = rememberPremiumHaptics()
     var bundles by remember { mutableStateOf<List<JanitorCreatorSummary>>(emptyList()) }
@@ -1432,7 +1434,6 @@ internal fun JanitorFollowingTab(
         }
     }
 
-    val listState = rememberLazyListState()
     val canScrollBack by remember { derivedStateOf { listState.canScrollBackward } }
     val topFade by animateFloatAsState(if (canScrollBack) 1f else 0f, tween(200), label = "following_top_fade")
 
