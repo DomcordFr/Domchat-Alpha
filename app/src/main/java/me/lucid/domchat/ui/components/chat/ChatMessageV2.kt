@@ -76,6 +76,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.CallSplit
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bolt
@@ -1440,6 +1441,7 @@ fun ChatMessageTurn(
                     onEdit = { onEdit(actionTargetNode) },
                     onCopy = { context.copyMessageToClipboard(group.lastNode.currentMessage) },
                     onRegenerate = { onRegenerate(group.lastNode) },
+                    onFork = { onFork(actionTargetNode) },
                     onOpenMenu = { showActionsSheet = true },
                     onUpdate = onUpdate,
                     showRegenerate = showRegenerate,
@@ -1503,6 +1505,7 @@ fun ChatMessageTurn(
                     onAddCustomGreeting = onAddCustomGreeting,
                     onEdit = onEdit,
                     onDeleteSwipe = onDeleteSwipe,
+                    onFork = onFork,
                     modifier = modifier
                 )
             }
@@ -1583,6 +1586,7 @@ private fun UserMessageTurn(
     onEdit: () -> Unit = {},
     onCopy: () -> Unit,
     onRegenerate: () -> Unit,
+    onFork: () -> Unit = {},
     onOpenMenu: () -> Unit,
     onUpdate: (MessageNode) -> Unit,
     showRegenerate: Boolean,
@@ -1947,6 +1951,24 @@ private fun UserMessageTurn(
                     }
                 }
                 
+                // Fork button
+                Box(
+                    modifier = Modifier
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .clickable {
+                            haptics.perform(HapticPattern.Pop)
+                            onFork()
+                        }
+                        .padding(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.CallSplit,
+                        contentDescription = stringResource(R.string.create_fork),
+                        modifier = Modifier.size(16.dp),
+                        tint = Color.White
+                    )
+                }
+
                 // More options button
                 Box(
                     modifier = Modifier
@@ -2014,6 +2036,7 @@ private fun AssistantMessageTurn(
     onAddCustomGreeting: () -> Unit = {},
     onEdit: ((MessageNode) -> Unit)? = null,
     onDeleteSwipe: ((UIMessage) -> Unit)? = null,
+    onFork: (MessageNode) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isTimelineLive = loading && isLastTurn
@@ -2833,6 +2856,7 @@ private fun AssistantMessageTurn(
                     isIntroMessage = isIntroMessage,
                     onAddCustomGreeting = onAddCustomGreeting,
                     onDeleteSwipe = onDeleteSwipe,
+                    onFork = { onFork(group.lastNode) },
                 )
             }
         }

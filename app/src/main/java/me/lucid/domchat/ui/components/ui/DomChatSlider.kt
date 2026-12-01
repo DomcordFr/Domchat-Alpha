@@ -68,17 +68,17 @@ import me.lucid.domchat.ui.hooks.HapticPattern
 import me.lucid.domchat.ui.hooks.rememberPremiumHaptics
 import me.lucid.domchat.ui.theme.LiquidGlassTokens
 import me.lucid.domchat.ui.theme.liquidGlassSurface
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * When true, [DomChatSlider] and [LivingLiquidBudgetBar] render their unfilled vessel with
  * translucent Liquid Glass refraction/sheen instead of a solid AMOLED black container.
  */
 val LocalLiquidGlassSlider = compositionLocalOf { false }
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.roundToInt
-import kotlin.math.sin
 
 private data class LiquidParticle(
     var x: Float,

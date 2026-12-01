@@ -103,6 +103,7 @@ fun ColumnScope.ChatMessageActionButtons(
     isIntroMessage: Boolean = false,
     onAddCustomGreeting: (() -> Unit)? = null,
     onDeleteSwipe: ((UIMessage) -> Unit)? = null,
+    onFork: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val settings = LocalSettings.current
@@ -210,6 +211,26 @@ fun ColumnScope.ChatMessageActionButtons(
                 onUpdate = onUpdate,
                 onGenerateAlternate = if (isIntroMessage) onAddCustomGreeting else if (showRegenerate) onRegenerate else null,
                 onDeleteSwipe = if (!isIntroMessage) onDeleteSwipe else null,
+            )
+        }
+
+        if (onFork != null) {
+            val forkHaptics = rememberPremiumHaptics()
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.CallSplit,
+                contentDescription = stringResource(R.string.create_fork),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = LocalIndication.current,
+                        onClick = {
+                            forkHaptics.perform(HapticPattern.Pop)
+                            onFork()
+                        }
+                    )
+                    .padding(8.dp)
+                    .size(16.dp)
             )
         }
     }

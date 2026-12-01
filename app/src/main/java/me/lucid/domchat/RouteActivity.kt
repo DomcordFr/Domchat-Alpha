@@ -1308,8 +1308,14 @@ class RouteActivity : ComponentActivity() {
                 }
                 // Toast host must be last so it renders on top of all content
                 AppToasterHost(state = toastState)
-                // Brand splash sits above everything and fades itself out on cold start.
-                SplashRevealOverlay(allowColdStartReveal = allowColdStartSplash)
+                // Brand splash sits above everything and fades itself out on cold start,
+                // but stays suppressed when routing straight into Onboarding.
+                val splashDecisionReady = !settings.init && hasSuccessfulReplyBeforeSetup != null
+                SplashRevealOverlay(
+                    allowColdStartReveal = allowColdStartSplash,
+                    readyToReveal = splashDecisionReady,
+                    suppressForOnboarding = shouldShowSetup,
+                )
                 }
             }
         }

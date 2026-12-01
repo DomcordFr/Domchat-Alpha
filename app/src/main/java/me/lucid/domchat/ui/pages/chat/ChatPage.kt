@@ -917,11 +917,21 @@ fun ChatPage(
     val messageCount by vm.messageCount.collectAsStateWithLifecycle()
     val conversationInitialized by vm.conversationInitialized.collectAsStateWithLifecycle()
     val conversationAssistant by vm.conversationAssistant.collectAsStateWithLifecycle()
-    val onNewChat = {
-        // Always start a fresh generic chat. Route through the shared helper so the
-        // existing chat destination is updated in place (launchSingleTop) instead of
-        // pushing a raw Screen.Chat route directly.
-        navigateToChatPage(navController)
+    val onNewChat: () -> Unit = {
+        // Start a fresh conversation with the current character so tapping '+'
+        // keeps the user with the character they are chatting with.
+        scope.launch {
+            val targetAssistant = if (conversationAssistant.isDeleted) {
+                settings.getCurrentAssistant()
+            } else {
+                conversationAssistant
+            }
+            val newConversation = vm.createConversationForAssistant(targetAssistant.id)
+            navigateToChatPage(
+                navController = navController,
+                chatId = newConversation.id,
+            )
+        }
     }
     val loadingJob by vm.conversationJob.collectAsStateWithLifecycle()
     val conversationPersistenceMode by vm.conversationPersistenceMode.collectAsStateWithLifecycle()
@@ -1675,11 +1685,21 @@ private fun ChatPageContent(
     var pendingUserRegenerateMessage by remember { mutableStateOf<me.lucid.ai.ui.UIMessage?>(null) }
     var pendingDeleteMessage by remember { mutableStateOf<me.lucid.ai.ui.UIMessage?>(null) }
     val haptics = rememberPremiumHaptics(enabled = settings.displaySetting.enableUIHaptics)
-    val onNewChat = {
+    val onNewChat: () -> Unit = {
         if (conversationInitialized) {
-            // Route through the shared helper so the existing chat destination is
-            // updated in place instead of pushing a raw Screen.Chat route.
-            navigateToChatPage(navController)
+            scope.launch {
+                val targetAssistant = if (currentAssistant.isDeleted) {
+                    settings.getCurrentAssistant()
+                } else {
+                    currentAssistant
+                }
+                val newConversation = vm.createConversationForAssistant(targetAssistant.id)
+                navigateToChatPage(
+                    navController = navController,
+                    chatId = newConversation.id,
+                    persistenceMode = if (isTemporaryChat) ChatPersistenceMode.TEMPORARY else null,
+                )
+            }
         }
     }
     var showToolbarOverflowMenu by remember { mutableStateOf(false) }
