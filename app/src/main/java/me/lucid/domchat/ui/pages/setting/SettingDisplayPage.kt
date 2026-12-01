@@ -1297,13 +1297,7 @@ private fun glassSliderRow(
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     steps: Int = 0,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        DomChatSlider(
+    DomChatSlider(
         value = value,
         onValueChange = onValueChange,
         onValueChangeFinished = onFinished,
@@ -1311,6 +1305,7 @@ private fun glassSliderRow(
         steps = 0,
         label = label,
         valueText = valueText,
+        modifier = Modifier.padding(vertical = 4.dp),
     )
 }
 
@@ -1474,12 +1469,6 @@ private fun tintSliderRow(
     steps: Int,
     onChange: (Float) -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
     DomChatSlider(
         value = value,
         onValueChange = onChange,
@@ -1487,6 +1476,7 @@ private fun tintSliderRow(
         steps = 0,
         label = label,
         valueText = valueText,
+        modifier = Modifier.padding(vertical = 4.dp),
     )
 }
 

@@ -2,6 +2,7 @@
 
 package me.lucid.domchat.ui.pages.setting
 
+import kotlin.math.roundToInt
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
