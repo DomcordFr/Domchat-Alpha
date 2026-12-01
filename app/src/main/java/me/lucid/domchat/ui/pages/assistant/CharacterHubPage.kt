@@ -308,7 +308,7 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
     var showExportDialogFor by remember { mutableStateOf<Assistant?>(null) }
 
     // Group / folder state
-    var selectedGroupId by remember { mutableStateOf<String?>(null) } // null = "All"
+    var selectedGroupId by rememberSaveable { mutableStateOf<String?>(null) } // null = "All"
     var groupNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var groupOrder by remember { mutableStateOf<List<String>>(emptyList()) }
     var charGroupAssignments by remember { mutableStateOf<Map<String, String>>(emptyMap()) } // characterId -> groupId
@@ -558,7 +558,24 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
     val visibleAssistants = remember(settings.assistants) {
         settings.assistants.filter { !it.isDeleted }
     }
-    var baseFilteredAssistants by remember { mutableStateOf(visibleAssistants) }
+    var savedGridIndex by rememberSaveable { mutableStateOf(0) }
+    var savedGridOffset by rememberSaveable { mutableStateOf(0) }
+    var savedListIndex by rememberSaveable { mutableStateOf(0) }
+    var savedListOffset by rememberSaveable { mutableStateOf(0) }
+    var hasInitialSorted by remember { mutableStateOf(sortOption != CharacterSortOption.RECENT) }
+    var hasRestoredScroll by remember { mutableStateOf(false) }
+
+    var baseFilteredAssistants by remember {
+        mutableStateOf(
+            when (sortOption) {
+                CharacterSortOption.NAME -> visibleAssistants.sortedBy { it.name.lowercase() }.distinctBy { it.id }
+                CharacterSortOption.CREATOR -> visibleAssistants.sortedBy { it.creator?.lowercase() ?: "" }.distinctBy { it.id }
+                CharacterSortOption.NEWEST -> visibleAssistants.asReversed().distinctBy { it.id }
+                CharacterSortOption.OLDEST -> visibleAssistants.distinctBy { it.id }
+                CharacterSortOption.RECENT -> visibleAssistants.asReversed().distinctBy { it.id }
+            }
+        )
+    }
 
     // Fast indexed background search: searches name, creator without scanning multi-KB prompt blobs
     LaunchedEffect(
@@ -599,14 +616,47 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                 withContext(Dispatchers.Main) {
                     loadError = null
                     baseFilteredAssistants = distinctSorted
+                    hasInitialSorted = true
                 }
             }
         } catch (e: Exception) {
             withContext(Dispatchers.Main) {
                 loadError = e
                 baseFilteredAssistants = emptyList()
+                hasInitialSorted = true
             }
         }
+    }
+
+    LaunchedEffect(hasInitialSorted) {
+        if (!hasInitialSorted) return@LaunchedEffect
+        if (!hasRestoredScroll) {
+            if (savedGridIndex > 0 || savedGridOffset > 0) {
+                gridState.scrollToItem(savedGridIndex, savedGridOffset)
+            }
+            if (savedListIndex > 0 || savedListOffset > 0) {
+                listState.scrollToItem(savedListIndex, savedListOffset)
+            }
+            hasRestoredScroll = true
+        }
+    }
+
+    LaunchedEffect(gridState, hasRestoredScroll) {
+        if (!hasRestoredScroll) return@LaunchedEffect
+        snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
+            .collect { (idx, off) ->
+                savedGridIndex = idx
+                savedGridOffset = off
+            }
+    }
+
+    LaunchedEffect(listState, hasRestoredScroll) {
+        if (!hasRestoredScroll) return@LaunchedEffect
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (idx, off) ->
+                savedListIndex = idx
+                savedListOffset = off
+            }
     }
 
     // Group transition state: displayedGroupId swaps cleanly mid-transition so cards never flash before sliding!
@@ -2552,17 +2602,38 @@ fun CharacterInspectorSheet(
                         val resolvedTarget = (backendResolution as? me.lucid.domchat.ui.pages.setting.CreatorBackendResolution.Resolved)?.target
                         val sheetDismissForCreator = LocalSheetDismiss.current
 
-                        if (isCreatorDeleted) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = Color(0xFFFF453A).copy(alpha = 0.10f),
-                                border = BorderStroke(0.5.dp, Color(0xFFFF453A).copy(alpha = 0.35f)),
+                        val creatorDisplayName = when {
+                            resolvedTarget != null && resolvedTarget.name.isNotBlank() -> resolvedTarget.name
+                            isResolvingCreator -> "Resolving creator..."
+                            else -> parsedCreator.name.ifBlank { rawCreator }
+                        }
+                        val canOpenCreator = enableJanitorHub && !isResolvingCreator && !isCreatorDeleted
+                        Surface(
+                            onClick = {
+                                if (canOpenCreator) {
+                                    haptics.perform(HapticPattern.Pop)
+                                    onOpenCreator(resolvedTarget?.name?.takeIf { it.isNotBlank() } ?: rawCreator)
+                                    sheetDismissForCreator?.invoke() ?: onDismiss()
+                                }
+                            },
+                            enabled = canOpenCreator,
+                            shape = RoundedCornerShape(10.dp),
+                            color = cardBgColor,
+                            border = BorderStroke(0.5.dp, cardBorderColor),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                ) {
+                                if (isCreatorDeleted) {
+                                    Text(
+                                        text = "Created by ",
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color.White.copy(alpha = 0.85f),
+                                        maxLines = 1,
+                                    )
                                     Icon(
                                         imageVector = androidx.compose.material.icons.Icons.Rounded.Block,
                                         contentDescription = null,
@@ -2576,33 +2647,13 @@ fun CharacterInspectorSheet(
                                         color = Color(0xFFFF453A),
                                         maxLines = 1,
                                     )
-                                }
-                            }
-                        } else {
-                            val creatorDisplayName = when {
-                                resolvedTarget != null && resolvedTarget.name.isNotBlank() -> resolvedTarget.name
-                                isResolvingCreator -> "Resolving creator..."
-                                else -> parsedCreator.name.ifBlank { rawCreator }
-                            }
-                            val canOpenCreator = enableJanitorHub && !isResolvingCreator
-                            Surface(
-                                onClick = {
-                                    if (canOpenCreator) {
-                                        haptics.perform(HapticPattern.Pop)
-                                        onOpenCreator(resolvedTarget?.name?.takeIf { it.isNotBlank() } ?: rawCreator)
-                                        sheetDismissForCreator?.invoke() ?: onDismiss()
-                                    }
-                                },
-                                enabled = canOpenCreator,
-                                shape = RoundedCornerShape(10.dp),
-                                color = cardBgColor,
-                                border = BorderStroke(0.5.dp, cardBorderColor),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = null,
+                                        tint = Color.White.copy(alpha = 0.22f),
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                } else {
                                     Text(
                                         text = if (isResolvingCreator) creatorDisplayName else "Created by $creatorDisplayName",
                                         fontSize = 12.5.sp,
