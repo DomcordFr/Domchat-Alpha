@@ -210,6 +210,7 @@ data class JanitorProfileTarget(
 
 private val CREATOR_MARKDOWN_LINK_REGEX = Regex("""^\[([^\]]+)\]\((https?://[^)]+)\)$""")
 private val JAI_PROFILE_URL_REGEX = Regex("""https?://(?:www\.)?janitorai\.com/profiles/([0-9a-fA-F-]+)(?:_profile-of-([^/?#]+))?""")
+private val JAI_CHARACTER_URL_REGEX = Regex("""https?://(?:www\.)?janitorai\.com/characters/([0-9a-fA-F-]+)""")
 
 internal fun parseCreatorReference(raw: String): JanitorProfileTarget {
     val trimmed = raw.trim()
@@ -241,6 +242,85 @@ internal fun parseCreatorReference(raw: String): JanitorProfileTarget {
     }
 
     return JanitorProfileTarget(id = "", name = trimmed.removePrefix("@").ifBlank { trimmed })
+}
+
+/**
+ * Resolves a DataCat / JanitorAI creator or character link against the DomChat backend
+ * so imported cards get the real creator username (and profile ID) instead of a raw URL.
+ */
+internal suspend fun resolveJanitorCreatorFromBackend(
+    rawCreator: String,
+    httpClient: PlatformHttpClient,
+    baseUrl: String = "https://yuki.domcord.org",
+): JanitorProfileTarget? {
+    val trimmed = rawCreator.trim()
+    if (trimmed.isEmpty()) return null
+    val mdMatch = CREATOR_MARKDOWN_LINK_REGEX.matchEntire(trimmed)
+    val urlOrText = mdMatch?.groupValues?.getOrNull(2)?.trim() ?: trimmed
+
+    val jaiProfile = JAI_PROFILE_URL_REGEX.find(urlOrText)
+    if (jaiProfile != null) {
+        val profileId = jaiProfile.groupValues.getOrNull(1)?.trim().orEmpty()
+        if (profileId.isNotEmpty()) {
+            return withContext(Dispatchers.IO) {
+                runCatching {
+                    val resp = httpClient.execute(
+                        PlatformHttpRequest(
+                            method = "GET",
+                            url = "$baseUrl/api/creator?id=${profileId.urlEncode()}&sort=latest&page=1",
+                        )
+                    )
+                    if (resp.statusCode in 200..299) {
+                        val decoded = JsonInstant.decodeFromString<JanitorCreatorProfileResponse>(
+                            String(resp.body, charset = Charsets.UTF_8)
+                        )
+                        val realName = decoded.name.trim().takeIf { it.isNotBlank() && it != "Creator" }
+                        if (realName != null) {
+                            JanitorProfileTarget(
+                                id = decoded.id.ifBlank { profileId },
+                                name = realName,
+                                avatar = decoded.avatar,
+                                isVerified = decoded.isVerified,
+                            )
+                        } else null
+                    } else null
+                }.getOrNull()
+            }
+        }
+    }
+
+    val jaiChar = JAI_CHARACTER_URL_REGEX.find(urlOrText)
+    if (jaiChar != null) {
+        val charId = jaiChar.groupValues.getOrNull(1)?.trim().orEmpty()
+        if (charId.isNotEmpty()) {
+            return withContext(Dispatchers.IO) {
+                runCatching {
+                    val body = """{"bot_id":"$charId","character_id":"$charId"}""".toByteArray()
+                    val resp = httpClient.execute(
+                        PlatformHttpRequest(
+                            method = "POST",
+                            url = "$baseUrl/api/extract",
+                            body = body,
+                            mediaType = "application/json",
+                        )
+                    )
+                    if (resp.statusCode in 200..299) {
+                        val root = JsonInstant.parseToJsonElement(String(resp.body, charset = Charsets.UTF_8)) as? kotlinx.serialization.json.JsonObject
+                        val creatorName = (root?.get("creator") as? kotlinx.serialization.json.JsonPrimitive)?.content?.trim()
+                            ?.takeIf { it.isNotBlank() }
+                            ?: (root?.get("creatorName") as? kotlinx.serialization.json.JsonPrimitive)?.content?.trim()
+                                ?.takeIf { it.isNotBlank() }
+                        val creatorId = (root?.get("creatorId") as? kotlinx.serialization.json.JsonPrimitive)?.content?.trim().orEmpty()
+                        if (creatorName != null) {
+                            JanitorProfileTarget(id = creatorId, name = creatorName)
+                        } else null
+                    } else null
+                }.getOrNull()
+            }
+        }
+    }
+
+    return null
 }
 
 internal fun formatCompactCount(count: Long): String = when {

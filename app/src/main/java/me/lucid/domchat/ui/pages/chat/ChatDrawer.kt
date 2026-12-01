@@ -415,28 +415,30 @@ fun ChatDrawerContent(
                             },
                             icon = { DomChatBarChartIcon(contentDescription = null, tint = if (isDark) Color(0xFFF2F2F7) else Color.Unspecified) },
                         )
-                        DomChatDrawerQuickAction(
-                            label = "JanitorAI Hub",
-                            modifier = Modifier.liquidGlassSurface(shape = RoundedCornerShape(12.dp), borderWidth = 0.5.dp, fillColor = if (isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.30f)),
-                            containerColor = Color.Transparent,
-                            onClick = {
-                                navController.navigate(Screen.SettingJanitor())
-                                dismissDrawerAfterSelection()
-                            },
-                            onHaptic = {
-                                if (presentation == ChatDrawerPresentation.PermanentPane) {
-                                    haptics.perform(HapticPattern.Tick)
-                                }
-                            },
-                            icon = {
-                                Image(
-                                    painter = painterResource(id = R.drawable.janitorai_logo),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(22.dp),
-                                    contentScale = ContentScale.Fit,
-                                )
-                            },
-                        )
+                        if (settings.displaySetting.enableJanitorHub) {
+                            DomChatDrawerQuickAction(
+                                label = "JanitorAI Hub",
+                                modifier = Modifier.liquidGlassSurface(shape = RoundedCornerShape(12.dp), borderWidth = 0.5.dp, fillColor = if (isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.30f)),
+                                containerColor = Color.Transparent,
+                                onClick = {
+                                    navController.navigate(Screen.SettingJanitor())
+                                    dismissDrawerAfterSelection()
+                                },
+                                onHaptic = {
+                                    if (presentation == ChatDrawerPresentation.PermanentPane) {
+                                        haptics.perform(HapticPattern.Tick)
+                                    }
+                                },
+                                icon = {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.janitorai_logo),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(22.dp),
+                                        contentScale = ContentScale.Fit,
+                                    )
+                                },
+                            )
+                        }
                         DomChatDrawerQuickAction(
                             label = "Character Hub",
                             modifier = Modifier.liquidGlassSurface(shape = RoundedCornerShape(12.dp), borderWidth = 0.5.dp, fillColor = if (isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.30f)),

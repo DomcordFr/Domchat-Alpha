@@ -4295,10 +4295,13 @@ private fun ChatToolbar(
                 val updated = currentAssistant.copy(enabledLorebookIds = newIds)
                 vm.updateConversationAssistant(updated)
             },
+            enableJanitorHub = settings.displaySetting.enableJanitorHub,
             onOpenCreator = { creatorName ->
-                scope.launch {
-                    delay(180)
-                    navController.navigate(Screen.SettingJanitor(initialCreatorName = creatorName))
+                if (settings.displaySetting.enableJanitorHub) {
+                    scope.launch {
+                        delay(180)
+                        navController.navigate(Screen.SettingJanitor(initialCreatorName = creatorName))
+                    }
                 }
             }
         )

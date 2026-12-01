@@ -501,6 +501,11 @@ fun SettingJanitorPage(initialCreatorName: String? = null) {
         append: Boolean = false,
         activeTags: Set<String> = filterTags,
     ) {
+        if (!settings.displaySetting.enableJanitorHub) {
+            browseState = JanitorLoadState.Error("JanitorAI Hub is disabled in About DomChat")
+            isLoadingMore = false
+            return
+        }
         scope.launch {
             try {
                 if (!append) {

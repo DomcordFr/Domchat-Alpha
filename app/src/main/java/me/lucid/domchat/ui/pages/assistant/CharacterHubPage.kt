@@ -258,6 +258,7 @@ enum class CharacterSortOption {
 fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val modelCatalogService: ModelCatalogService = koinInject()
+    val httpClient: me.lucid.domchat.data.network.PlatformHttpClient = koinInject()
     val catalogSnapshot by modelCatalogService.snapshotFlow.collectAsStateWithLifecycle()
     val navController = LocalNavController.current
     val isDark = LocalDarkMode.current
@@ -446,12 +447,32 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                         }
                     }
                     if (imported.isNotEmpty()) {
-                        vm.addAssistants(imported)
-                        haptics.perform(HapticPattern.Success)
-                        val msg = if (imported.size == 1) {
-                            "Imported ${imported.first().name}"
+                        val enriched = if (settings.displaySetting.enableJanitorHub) {
+                            imported.map { assistantItem ->
+                                val rawCreator = assistantItem.creator?.trim().orEmpty()
+                                if (rawCreator.contains("janitorai.com/", ignoreCase = true)) {
+                                    val resolved = me.lucid.domchat.ui.pages.setting.resolveJanitorCreatorFromBackend(
+                                        rawCreator = rawCreator,
+                                        httpClient = httpClient,
+                                    )
+                                    if (resolved != null && resolved.name.isNotBlank()) {
+                                        assistantItem.copy(creator = resolved.name)
+                                    } else {
+                                        assistantItem
+                                    }
+                                } else {
+                                    assistantItem
+                                }
+                            }
                         } else {
-                            "Imported ${imported.size} characters"
+                            imported
+                        }
+                        vm.addAssistants(enriched)
+                        haptics.perform(HapticPattern.Success)
+                        val msg = if (enriched.size == 1) {
+                            "Imported ${enriched.first().name}"
+                        } else {
+                            "Imported ${enriched.size} characters"
                         }
                         toaster?.show(msg)
                     }
@@ -1608,10 +1629,18 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                 }
             },
             onOpenCreator = { creatorName ->
-                scope.launch {
-                    delay(180)
-                    navController.navigate(Screen.SettingJanitor(initialCreatorName = creatorName))
+                if (settings.displaySetting.enableJanitorHub) {
+                    scope.launch {
+                        delay(180)
+                        navController.navigate(Screen.SettingJanitor(initialCreatorName = creatorName))
+                    }
                 }
+            },
+            enableJanitorHub = settings.displaySetting.enableJanitorHub,
+            onUpdateCreator = { resolvedName ->
+                val updated = char.copy(creator = resolvedName)
+                vm.updateAssistant(updated)
+                inspectingAssistant = updated
             },
             onEdit = {
                 inspectingAssistant = null
@@ -2293,6 +2322,8 @@ fun CharacterInspectorSheet(
     onDismiss: () -> Unit,
     onStartChat: () -> Unit,
     onOpenCreator: (String) -> Unit = {},
+    enableJanitorHub: Boolean = true,
+    onUpdateCreator: ((String) -> Unit)? = null,
     onEdit: () -> Unit,
     onViewCreatorNotes: () -> Unit,
     onDuplicate: () -> Unit = {},
@@ -2436,14 +2467,34 @@ fun CharacterInspectorSheet(
                         val parsedCreator = remember(rawCreator) {
                             me.lucid.domchat.ui.pages.setting.parseCreatorReference(rawCreator)
                         }
-                        val creatorDisplayName = parsedCreator.name.ifBlank { rawCreator }
+                        val inspectorHttpClient: me.lucid.domchat.data.network.PlatformHttpClient = koinInject()
+                        var backendResolvedCreator by remember(assistant.id, rawCreator) {
+                            mutableStateOf<me.lucid.domchat.ui.pages.setting.JanitorProfileTarget?>(null)
+                        }
+                        LaunchedEffect(assistant.id, rawCreator, enableJanitorHub) {
+                            if (enableJanitorHub && rawCreator.contains("janitorai.com/", ignoreCase = true)) {
+                                val resolved = me.lucid.domchat.ui.pages.setting.resolveJanitorCreatorFromBackend(
+                                    rawCreator = rawCreator,
+                                    httpClient = inspectorHttpClient,
+                                )
+                                if (resolved != null && resolved.name.isNotBlank()) {
+                                    backendResolvedCreator = resolved
+                                    onUpdateCreator?.invoke(resolved.name)
+                                }
+                            }
+                        }
+                        val creatorDisplayName = backendResolvedCreator?.name?.takeIf { it.isNotBlank() }
+                            ?: parsedCreator.name.ifBlank { rawCreator }
                         val sheetDismissForCreator = LocalSheetDismiss.current
                         Surface(
                             onClick = {
-                                haptics.perform(HapticPattern.Pop)
-                                onOpenCreator(rawCreator)
-                                sheetDismissForCreator?.invoke() ?: onDismiss()
+                                if (enableJanitorHub) {
+                                    haptics.perform(HapticPattern.Pop)
+                                    onOpenCreator(backendResolvedCreator?.name?.takeIf { it.isNotBlank() } ?: rawCreator)
+                                    sheetDismissForCreator?.invoke() ?: onDismiss()
+                                }
                             },
+                            enabled = enableJanitorHub,
                             shape = RoundedCornerShape(10.dp),
                             color = cardBgColor,
                             border = BorderStroke(0.5.dp, cardBorderColor),
@@ -2461,12 +2512,14 @@ fun CharacterInspectorSheet(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                Icon(
-                                    imageVector = Icons.Rounded.ChevronRight,
-                                    contentDescription = null,
-                                    tint = Color.White.copy(alpha = 0.55f),
-                                    modifier = Modifier.size(15.dp),
-                                )
+                                if (enableJanitorHub) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = null,
+                                        tint = Color.White.copy(alpha = 0.55f),
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
                             }
                         }
                     }

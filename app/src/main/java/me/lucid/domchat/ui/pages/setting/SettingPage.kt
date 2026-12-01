@@ -125,34 +125,43 @@ fun SettingPage(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val mainItemPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
 
-    val allSettings = remember {
-        listOf(
+    val enableJanitorHub = me.lucid.domchat.ui.context.LocalDisplaySetting.current.enableJanitorHub
+    val allSettings = remember(enableJanitorHub) {
+        buildList {
             // Roleplay & Characters
-            SettingNavItem(
-                title = "Personas",
-                subtitle = "Manage user identities, avatars, pronouns and descriptions",
-                category = "Roleplay & Characters",
-                icon = Icons.Rounded.Person,
-                target = Screen.SettingPersonas,
-                keywords = listOf("user", "persona", "profile", "identity", "avatar", "pronouns")
-            ),
-            SettingNavItem(
-                title = "JanitorAI Hub",
-                subtitle = "Browse trending characters, search, and import into your character hub",
-                category = "Roleplay & Characters",
-                icon = Icons.Rounded.AutoStories,
-                iconDrawableRes = R.drawable.janitorai_logo,
-                target = Screen.SettingJanitor(),
-                keywords = listOf("janitor", "character", "bot", "card", "hub", "trending", "search", "import")
-            ),
-            SettingNavItem(
-                title = "Character Hub",
-                subtitle = "Browse, import, and manage roleplay character cards",
-                category = "Roleplay & Characters",
-                icon = Icons.Rounded.Group,
-                target = Screen.CharacterHub,
-                keywords = listOf("bot", "character", "card", "tavern", "janitor", "ai")
-            ),
+            add(
+                SettingNavItem(
+                    title = "Personas",
+                    subtitle = "Manage user identities, avatars, pronouns and descriptions",
+                    category = "Roleplay & Characters",
+                    icon = Icons.Rounded.Person,
+                    target = Screen.SettingPersonas,
+                    keywords = listOf("user", "persona", "profile", "identity", "avatar", "pronouns")
+                )
+            )
+            if (enableJanitorHub) {
+                add(
+                    SettingNavItem(
+                        title = "JanitorAI Hub",
+                        subtitle = "Browse trending characters, search, and import into your character hub",
+                        category = "Roleplay & Characters",
+                        icon = Icons.Rounded.AutoStories,
+                        iconDrawableRes = R.drawable.janitorai_logo,
+                        target = Screen.SettingJanitor(),
+                        keywords = listOf("janitor", "character", "bot", "card", "hub", "trending", "search", "import")
+                    )
+                )
+            }
+            add(
+                SettingNavItem(
+                    title = "Character Hub",
+                    subtitle = "Browse, import, and manage roleplay character cards",
+                    category = "Roleplay & Characters",
+                    icon = Icons.Rounded.Group,
+                    target = Screen.CharacterHub,
+                    keywords = listOf("bot", "character", "card", "tavern", "janitor", "ai")
+                )
+            )
             SettingNavItem(
                 title = "Lorebooks & World Info",
                 subtitle = "Dynamic memory triggers, world entries, and keywords",
@@ -349,7 +358,7 @@ fun SettingPage(
     }
 
     val trimmedQuery = searchQuery.trim()
-    val filteredSettings = remember(trimmedQuery) {
+    val filteredSettings = remember(trimmedQuery, allSettings) {
         if (trimmedQuery.isBlank()) {
             emptyList()
         } else {

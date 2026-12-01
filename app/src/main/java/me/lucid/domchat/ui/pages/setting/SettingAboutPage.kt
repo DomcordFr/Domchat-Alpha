@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -189,6 +190,23 @@ fun SettingAboutPage(settingVm: SettingVM = koinViewModel()) {
                                 checked = settings.displaySetting.checkForUpdates,
                                 onCheckedChange = { checked ->
                                     settingVm.updateDisplaySetting(settings.displaySetting.copy(checkForUpdates = checked))
+                                }
+                            )
+                        }
+                    )
+
+                    // 1b. Privacy toggle to disable JanitorAI Hub & all backend connections
+                    DomChatAboutItem(
+                        icon = Icons.Rounded.Security,
+                        title = "JanitorAI Hub & Backend",
+                        subtitle = "Allow DomChat to connect to our backend (yuki.domcord.org) for JanitorAI Hub, creator profiles, and creator link lookups. Turn off for zero backend contact.",
+                        subtitleMaxLines = Int.MAX_VALUE,
+                        darkTheme = LocalDarkMode.current,
+                        trailingContent = {
+                            HapticSwitch(
+                                checked = settings.displaySetting.enableJanitorHub,
+                                onCheckedChange = { checked ->
+                                    settingVm.updateDisplaySetting(settings.displaySetting.copy(enableJanitorHub = checked))
                                 }
                             )
                         }

@@ -264,6 +264,7 @@ data class DisplaySetting(
     val autoCloseThinking: Boolean = true,
     val reasoningPreviewEnabled: Boolean = false,
     val checkForUpdates: Boolean = true,
+    val enableJanitorHub: Boolean = true,
     val showMessageJumper: Boolean = false,
     val messageJumperOnLeft: Boolean = false,
     val fontSizeRatio: Float = 1.0f,
