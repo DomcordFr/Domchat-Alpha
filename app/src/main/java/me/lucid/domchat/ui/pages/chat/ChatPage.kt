@@ -1697,7 +1697,7 @@ private fun ChatPageContent(
                 navigateToChatPage(
                     navController = navController,
                     chatId = newConversation.id,
-                    persistenceMode = if (isTemporaryChat) ChatPersistenceMode.TEMPORARY else null,
+                    persistenceMode = if (isTemporaryChat) ChatPersistenceMode.TEMPORARY.routeValue else null,
                 )
             }
         }
