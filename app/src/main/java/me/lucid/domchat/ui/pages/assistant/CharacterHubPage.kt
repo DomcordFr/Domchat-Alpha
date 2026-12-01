@@ -258,7 +258,7 @@ enum class CharacterSortOption {
 fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val modelCatalogService: ModelCatalogService = koinInject()
-    val httpClient: me.lucid.domchat.data.network.PlatformHttpClient = koinInject()
+    val httpClient: me.lucid.common.platform.PlatformHttpClient = koinInject()
     val catalogSnapshot by modelCatalogService.snapshotFlow.collectAsStateWithLifecycle()
     val navController = LocalNavController.current
     val isDark = LocalDarkMode.current
@@ -2467,7 +2467,7 @@ fun CharacterInspectorSheet(
                         val parsedCreator = remember(rawCreator) {
                             me.lucid.domchat.ui.pages.setting.parseCreatorReference(rawCreator)
                         }
-                        val inspectorHttpClient: me.lucid.domchat.data.network.PlatformHttpClient = koinInject()
+                        val inspectorHttpClient: me.lucid.common.platform.PlatformHttpClient = koinInject()
                         var backendResolvedCreator by remember(assistant.id, rawCreator) {
                             mutableStateOf<me.lucid.domchat.ui.pages.setting.JanitorProfileTarget?>(null)
                         }
