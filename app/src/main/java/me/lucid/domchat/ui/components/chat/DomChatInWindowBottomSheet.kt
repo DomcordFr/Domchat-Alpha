@@ -345,8 +345,12 @@ fun DomChatInWindowBottomSheet(
         }
     }
 
-    var sheetHeightPx by remember { mutableFloatStateOf(1000f) }
-    val offsetY = remember { Animatable(1200f) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val startOffsetPx = remember(screenHeight, density) {
+        with(density) { screenHeight.toPx() }.coerceAtLeast(1800f)
+    }
+    var sheetHeightPx by remember { mutableFloatStateOf(startOffsetPx) }
+    val offsetY = remember { Animatable(startOffsetPx) }
     val scrimAlpha = remember { Animatable(0f) }
     var isDismissing by remember { mutableStateOf(false) }
     val sheetHaptics = me.lucid.domchat.ui.hooks.rememberPremiumHaptics()
@@ -364,7 +368,7 @@ fun DomChatInWindowBottomSheet(
                     )
                 }
                 offsetY.animateTo(
-                    targetValue = sheetHeightPx.coerceAtLeast(1200f),
+                    targetValue = maxOf(sheetHeightPx, startOffsetPx),
                     animationSpec = androidx.compose.animation.core.tween(220, easing = androidx.compose.animation.core.FastOutLinearInEasing)
                 )
             } finally {
@@ -374,6 +378,8 @@ fun DomChatInWindowBottomSheet(
     }
 
     LaunchedEffect(Unit) {
+        // Let frame 0 compose and measure off-screen so heavy sheets never snap open mid-spring.
+        androidx.compose.runtime.withFrameNanos { }
         sheetHaptics.perform(me.lucid.domchat.ui.hooks.HapticPattern.Pop)
         launch {
             scrimAlpha.animateTo(

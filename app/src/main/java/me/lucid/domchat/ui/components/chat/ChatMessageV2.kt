@@ -81,6 +81,7 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -1442,6 +1443,7 @@ fun ChatMessageTurn(
                     onCopy = { context.copyMessageToClipboard(group.lastNode.currentMessage) },
                     onRegenerate = { onRegenerate(group.lastNode) },
                     onFork = { onFork(actionTargetNode) },
+                    onDelete = { onDelete(actionTargetNode) },
                     onOpenMenu = { showActionsSheet = true },
                     onUpdate = onUpdate,
                     showRegenerate = showRegenerate,
@@ -1506,6 +1508,7 @@ fun ChatMessageTurn(
                     onEdit = onEdit,
                     onDeleteSwipe = onDeleteSwipe,
                     onFork = onFork,
+                    onDelete = onDelete,
                     modifier = modifier
                 )
             }
@@ -1587,6 +1590,7 @@ private fun UserMessageTurn(
     onCopy: () -> Unit,
     onRegenerate: () -> Unit,
     onFork: () -> Unit = {},
+    onDelete: () -> Unit = {},
     onOpenMenu: () -> Unit,
     onUpdate: (MessageNode) -> Unit,
     showRegenerate: Boolean,
@@ -1969,6 +1973,24 @@ private fun UserMessageTurn(
                     )
                 }
 
+                // Delete button
+                Box(
+                    modifier = Modifier
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .clickable {
+                            haptics.perform(HapticPattern.Pop)
+                            onDelete()
+                        }
+                        .padding(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = stringResource(R.string.delete),
+                        modifier = Modifier.size(16.dp),
+                        tint = Color.White
+                    )
+                }
+
                 // More options button
                 Box(
                     modifier = Modifier
@@ -2037,6 +2059,7 @@ private fun AssistantMessageTurn(
     onEdit: ((MessageNode) -> Unit)? = null,
     onDeleteSwipe: ((UIMessage) -> Unit)? = null,
     onFork: (MessageNode) -> Unit = {},
+    onDelete: (MessageNode) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isTimelineLive = loading && isLastTurn
@@ -2857,6 +2880,7 @@ private fun AssistantMessageTurn(
                     onAddCustomGreeting = onAddCustomGreeting,
                     onDeleteSwipe = onDeleteSwipe,
                     onFork = { onFork(group.lastNode) },
+                    onDelete = { onDelete(group.lastNode) },
                 )
             }
         }

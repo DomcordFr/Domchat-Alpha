@@ -208,6 +208,41 @@ data class JanitorProfileTarget(
     val isVerified: Boolean = false,
 )
 
+private val CREATOR_MARKDOWN_LINK_REGEX = Regex("""^\[([^\]]+)\]\((https?://[^)]+)\)$""")
+private val JAI_PROFILE_URL_REGEX = Regex("""https?://(?:www\.)?janitorai\.com/profiles/([0-9a-fA-F-]+)(?:_profile-of-([^/?#]+))?""")
+
+internal fun parseCreatorReference(raw: String): JanitorProfileTarget {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return JanitorProfileTarget()
+
+    val mdMatch = CREATOR_MARKDOWN_LINK_REGEX.matchEntire(trimmed)
+    val labelFromMd = mdMatch?.groupValues?.getOrNull(1)?.trim().orEmpty()
+    val urlOrText = mdMatch?.groupValues?.getOrNull(2)?.trim() ?: trimmed
+
+    val jaiMatch = JAI_PROFILE_URL_REGEX.find(urlOrText)
+    if (jaiMatch != null) {
+        val profileId = jaiMatch.groupValues.getOrNull(1)?.trim().orEmpty()
+        val rawSlug = jaiMatch.groupValues.getOrNull(2)?.trim().orEmpty()
+        val decodedSlug = runCatching {
+            java.net.URLDecoder.decode(rawSlug, "UTF-8")
+        }.getOrDefault(rawSlug).trim().removePrefix("@")
+        val resolvedName = labelFromMd.ifBlank { decodedSlug.ifBlank { "Creator" } }
+        return JanitorProfileTarget(id = profileId, name = resolvedName)
+    }
+
+    if (urlOrText.startsWith("http://", ignoreCase = true) || urlOrText.startsWith("https://", ignoreCase = true)) {
+        val cleaned = urlOrText.substringBefore("?").substringBefore("#").trimEnd('/')
+        val lastSegment = cleaned.substringAfterLast('/', "").trim()
+        val decodedSegment = runCatching {
+            java.net.URLDecoder.decode(lastSegment, "UTF-8")
+        }.getOrDefault(lastSegment).trim().removePrefix("@")
+        val resolvedName = labelFromMd.ifBlank { decodedSegment.ifBlank { "Creator" } }
+        return JanitorProfileTarget(id = "", name = resolvedName)
+    }
+
+    return JanitorProfileTarget(id = "", name = trimmed.removePrefix("@").ifBlank { trimmed })
+}
+
 internal fun formatCompactCount(count: Long): String = when {
     count >= 1_000_000_000L -> String.format(Locale.US, "%.1fB", count / 1_000_000_000.0)
     count >= 1_000_000L -> String.format(Locale.US, "%.1fM", count / 1_000_000.0)

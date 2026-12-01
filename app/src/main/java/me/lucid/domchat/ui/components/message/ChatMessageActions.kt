@@ -44,6 +44,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CallSplit
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.OpenInBrowser
@@ -104,6 +105,7 @@ fun ColumnScope.ChatMessageActionButtons(
     onAddCustomGreeting: (() -> Unit)? = null,
     onDeleteSwipe: ((UIMessage) -> Unit)? = null,
     onFork: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val settings = LocalSettings.current
@@ -227,6 +229,26 @@ fun ColumnScope.ChatMessageActionButtons(
                         onClick = {
                             forkHaptics.perform(HapticPattern.Pop)
                             onFork()
+                        }
+                    )
+                    .padding(8.dp)
+                    .size(16.dp)
+            )
+        }
+
+        if (onDelete != null) {
+            val deleteHaptics = rememberPremiumHaptics()
+            Icon(
+                imageVector = Icons.Rounded.DeleteOutline,
+                contentDescription = stringResource(R.string.delete),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = LocalIndication.current,
+                        onClick = {
+                            deleteHaptics.perform(HapticPattern.Pop)
+                            onDelete()
                         }
                     )
                     .padding(8.dp)

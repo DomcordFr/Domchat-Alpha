@@ -2432,12 +2432,16 @@ fun CharacterInspectorSheet(
                     )
                     if (!assistant.creator.isNullOrBlank()) {
                         Spacer(modifier = Modifier.height(8.dp))
-                        val creatorName = assistant.creator.trim()
+                        val rawCreator = assistant.creator.trim()
+                        val parsedCreator = remember(rawCreator) {
+                            me.lucid.domchat.ui.pages.setting.parseCreatorReference(rawCreator)
+                        }
+                        val creatorDisplayName = parsedCreator.name.ifBlank { rawCreator }
                         val sheetDismissForCreator = LocalSheetDismiss.current
                         Surface(
                             onClick = {
                                 haptics.perform(HapticPattern.Pop)
-                                onOpenCreator(creatorName)
+                                onOpenCreator(rawCreator)
                                 sheetDismissForCreator?.invoke() ?: onDismiss()
                             },
                             shape = RoundedCornerShape(10.dp),
@@ -2450,7 +2454,7 @@ fun CharacterInspectorSheet(
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
                                 Text(
-                                    text = "Created by $creatorName",
+                                    text = "Created by $creatorDisplayName",
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = Color.White.copy(alpha = 0.85f),

@@ -356,7 +356,7 @@ fun SettingJanitorPage(initialCreatorName: String? = null) {
             initialCreatorName
                 ?.trim()
                 ?.takeIf { it.isNotEmpty() }
-                ?.let { JanitorProfileTarget(id = "", name = it) }
+                ?.let { parseCreatorReference(it) }
         )
     }
     var showLatestFeedOverlay by remember { mutableStateOf(false) }
@@ -2119,10 +2119,10 @@ private fun JanitorCharacterInspectorSheet(
                             }
                         }
                         AnimatedContent(
-                            targetState = importStatus,
+                            targetState = importStatus to isImporting,
                             transitionSpec = { fadeIn(tween(340, easing = FastOutSlowInEasing)) togetherWith fadeOut(tween(240)) },
                             label = "ImportButtonContent",
-                        ) { status ->
+                        ) { (status, importingNow) ->
                             when (status) {
                                 ImportStatus.SUCCESS -> {
                                     Row(
@@ -2153,7 +2153,7 @@ private fun JanitorCharacterInspectorSheet(
                                     }
                                 }
                                 else -> {
-                                    if (isImporting) {
+                                    if (importingNow) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(9.dp)
