@@ -346,6 +346,7 @@ fun DomChatInWindowBottomSheet(
     }
 
     val density = androidx.compose.ui.platform.LocalDensity.current
+    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
     val startOffsetPx = remember(screenHeight, density) {
         with(density) { screenHeight.toPx() }.coerceAtLeast(1800f)
     }
