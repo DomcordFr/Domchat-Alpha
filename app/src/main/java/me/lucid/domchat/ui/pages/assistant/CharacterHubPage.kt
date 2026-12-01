@@ -495,6 +495,42 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()
 
+    // Auto-resolve any DataCat / JanitorAI creator links in the background so cards show real names or Deleted without manual clicks
+    LaunchedEffect(settings.assistants, settings.displaySetting.enableJanitorHub) {
+        if (!settings.displaySetting.enableJanitorHub) return@LaunchedEffect
+        val pending = settings.assistants.filter { char ->
+            !char.isDeleted &&
+                char.creator?.contains("janitorai.com/", ignoreCase = true) == true
+        }
+        for (char in pending) {
+            val rawCreator = char.creator?.trim().orEmpty()
+            if (rawCreator.isEmpty()) continue
+            when (
+                val resolution = me.lucid.domchat.ui.pages.setting.resolveJanitorCreatorStatus(
+                    rawCreator = rawCreator,
+                    httpClient = httpClient,
+                )
+            ) {
+                is me.lucid.domchat.ui.pages.setting.CreatorBackendResolution.Resolved -> {
+                    if (resolution.target.name.isNotBlank()) {
+                        val updated = char.copy(creator = resolution.target.name)
+                        vm.updateAssistant(updated)
+                        if (inspectingAssistant?.id == char.id) {
+                            inspectingAssistant = updated
+                        }
+                    }
+                }
+                me.lucid.domchat.ui.pages.setting.CreatorBackendResolution.Deleted -> {
+                    val deletedSet = hubPrefs.getStringSet("deleted_creator_urls", emptySet()).orEmpty().toMutableSet()
+                    if (deletedSet.add(rawCreator)) {
+                        hubPrefs.edit().putStringSet("deleted_creator_urls", deletedSet).apply()
+                    }
+                }
+                me.lucid.domchat.ui.pages.setting.CreatorBackendResolution.Unavailable -> Unit
+            }
+        }
+    }
+
     // 250ms debouncer prevents main-thread keyboard freeze on hundreds of characters
     LaunchedEffect(Unit) {
         snapshotFlow { searchQuery }
@@ -2464,61 +2500,124 @@ fun CharacterInspectorSheet(
                     if (!assistant.creator.isNullOrBlank()) {
                         Spacer(modifier = Modifier.height(8.dp))
                         val rawCreator = assistant.creator.trim()
+                        val isJanitorLink = rawCreator.contains("janitorai.com/", ignoreCase = true)
+                        val inspectorPrefs = remember(context) {
+                            context.getSharedPreferences("character_hub_prefs", android.content.Context.MODE_PRIVATE)
+                        }
+                        val cachedDeleted = remember(rawCreator) {
+                            me.lucid.domchat.ui.pages.setting.CreatorResolutionCache.get(rawCreator) is me.lucid.domchat.ui.pages.setting.CreatorBackendResolution.Deleted ||
+                                inspectorPrefs.getStringSet("deleted_creator_urls", emptySet()).orEmpty().contains(rawCreator)
+                        }
                         val parsedCreator = remember(rawCreator) {
                             me.lucid.domchat.ui.pages.setting.parseCreatorReference(rawCreator)
                         }
                         val inspectorHttpClient: me.lucid.common.platform.PlatformHttpClient = koinInject()
-                        var backendResolvedCreator by remember(assistant.id, rawCreator) {
-                            mutableStateOf<me.lucid.domchat.ui.pages.setting.JanitorProfileTarget?>(null)
+                        var backendResolution by remember(assistant.id, rawCreator) {
+                            mutableStateOf(
+                                me.lucid.domchat.ui.pages.setting.CreatorResolutionCache.get(rawCreator)
+                                    ?: if (cachedDeleted) me.lucid.domchat.ui.pages.setting.CreatorBackendResolution.Deleted else null
+                            )
+                        }
+                        var isResolvingCreator by remember(assistant.id, rawCreator) {
+                            mutableStateOf(enableJanitorHub && isJanitorLink && backendResolution == null)
                         }
                         LaunchedEffect(assistant.id, rawCreator, enableJanitorHub) {
-                            if (enableJanitorHub && rawCreator.contains("janitorai.com/", ignoreCase = true)) {
-                                val resolved = me.lucid.domchat.ui.pages.setting.resolveJanitorCreatorFromBackend(
+                            if (enableJanitorHub && isJanitorLink && backendResolution == null) {
+                                isResolvingCreator = true
+                                val res = me.lucid.domchat.ui.pages.setting.resolveJanitorCreatorStatus(
                                     rawCreator = rawCreator,
                                     httpClient = inspectorHttpClient,
                                 )
-                                if (resolved != null && resolved.name.isNotBlank()) {
-                                    backendResolvedCreator = resolved
-                                    onUpdateCreator?.invoke(resolved.name)
+                                backendResolution = res
+                                isResolvingCreator = false
+                                when (res) {
+                                    is me.lucid.domchat.ui.pages.setting.CreatorBackendResolution.Resolved -> {
+                                        if (res.target.name.isNotBlank()) {
+                                            onUpdateCreator?.invoke(res.target.name)
+                                        }
+                                    }
+                                    me.lucid.domchat.ui.pages.setting.CreatorBackendResolution.Deleted -> {
+                                        val deletedSet = inspectorPrefs.getStringSet("deleted_creator_urls", emptySet()).orEmpty().toMutableSet()
+                                        if (deletedSet.add(rawCreator)) {
+                                            inspectorPrefs.edit().putStringSet("deleted_creator_urls", deletedSet).apply()
+                                        }
+                                    }
+                                    me.lucid.domchat.ui.pages.setting.CreatorBackendResolution.Unavailable -> Unit
                                 }
                             }
                         }
-                        val creatorDisplayName = backendResolvedCreator?.name?.takeIf { it.isNotBlank() }
-                            ?: parsedCreator.name.ifBlank { rawCreator }
+
+                        val isCreatorDeleted = backendResolution is me.lucid.domchat.ui.pages.setting.CreatorBackendResolution.Deleted
+                        val resolvedTarget = (backendResolution as? me.lucid.domchat.ui.pages.setting.CreatorBackendResolution.Resolved)?.target
                         val sheetDismissForCreator = LocalSheetDismiss.current
-                        Surface(
-                            onClick = {
-                                if (enableJanitorHub) {
-                                    haptics.perform(HapticPattern.Pop)
-                                    onOpenCreator(backendResolvedCreator?.name?.takeIf { it.isNotBlank() } ?: rawCreator)
-                                    sheetDismissForCreator?.invoke() ?: onDismiss()
-                                }
-                            },
-                            enabled = enableJanitorHub,
-                            shape = RoundedCornerShape(10.dp),
-                            color = cardBgColor,
-                            border = BorderStroke(0.5.dp, cardBorderColor),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+
+                        if (isCreatorDeleted) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFFFF453A).copy(alpha = 0.10f),
+                                border = BorderStroke(0.5.dp, Color(0xFFFF453A).copy(alpha = 0.35f)),
                             ) {
-                                Text(
-                                    text = "Created by $creatorDisplayName",
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color.White.copy(alpha = 0.85f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (enableJanitorHub) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.ChevronRight,
+                                        imageVector = androidx.compose.material.icons.Icons.Rounded.Block,
                                         contentDescription = null,
-                                        tint = Color.White.copy(alpha = 0.55f),
-                                        modifier = Modifier.size(15.dp),
+                                        tint = Color(0xFFFF453A),
+                                        modifier = Modifier.size(14.dp),
                                     )
+                                    Text(
+                                        text = "Deleted",
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color(0xFFFF453A),
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        } else {
+                            val creatorDisplayName = when {
+                                resolvedTarget != null && resolvedTarget.name.isNotBlank() -> resolvedTarget.name
+                                isResolvingCreator -> "Resolving creator..."
+                                else -> parsedCreator.name.ifBlank { rawCreator }
+                            }
+                            val canOpenCreator = enableJanitorHub && !isResolvingCreator
+                            Surface(
+                                onClick = {
+                                    if (canOpenCreator) {
+                                        haptics.perform(HapticPattern.Pop)
+                                        onOpenCreator(resolvedTarget?.name?.takeIf { it.isNotBlank() } ?: rawCreator)
+                                        sheetDismissForCreator?.invoke() ?: onDismiss()
+                                    }
+                                },
+                                enabled = canOpenCreator,
+                                shape = RoundedCornerShape(10.dp),
+                                color = cardBgColor,
+                                border = BorderStroke(0.5.dp, cardBorderColor),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Text(
+                                        text = if (isResolvingCreator) creatorDisplayName else "Created by $creatorDisplayName",
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color.White.copy(alpha = if (isResolvingCreator) 0.65f else 0.85f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (canOpenCreator) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ChevronRight,
+                                            contentDescription = null,
+                                            tint = Color.White.copy(alpha = 0.55f),
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                    }
                                 }
                             }
                         }

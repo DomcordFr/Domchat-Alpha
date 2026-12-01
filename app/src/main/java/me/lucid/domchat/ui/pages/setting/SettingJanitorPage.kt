@@ -349,6 +349,8 @@ fun SettingJanitorPage(initialCreatorName: String? = null) {
     val janitorPrefs = remember { context.getSharedPreferences("janitor_hub_prefs", android.content.Context.MODE_PRIVATE) }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val navController = me.lucid.domchat.ui.context.LocalNavController.current
+    val openedDirectlyToCreator = remember(initialCreatorName) { !initialCreatorName.isNullOrBlank() }
 
     var hubTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Bots, 1 = Creators, 2 = Following
     var activeCreatorProfile by remember(initialCreatorName) {
@@ -764,6 +766,10 @@ fun SettingJanitorPage(initialCreatorName: String? = null) {
     }
 
     LaunchedEffect(feedMode, filterTags) {
+        if (openedDirectlyToCreator && activeCreatorProfile != null) {
+            isTabSwitching = false
+            return@LaunchedEffect
+        }
         isTabSwitching = true
         page = 1
         nextBrowsePage = 2
@@ -1382,7 +1388,13 @@ fun SettingJanitorPage(initialCreatorName: String? = null) {
         onToggleFollow = { creator -> toggleFollowCreator(creator) },
         onToggleBlock = { creator -> toggleBlockCreator(creator) },
         onSelectBot = { bot -> selectedCharacter = bot },
-        onClose = { activeCreatorProfile = null },
+        onClose = {
+            if (openedDirectlyToCreator && navController.previousBackStackEntry != null) {
+                navController.popBackStack()
+            } else {
+                activeCreatorProfile = null
+            }
+        },
     )
     }
 

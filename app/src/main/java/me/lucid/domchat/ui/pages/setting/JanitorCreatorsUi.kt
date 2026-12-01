@@ -244,17 +244,38 @@ internal fun parseCreatorReference(raw: String): JanitorProfileTarget {
     return JanitorProfileTarget(id = "", name = trimmed.removePrefix("@").ifBlank { trimmed })
 }
 
+internal sealed interface CreatorBackendResolution {
+    data class Resolved(val target: JanitorProfileTarget) : CreatorBackendResolution
+    data object Deleted : CreatorBackendResolution
+    data object Unavailable : CreatorBackendResolution
+}
+
+internal object CreatorResolutionCache {
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, CreatorBackendResolution>()
+
+    fun get(rawCreator: String): CreatorBackendResolution? = cache[rawCreator.trim()]
+
+    fun put(rawCreator: String, resolution: CreatorBackendResolution) {
+        val key = rawCreator.trim()
+        if (key.isNotEmpty() && resolution !is CreatorBackendResolution.Unavailable) {
+            cache[key] = resolution
+        }
+    }
+}
+
 /**
  * Resolves a DataCat / JanitorAI creator or character link against the DomChat backend
- * so imported cards get the real creator username (and profile ID) instead of a raw URL.
+ * so imported cards get the real creator username (or Deleted state) automatically.
  */
-internal suspend fun resolveJanitorCreatorFromBackend(
+internal suspend fun resolveJanitorCreatorStatus(
     rawCreator: String,
     httpClient: PlatformHttpClient,
     baseUrl: String = "https://yuki.domcord.org",
-): JanitorProfileTarget? {
+): CreatorBackendResolution {
     val trimmed = rawCreator.trim()
-    if (trimmed.isEmpty()) return null
+    if (trimmed.isEmpty()) return CreatorBackendResolution.Unavailable
+    CreatorResolutionCache.get(trimmed)?.let { return it }
+
     val mdMatch = CREATOR_MARKDOWN_LINK_REGEX.matchEntire(trimmed)
     val urlOrText = mdMatch?.groupValues?.getOrNull(2)?.trim() ?: trimmed
 
@@ -262,7 +283,7 @@ internal suspend fun resolveJanitorCreatorFromBackend(
     if (jaiProfile != null) {
         val profileId = jaiProfile.groupValues.getOrNull(1)?.trim().orEmpty()
         if (profileId.isNotEmpty()) {
-            return withContext(Dispatchers.IO) {
+            val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val resp = httpClient.execute(
                         PlatformHttpRequest(
@@ -270,22 +291,32 @@ internal suspend fun resolveJanitorCreatorFromBackend(
                             url = "$baseUrl/api/creator?id=${profileId.urlEncode()}&sort=latest&page=1",
                         )
                     )
-                    if (resp.statusCode in 200..299) {
-                        val decoded = JsonInstant.decodeFromString<JanitorCreatorProfileResponse>(
-                            String(resp.body, charset = Charsets.UTF_8)
-                        )
-                        val realName = decoded.name.trim().takeIf { it.isNotBlank() && it != "Creator" }
-                        if (realName != null) {
-                            JanitorProfileTarget(
-                                id = decoded.id.ifBlank { profileId },
-                                name = realName,
-                                avatar = decoded.avatar,
-                                isVerified = decoded.isVerified,
+                    when (resp.statusCode) {
+                        in 200..299 -> {
+                            val decoded = JsonInstant.decodeFromString<JanitorCreatorProfileResponse>(
+                                String(resp.body, charset = Charsets.UTF_8)
                             )
-                        } else null
-                    } else null
-                }.getOrNull()
+                            val realName = decoded.name.trim().takeIf { it.isNotBlank() && it != "Creator" }
+                            if (realName != null) {
+                                CreatorBackendResolution.Resolved(
+                                    JanitorProfileTarget(
+                                        id = decoded.id.ifBlank { profileId },
+                                        name = realName,
+                                        avatar = decoded.avatar,
+                                        isVerified = decoded.isVerified,
+                                    )
+                                )
+                            } else {
+                                CreatorBackendResolution.Deleted
+                            }
+                        }
+                        404, 410 -> CreatorBackendResolution.Deleted
+                        else -> CreatorBackendResolution.Unavailable
+                    }
+                }.getOrDefault(CreatorBackendResolution.Unavailable)
             }
+            CreatorResolutionCache.put(trimmed, result)
+            return result
         }
     }
 
@@ -293,7 +324,7 @@ internal suspend fun resolveJanitorCreatorFromBackend(
     if (jaiChar != null) {
         val charId = jaiChar.groupValues.getOrNull(1)?.trim().orEmpty()
         if (charId.isNotEmpty()) {
-            return withContext(Dispatchers.IO) {
+            val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val body = """{"bot_id":"$charId","character_id":"$charId"}""".toByteArray()
                     val resp = httpClient.execute(
@@ -304,23 +335,39 @@ internal suspend fun resolveJanitorCreatorFromBackend(
                             mediaType = "application/json",
                         )
                     )
-                    if (resp.statusCode in 200..299) {
-                        val root = JsonInstant.parseToJsonElement(String(resp.body, charset = Charsets.UTF_8)) as? kotlinx.serialization.json.JsonObject
-                        val creatorName = (root?.get("creator") as? kotlinx.serialization.json.JsonPrimitive)?.content?.trim()
-                            ?.takeIf { it.isNotBlank() }
-                            ?: (root?.get("creatorName") as? kotlinx.serialization.json.JsonPrimitive)?.content?.trim()
+                    when (resp.statusCode) {
+                        in 200..299 -> {
+                            val root = JsonInstant.parseToJsonElement(String(resp.body, charset = Charsets.UTF_8)) as? kotlinx.serialization.json.JsonObject
+                            val creatorName = (root?.get("creator") as? kotlinx.serialization.json.JsonPrimitive)?.content?.trim()
                                 ?.takeIf { it.isNotBlank() }
-                        val creatorId = (root?.get("creatorId") as? kotlinx.serialization.json.JsonPrimitive)?.content?.trim().orEmpty()
-                        if (creatorName != null) {
-                            JanitorProfileTarget(id = creatorId, name = creatorName)
-                        } else null
-                    } else null
-                }.getOrNull()
+                                ?: (root?.get("creatorName") as? kotlinx.serialization.json.JsonPrimitive)?.content?.trim()
+                                    ?.takeIf { it.isNotBlank() }
+                            val creatorId = (root?.get("creatorId") as? kotlinx.serialization.json.JsonPrimitive)?.content?.trim().orEmpty()
+                            if (creatorName != null) {
+                                CreatorBackendResolution.Resolved(JanitorProfileTarget(id = creatorId, name = creatorName))
+                            } else {
+                                CreatorBackendResolution.Deleted
+                            }
+                        }
+                        404, 410 -> CreatorBackendResolution.Deleted
+                        else -> CreatorBackendResolution.Unavailable
+                    }
+                }.getOrDefault(CreatorBackendResolution.Unavailable)
             }
+            CreatorResolutionCache.put(trimmed, result)
+            return result
         }
     }
 
-    return null
+    return CreatorBackendResolution.Unavailable
+}
+
+internal suspend fun resolveJanitorCreatorFromBackend(
+    rawCreator: String,
+    httpClient: PlatformHttpClient,
+    baseUrl: String = "https://yuki.domcord.org",
+): JanitorProfileTarget? {
+    return (resolveJanitorCreatorStatus(rawCreator, httpClient, baseUrl) as? CreatorBackendResolution.Resolved)?.target
 }
 
 internal fun formatCompactCount(count: Long): String = when {
