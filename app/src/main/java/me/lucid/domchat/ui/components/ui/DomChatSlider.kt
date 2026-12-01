@@ -29,6 +29,7 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -650,7 +651,7 @@ private fun Modifier.drawMaskFade(
     splitFraction: () -> Float,
     keepLeft: Boolean,
     featherDp: Dp,
-): Modifier = androidx.compose.ui.draw.drawWithContent {
+): Modifier = this.drawWithContent {
     drawContent()
     val w = size.width.coerceAtLeast(1f)
     val h = size.height
