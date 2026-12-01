@@ -800,7 +800,7 @@ private fun BudgetLegendRow(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .background(Color(0xFF000000))
-                    .border(0.75.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                    .border(0.75.dp, LiquidGlassTokens.SpecularBorderSubtle, RoundedCornerShape(8.dp))
                     .padding(horizontal = 7.dp, vertical = 2.dp),
                 contentAlignment = Alignment.Center,
             ) {

@@ -5,8 +5,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -38,11 +41,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -50,8 +55,12 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import kotlinx.coroutines.isActive
 import me.lucid.domchat.ui.hooks.HapticPattern
 import me.lucid.domchat.ui.hooks.rememberPremiumHaptics
@@ -159,9 +168,11 @@ fun DomChatSlider(
     val stepSize = rangeSpan / stepCount.toFloat()
 
     val targetFraction = ((value - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
+    val latestTargetFraction by rememberUpdatedState(targetFraction)
 
     var isDragging by remember { mutableStateOf(false) }
     var trackWidthPx by remember { mutableFloatStateOf(1f) }
+    var badgeSizePx by remember { mutableStateOf(IntSize.Zero) }
 
     val latestOnValueChange by rememberUpdatedState(onValueChange)
     val latestOnValueChangeFinished by rememberUpdatedState(onValueChangeFinished)
@@ -183,6 +194,7 @@ fun DomChatSlider(
     var lastSpringFraction by remember { mutableFloatStateOf(targetFraction) }
     var sloshAngle by remember { mutableFloatStateOf(0f) }
     var sloshVel by remember { mutableFloatStateOf(0f) }
+    var badgeTiltDeg by remember { mutableFloatStateOf(0f) }
     var wavePhase by remember { mutableFloatStateOf(1.2f) }
     var ambientPhase by remember { mutableFloatStateOf(0.4f) }
     var shimmerPhase by remember { mutableFloatStateOf(0.2f) }
@@ -199,6 +211,16 @@ fun DomChatSlider(
         animationSpec = spring(dampingRatio = 0.78f, stiffness = 210f),
         label = "liquid_slider_lift",
     )
+    val badgeAlpha by animateFloatAsState(
+        targetValue = if (isDragging) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 460f),
+        label = "liquid_slider_badge_alpha",
+    )
+    val badgeScale by animateFloatAsState(
+        targetValue = if (isDragging) 1f else 0.72f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 480f),
+        label = "liquid_slider_badge_scale",
+    )
 
     // Throttled calm ambient clock (~30fps at rest, full display refresh during drag/settle)
     var frameTick by remember { mutableLongStateOf(0L) }
@@ -208,11 +230,13 @@ fun DomChatSlider(
         while (isActive) {
             withFrameMillis { nowMs ->
                 val nowNs = nowMs * 1_000_000L
+                val goalFraction = latestTargetFraction
                 val activeMotion = isDragging ||
-                    abs(targetFraction - springFraction) > 0.002f ||
+                    abs(goalFraction - springFraction) > 0.002f ||
                     abs(springVel) > 0.004f ||
                     waveAmp > 0.04f ||
                     abs(sloshAngle) > 0.01f ||
+                    abs(badgeTiltDeg) > 0.1f ||
                     snapFlash > 0.03f
 
                 if (lastNs == 0L) {
@@ -230,9 +254,9 @@ fun DomChatSlider(
 
                 val dt = (elapsedNs / 1_000_000_000f).coerceIn(0.004f, 0.045f)
 
-                val stiffness = if (isDragging) 290f else 150f
-                val damping = if (isDragging) 25f else 16f
-                val force = (targetFraction - springFraction) * stiffness
+                val stiffness = if (isDragging) 310f else 170f
+                val damping = if (isDragging) 25f else 17f
+                val force = (goalFraction - springFraction) * stiffness
                 springVel += (force - springVel * damping) * dt
                 springFraction = (springFraction + springVel * dt).coerceIn(0f, 1f)
 
@@ -241,6 +265,9 @@ fun DomChatSlider(
                 sloshVel += (delta * 72f).coerceIn(-5.5f, 5.5f)
                 sloshVel += (-sloshAngle * 34f - sloshVel * 4.2f) * dt
                 sloshAngle = (sloshAngle + sloshVel * dt).coerceIn(-1.2f, 1.2f)
+
+                val targetTilt = if (isDragging) (-springVel * 6.5f).coerceIn(-18f, 18f) else 0f
+                badgeTiltDeg += (targetTilt - badgeTiltDeg) * (1f - kotlin.math.exp(-18f * dt))
 
                 wavePhase += dt * (if (isDragging) 3.8f else 1.4f)
                 ambientPhase += dt * 0.92f
@@ -303,6 +330,18 @@ fun DomChatSlider(
     val tintAccent = activeTrackColorOverride ?: thumbColorOverride
     val hasInternalText = !label.isNullOrBlank() || !valueText.isNullOrBlank()
     val containerHeight = if (hasInternalText) 46.dp else 36.dp
+    val density = LocalDensity.current
+    val badgeDisplayText = remember(valueText, value, valueRange, steps) {
+        if (!valueText.isNullOrBlank()) {
+            valueText
+        } else if (rangeSpan >= 20f && steps == 0) {
+            "${value.roundToInt()}"
+        } else if (abs(value - value.roundToInt()) < 0.005f && rangeSpan >= 5f) {
+            "${value.roundToInt()}"
+        } else {
+            String.format(java.util.Locale.US, "%.2f", value)
+        }
+    }
 
     Box(
         modifier = modifier
@@ -322,56 +361,75 @@ fun DomChatSlider(
                         true
                     }
                 }
-            }
-            .graphicsLayer {
-                translationY = -2.dp.toPx() * liftProgress
-                scaleX = 1f + 0.018f * liftProgress
-                scaleY = 1f + 0.12f * liftProgress
-            }
-            .clip(tankShape)
-            .background(Color(0xFF000000).copy(alpha = 0.78f))
-            .border(
-                width = if (isDragging) 0.9.dp else 0.5.dp,
-                brush = if (isDragging) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
-                shape = tankShape,
-            )
-            .then(
-                if (enabled) {
-                    Modifier
-                        .pointerInput(valueRange, steps) {
-                            detectTapGestures { offset ->
-                                val w = size.width.toFloat().coerceAtLeast(1f)
-                                emitValueForFraction(offset.x / w)
-                                latestOnValueChangeFinished?.invoke()
-                            }
-                        }
-                        .pointerInput(valueRange, steps) {
-                            detectHorizontalDragGestures(
-                                onDragStart = { startOffset ->
-                                    isDragging = true
-                                    val w = size.width.toFloat().coerceAtLeast(1f)
-                                    emitValueForFraction(startOffset.x / w)
-                                },
-                                onHorizontalDrag = { change, _ ->
-                                    change.consume()
-                                    val w = size.width.toFloat().coerceAtLeast(1f)
-                                    emitValueForFraction(change.position.x / w)
-                                },
-                                onDragEnd = {
-                                    isDragging = false
-                                    latestOnValueChangeFinished?.invoke()
-                                },
-                                onDragCancel = {
-                                    isDragging = false
-                                    latestOnValueChangeFinished?.invoke()
-                                },
-                            )
-                        }
-                } else {
-                    Modifier
-                }
-            ),
+            },
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationY = -2.dp.toPx() * liftProgress
+                    scaleX = 1f + 0.018f * liftProgress
+                    scaleY = 1f + 0.12f * liftProgress
+                }
+                .clip(tankShape)
+                .background(Color(0xFF000000).copy(alpha = 0.78f))
+                .border(
+                    width = if (isDragging) 0.9.dp else 0.5.dp,
+                    brush = if (isDragging) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
+                    shape = tankShape,
+                )
+                .pointerInput(enabled) {
+                    if (!enabled) return@pointerInput
+                    val touchSlop = viewConfiguration.touchSlop
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val w = size.width.toFloat().coerceAtLeast(1f)
+                        var pointerId = down.id
+                        val startPos = down.position
+                        var horizontalLocked = false
+
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == pointerId }
+                                    ?: event.changes.firstOrNull { it.pressed }
+                                    ?: break
+                                pointerId = change.id
+
+                                if (!change.pressed) {
+                                    if (!horizontalLocked) {
+                                        emitValueForFraction(change.position.x / w)
+                                    }
+                                    latestOnValueChangeFinished?.invoke()
+                                    break
+                                }
+
+                                val dx = change.position.x - startPos.x
+                                val dy = change.position.y - startPos.y
+
+                                if (!horizontalLocked) {
+                                    if (abs(dx) > touchSlop * 0.35f || abs(dy) > touchSlop * 0.65f) {
+                                        if (abs(dx) >= abs(dy) * 0.75f) {
+                                            horizontalLocked = true
+                                            isDragging = true
+                                            change.consume()
+                                            emitValueForFraction(change.position.x / w)
+                                        } else {
+                                            // Vertical gesture: let parent LazyColumn/sheet scroll without hijacking
+                                            break
+                                        }
+                                    }
+                                } else {
+                                    change.consume()
+                                    emitValueForFraction(change.position.x / w)
+                                }
+                            }
+                        } finally {
+                            isDragging = false
+                        }
+                    }
+                },
+        ) {
         // 1. Living glowing liquid canvas
         Canvas(modifier = Modifier.fillMaxSize()) {
             // Read frameTick inside draw lambda to re-draw Canvas cleanly without recomposing parent UI
@@ -641,6 +699,65 @@ fun DomChatSlider(
                         maxLines = 1,
                         modifier = Modifier.padding(start = 10.dp),
                     )
+                }
+            }
+        }
+        }
+
+        // 4. Floating velocity-tilting pill badge (pure black + Liquid Glass border)
+        if (badgeAlpha > 0.01f) {
+            val popupHeightDp = 46.dp
+            val popupGapPx = with(density) { (popupHeightDp + 6.dp).roundToPx() }
+            val sliderWidthDp = with(density) { trackWidthPx.toDp() }
+            Popup(
+                alignment = Alignment.TopStart,
+                offset = IntOffset(0, -popupGapPx),
+                properties = PopupProperties(
+                    focusable = false,
+                    clippingEnabled = false,
+                ),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(sliderWidthDp)
+                        .height(popupHeightDp),
+                    contentAlignment = Alignment.BottomStart,
+                ) {
+                    val badgeShape = RoundedCornerShape(12.dp)
+                    Box(
+                        modifier = Modifier
+                            .widthIn(min = 42.dp)
+                            .onSizeChanged { badgeSizePx = it }
+                            .graphicsLayer {
+                                @Suppress("UNUSED_EXPRESSION")
+                                frameTick
+                                val bw = if (badgeSizePx.width > 0) badgeSizePx.width.toFloat() else 52.dp.toPx()
+                                val centerX = springFraction * trackWidthPx
+                                val minX = 2.dp.toPx()
+                                val maxX = (trackWidthPx - bw - 2.dp.toPx()).coerceAtLeast(minX)
+                                translationX = (centerX - bw * 0.5f).coerceIn(minX, maxX)
+                                translationY = -4.dp.toPx() * badgeScale
+                                transformOrigin = TransformOrigin(0.5f, 0.92f)
+                                rotationZ = badgeTiltDeg
+                                scaleX = badgeScale
+                                scaleY = badgeScale
+                                alpha = badgeAlpha
+                            }
+                            .shadow(10.dp, badgeShape, ambientColor = Color.Black, spotColor = Color.Black)
+                            .clip(badgeShape)
+                            .background(Color(0xFF000000))
+                            .border(0.85.dp, LiquidGlassTokens.SpecularBorderBrush, badgeShape)
+                            .padding(horizontal = 11.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            text = badgeDisplayText,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFECEDF2),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
             }
         }

@@ -1208,24 +1208,23 @@ private fun ResolutionSliderCard(
         subtitle = stringResource(R.string.setting_chat_storage_image_resolution_desc),
         icon = { Icon(Icons.Rounded.PhotoSizeSelectLarge, null) },
     ) {
-        Text(
-            text = selectedValue?.let {
-                stringResource(R.string.setting_chat_storage_px_long_edge, it)
-            } ?: stringResource(R.string.setting_chat_storage_original_size),
-            style = MaterialTheme.typography.titleMedium,
-            color = Color.White,
-        )
+        val previewResolution = RESOLUTION_OPTIONS[sliderValue.roundToInt().coerceIn(0, RESOLUTION_OPTIONS.lastIndex)]
+        val resolutionText = previewResolution?.let {
+            stringResource(R.string.setting_chat_storage_px_long_edge, it)
+        } ?: stringResource(R.string.setting_chat_storage_original_size)
         DomChatSlider(
             value = sliderValue,
             onValueChange = { sliderValue = it },
             onValueChangeFinished = {
                 haptics.perform(HapticPattern.Pop)
                 onValueChange(
-                    RESOLUTION_OPTIONS[sliderValue.toInt().coerceIn(0, RESOLUTION_OPTIONS.lastIndex)]
+                    RESOLUTION_OPTIONS[sliderValue.roundToInt().coerceIn(0, RESOLUTION_OPTIONS.lastIndex)]
                 )
             },
             valueRange = 0f..(RESOLUTION_OPTIONS.lastIndex.toFloat()),
             steps = RESOLUTION_OPTIONS.lastIndex - 1,
+            label = "Max Long Edge",
+            valueText = resolutionText,
         )
     }
 }
@@ -1244,24 +1243,23 @@ private fun AutoDeleteSliderCard(
         subtitle = stringResource(R.string.setting_chat_storage_delete_old_images_desc),
         icon = { Icon(Icons.Rounded.Schedule, null) },
     ) {
-        Text(
-            text = selectedValue?.let {
-                stringResource(R.string.setting_chat_storage_days_value, it)
-            } ?: stringResource(R.string.setting_chat_storage_never),
-            style = MaterialTheme.typography.titleMedium,
-            color = Color.White,
-        )
+        val previewDays = AUTO_DELETE_OPTIONS[sliderValue.roundToInt().coerceIn(0, AUTO_DELETE_OPTIONS.lastIndex)]
+        val daysText = previewDays?.let {
+            stringResource(R.string.setting_chat_storage_days_value, it)
+        } ?: stringResource(R.string.setting_chat_storage_never)
         DomChatSlider(
             value = sliderValue,
             onValueChange = { sliderValue = it },
             onValueChangeFinished = {
                 haptics.perform(HapticPattern.Pop)
                 onValueChange(
-                    AUTO_DELETE_OPTIONS[sliderValue.toInt().coerceIn(0, AUTO_DELETE_OPTIONS.lastIndex)]
+                    AUTO_DELETE_OPTIONS[sliderValue.roundToInt().coerceIn(0, AUTO_DELETE_OPTIONS.lastIndex)]
                 )
             },
             valueRange = 0f..(AUTO_DELETE_OPTIONS.lastIndex.toFloat()),
             steps = AUTO_DELETE_OPTIONS.lastIndex - 1,
+            label = "Retention",
+            valueText = daysText,
         )
     }
 }

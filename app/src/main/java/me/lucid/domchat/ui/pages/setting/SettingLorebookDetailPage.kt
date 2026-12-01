@@ -1440,6 +1440,8 @@ private fun EntryEditorSheet(
                                         }
                                     },
                                     valueRange = 0f..8192f,
+                                    label = "Token Limit",
+                                    valueText = "$tokenBudget tk",
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
@@ -1548,32 +1550,14 @@ private fun EntryEditorSheet(
                                 }
 
                                 // Trigger Probability
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = "Trigger Probability",
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = Color.White,
-                                        )
-                                        Text(
-                                            text = "$probability%",
-                                            fontSize = 12.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White,
-                                        )
-                                    }
-                                    DomChatSlider(
-                                        value = probability.toFloat(),
-                                        onValueChange = { probability = it.toInt().coerceIn(0, 100) },
-                                        valueRange = 0f..100f,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                }
+                                DomChatSlider(
+                                    value = probability.toFloat(),
+                                    onValueChange = { probability = it.toInt().coerceIn(0, 100) },
+                                    valueRange = 0f..100f,
+                                    label = "Trigger Probability",
+                                    valueText = "$probability%",
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
 
                                 // Sticky, Cooldown, Delay
                                 Row(
@@ -2009,34 +1993,23 @@ private fun LorebookEditorSheet(
             FormItem(
                 label = { Text("Total Token Budget") }
             ) {
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (tokenBudget <= 0) "Unlimited" else "$tokenBudget tokens",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.65f)
-                        )
-                    }
-                    DomChatSlider(
-                        value = tokenBudget.coerceIn(512, 16384).toFloat(),
-                        onValueChange = { newVal: Float ->
-                            val parsed = newVal.toInt()
+                DomChatSlider(
+                    value = tokenBudget.coerceIn(512, 16384).toFloat(),
+                    onValueChange = { newVal: Float ->
+                        val parsed = newVal.toInt()
+                        tokenBudget = parsed
+                        onAutoSave?.invoke(lorebook.copy(
+                            name = name,
+                            description = description,
+                            cover = cover,
                             tokenBudget = parsed
-                            onAutoSave?.invoke(lorebook.copy(
-                                name = name,
-                                description = description,
-                                cover = cover,
-                                tokenBudget = parsed
-                            ))
-                        },
-                        valueRange = 512f..16384f,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+                        ))
+                    },
+                    valueRange = 512f..16384f,
+                    label = "Total Token Budget",
+                    valueText = if (tokenBudget <= 0) "Unlimited" else "$tokenBudget tokens",
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             Row(

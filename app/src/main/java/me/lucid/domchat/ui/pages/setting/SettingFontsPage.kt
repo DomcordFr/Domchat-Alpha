@@ -1356,38 +1356,19 @@ private fun FontAxisSlider(
         localValue = value
     }
 
-    Column(
+    DomChatSlider(
+        value = localValue,
+        onValueChange = { newValue ->
+            localValue = newValue
+            onValueChange(newValue)
+        },
+        onValueChangeFinished = onValueChangeFinished,
+        valueRange = valueRange,
+        steps = steps,
+        label = label,
+        valueText = formatValue(localValue),
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White,
-            )
-            Text(
-                text = formatValue(localValue),
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.62f),
-            )
-        }
-        DomChatSlider(
-            value = localValue,
-            onValueChange = { newValue ->
-                localValue = newValue
-                onValueChange(newValue)
-            },
-            onValueChangeFinished = onValueChangeFinished,
-            valueRange = valueRange,
-            steps = steps,
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
+    )
 }
 
 private fun fontSourceDisplayLabel(

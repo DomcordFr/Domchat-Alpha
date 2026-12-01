@@ -566,37 +566,6 @@ fun AssistantProfileSubPage(
                                 .padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.assistant_advanced_minimum_gap),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color.White
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .background(Color(0xFF000000), RoundedCornerShape(8.dp))
-                                        .border(BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle), RoundedCornerShape(8.dp))
-                                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                                ) {
-                                    Text(
-                                        text = formatFrequencyLabel(context, frequencyHours),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-
-                            Text(
-                                text = stringResource(R.string.assistant_advanced_minimum_gap_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-
                             DomChatSlider(
                                 value = frequencySlider,
                                 onValueChange = { frequencySlider = it.roundToInt().toFloat() },
@@ -608,7 +577,15 @@ fun AssistantProfileSubPage(
                                     }
                                 },
                                 valueRange = 1f..24f,
-                                steps = 22
+                                steps = 22,
+                                label = stringResource(R.string.assistant_advanced_minimum_gap),
+                                valueText = formatFrequencyLabel(context, frequencyHours),
+                            )
+
+                            Text(
+                                text = stringResource(R.string.assistant_advanced_minimum_gap_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
 
                             Row(

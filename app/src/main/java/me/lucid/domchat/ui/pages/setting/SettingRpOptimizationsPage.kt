@@ -747,48 +747,39 @@ private fun RpStyleRuleDialog(
                 
                 // RGB sliders - always visible for custom color selection
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(top = 8.dp)
                 ) {
-                    // Red slider
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("R", modifier = Modifier.width(20.dp), color = Color(0xFFFF5252), fontWeight = FontWeight.Bold)
-                        DomChatSlider(
-                            value = red.toFloat(),
-                            onValueChange = { red = it.toInt(); updateColorFromRgb() },
-                            valueRange = 0f..255f,
-                            activeTrackColorOverride = Color(0xFFFF5252),
-                            thumbColorOverride = Color(0xFFFF5252),
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text("$red", modifier = Modifier.width(36.dp), color = if (isDark) Color.White else Color.Unspecified)
-                    }
-                    // Green slider
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("G", modifier = Modifier.width(20.dp), color = Color(0xFF4CAF50), fontWeight = FontWeight.Bold)
-                        DomChatSlider(
-                            value = green.toFloat(),
-                            onValueChange = { green = it.toInt(); updateColorFromRgb() },
-                            valueRange = 0f..255f,
-                            activeTrackColorOverride = Color(0xFF4CAF50),
-                            thumbColorOverride = Color(0xFF4CAF50),
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text("$green", modifier = Modifier.width(36.dp), color = if (isDark) Color.White else Color.Unspecified)
-                    }
-                    // Blue slider
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("B", modifier = Modifier.width(20.dp), color = Color(0xFF448AFF), fontWeight = FontWeight.Bold)
-                        DomChatSlider(
-                            value = blue.toFloat(),
-                            onValueChange = { blue = it.toInt(); updateColorFromRgb() },
-                            valueRange = 0f..255f,
-                            activeTrackColorOverride = Color(0xFF448AFF),
-                            thumbColorOverride = Color(0xFF448AFF),
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text("$blue", modifier = Modifier.width(36.dp), color = if (isDark) Color.White else Color.Unspecified)
-                    }
+                    DomChatSlider(
+                        value = red.toFloat(),
+                        onValueChange = { red = it.toInt(); updateColorFromRgb() },
+                        valueRange = 0f..255f,
+                        activeTrackColorOverride = Color(0xFFFF5252),
+                        thumbColorOverride = Color(0xFFFF5252),
+                        label = "Red",
+                        valueText = "$red",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    DomChatSlider(
+                        value = green.toFloat(),
+                        onValueChange = { green = it.toInt(); updateColorFromRgb() },
+                        valueRange = 0f..255f,
+                        activeTrackColorOverride = Color(0xFF4CAF50),
+                        thumbColorOverride = Color(0xFF4CAF50),
+                        label = "Green",
+                        valueText = "$green",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    DomChatSlider(
+                        value = blue.toFloat(),
+                        onValueChange = { blue = it.toInt(); updateColorFromRgb() },
+                        valueRange = 0f..255f,
+                        activeTrackColorOverride = Color(0xFF448AFF),
+                        thumbColorOverride = Color(0xFF448AFF),
+                        label = "Blue",
+                        valueText = "$blue",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         },

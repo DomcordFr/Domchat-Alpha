@@ -1303,34 +1303,15 @@ private fun glassSliderRow(
             .padding(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 12.dp)
-            )
-            Text(
-                text = valueText,
-                style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.85f),
-                textAlign = TextAlign.End
-            )
-        }
         DomChatSlider(
-            value = value,
-            onValueChange = onValueChange,
-            onValueChangeFinished = onFinished,
-            valueRange = valueRange,
-            steps = 0,
-        )
-    }
+        value = value,
+        onValueChange = onValueChange,
+        onValueChangeFinished = onFinished,
+        valueRange = valueRange,
+        steps = 0,
+        label = label,
+        valueText = valueText,
+    )
 }
 
 /**
@@ -1499,31 +1480,14 @@ private fun tintSliderRow(
             .padding(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White,
-                modifier = Modifier.weight(1f).padding(end = 12.dp)
-            )
-            Text(
-                text = valueText,
-                style = MaterialTheme.typography.labelMedium,
-                color = Color.White,
-                textAlign = TextAlign.End
-            )
-        }
-        DomChatSlider(
-            value = value,
-            onValueChange = onChange,
-            valueRange = valueRange,
-            steps = 0,
-        )
-    }
+    DomChatSlider(
+        value = value,
+        onValueChange = onChange,
+        valueRange = valueRange,
+        steps = 0,
+        label = label,
+        valueText = valueText,
+    )
 }
 
 private fun buildModelCatalogSubtitle(

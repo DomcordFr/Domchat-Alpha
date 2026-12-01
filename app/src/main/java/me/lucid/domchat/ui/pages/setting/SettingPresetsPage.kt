@@ -3113,16 +3113,19 @@ private fun ToggleableSamplerSlider(
             )
         }
         ExpandableContent(visible = value != null) {
+            val currentVal = (value ?: defaultValue).coerceIn(range.start, range.endInclusive)
             DomChatSlider(
-                value = (value ?: defaultValue).coerceIn(range.start, range.endInclusive),
+                value = currentVal,
                 onValueChange = { raw ->
                     val snapped = (raw * 100f).roundToInt() / 100f
                     onValueChange(snapped)
                 },
                 valueRange = range,
+                label = title,
+                valueText = String.format(java.util.Locale.US, "%.2f", currentVal),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp),
+                    .padding(top = 6.dp),
             )
         }
     }
@@ -3182,13 +3185,16 @@ private fun ToggleableIntSamplerSlider(
             )
         }
         ExpandableContent(visible = value != null) {
+            val currentInt = (value ?: defaultValue).coerceIn(range.first, range.last)
             DomChatSlider(
-                value = (value ?: defaultValue).coerceIn(range.first, range.last).toFloat(),
+                value = currentInt.toFloat(),
                 onValueChange = { raw -> onValueChange(raw.roundToInt().coerceIn(range.first, range.last)) },
                 valueRange = range.first.toFloat()..range.last.toFloat(),
+                label = title,
+                valueText = "$currentInt",
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp),
+                    .padding(top = 6.dp),
             )
         }
     }
