@@ -564,6 +564,27 @@ internal fun UIMessage.hasDurableAssistantProgress(): Boolean {
     }
 }
 
+/**
+ * Returns true if this assistant message has actual visible response output
+ * (text, media, or tool activity) rather than being blank or reasoning-only.
+ */
+internal fun UIMessage.hasVisibleAssistantOutput(): Boolean {
+    if (role != MessageRole.ASSISTANT) return false
+
+    return parts.any { part ->
+        when (part) {
+            is UIMessagePart.Text -> part.text.isNotBlank()
+            is UIMessagePart.Image -> part.url.isNotBlank()
+            is UIMessagePart.Document -> part.url.isNotBlank()
+            is UIMessagePart.Video -> part.url.isNotBlank()
+            is UIMessagePart.Audio -> part.url.isNotBlank()
+            is UIMessagePart.ToolCall -> part.toolName.isNotBlank() || part.arguments.isNotBlank()
+            is UIMessagePart.ToolResult -> true
+            else -> false
+        }
+    }
+}
+
 internal fun shouldPersistStreamingCheckpoint(
     conversation: Conversation,
     nowMs: Long,
@@ -1853,7 +1874,13 @@ class ChatService(
                             parts = emptyList(),
                             versionTag = versionTag,
                         )
+                        val previousSelectedMsgId = oldFirstAssistant.messages
+                            .getOrNull(oldFirstAssistant.selectIndex)
+                            ?.id
                         val cleanedExisting = oldFirstAssistant.messages.filter { it.parts.isNotEmpty() }
+                        val resolvedPreviousSelectIndex = previousSelectedMsgId?.let { id ->
+                            cleanedExisting.indexOfFirst { it.id == id }.takeIf { it >= 0 }
+                        } ?: oldFirstAssistant.selectIndex.coerceIn(0, cleanedExisting.lastIndex.coerceAtLeast(0))
                         val newMessages = cleanedExisting + blankMessage
                         val seededNodes = conversation.messageNodes.toMutableList().apply {
                             this[firstAssistantIndex] = oldFirstAssistant.copy(
@@ -1883,7 +1910,7 @@ class ChatService(
                                 inputMessages = inputMessages,
                                 turnStartNodeIndex = firstAssistantIndex,
                                 versionTag = versionTag,
-                                previousSelectIndex = oldFirstAssistant.selectIndex,
+                                previousSelectIndex = resolvedPreviousSelectIndex,
                             ),
                             generationToken = genToken,
                         )
@@ -1946,7 +1973,9 @@ class ChatService(
         regeneration: AssistantRegenerationContext,
         currentConversation: Conversation,
     ): Boolean {
-        val turnStart = regeneration.turnStartNodeIndex
+        val turnStart = currentConversation.messageNodes.indexOfFirst { node ->
+            node.messages.any { it.versionTag == regeneration.versionTag }
+        }.takeIf { it >= 0 } ?: regeneration.turnStartNodeIndex
         if (turnStart !in currentConversation.messageNodes.indices) return false
 
         val turnEndIndex = currentConversation.messageNodes
@@ -1964,15 +1993,15 @@ class ChatService(
         }
         if (!hasTaggedMessages) return false
 
-        // Check if ANY message in this regeneration turn has durable assistant progress
-        val hasDurableProgress = (turnStart until turnEndIndex).any { nodeIdx ->
+        // Keep the branch only if it produced actual visible output (not just blank or reasoning/thinking)
+        val hasVisibleOutput = (turnStart until turnEndIndex).any { nodeIdx ->
             currentConversation.messageNodes[nodeIdx].messages.any { msg ->
-                msg.versionTag == regeneration.versionTag && msg.hasDurableAssistantProgress()
+                msg.versionTag == regeneration.versionTag && msg.hasVisibleAssistantOutput()
             }
         }
-        if (hasDurableProgress) return false
+        if (hasVisibleOutput) return false
 
-        // No durable progress: revert the empty regeneration branch!
+        // No visible output: instantly remove the blank/reasoning-only branch and switch back
         val updatedNodes = currentConversation.messageNodes.mapIndexedNotNull { index, node ->
             if (index in turnStart until turnEndIndex) {
                 val filteredMessages = node.messages.filter { it.versionTag != regeneration.versionTag }
@@ -1997,6 +2026,53 @@ class ChatService(
         val reverted = normalizeConversation(
             currentConversation.copy(
                 messageNodes = updatedNodes,
+                updateAt = Instant.now(),
+            )
+        )
+        updateConversation(conversationId, reverted)
+        if (getConversationPersistenceMode(conversationId) == ChatPersistenceMode.NORMAL) {
+            withContext(kotlinx.coroutines.NonCancellable) {
+                persistConversationToRepository(
+                    conversation = reverted,
+                    preserveConsolidation = true,
+                )
+            }
+        }
+        return true
+    }
+
+    /**
+     * When a non-regeneration generation (initial send or retry with no prior assistant turn)
+     * is stopped before any visible response output arrives (blank or reasoning-only),
+     * remove those trailing assistant nodes so the user's message stays last and ready for Retry.
+     */
+    private suspend fun revertCancelledEmptyAssistantTurn(
+        conversationId: Uuid,
+        anchorMessageId: Uuid?,
+        currentConversation: Conversation,
+    ): Boolean {
+        val anchorIndex = if (anchorMessageId != null) {
+            currentConversation.messageNodes.indexOfLast { node ->
+                node.messages.any { it.id == anchorMessageId }
+            }
+        } else {
+            currentConversation.messageNodes.indexOfLast { it.role == MessageRole.USER }
+        }
+        if (anchorIndex < 0) return false
+        val turnStart = anchorIndex + 1
+        if (turnStart >= currentConversation.messageNodes.size) return false
+
+        val trailingNodes = currentConversation.messageNodes.subList(turnStart, currentConversation.messageNodes.size)
+        if (trailingNodes.any { it.role == MessageRole.USER }) return false
+
+        val hasVisibleOutput = trailingNodes.any { node ->
+            node.messages.any { it.hasVisibleAssistantOutput() }
+        }
+        if (hasVisibleOutput) return false
+
+        val reverted = normalizeConversation(
+            currentConversation.copy(
+                messageNodes = currentConversation.messageNodes.subList(0, turnStart),
                 updateAt = Instant.now(),
             )
         )
@@ -2069,6 +2145,7 @@ class ChatService(
         var lastStreamingUiUpdateMs = 0L
         var lastStreamingChunkMessages: List<UIMessage>? = null
         var targetDeletedDuringStreaming = false
+        var lastAnchorMessageId: Uuid? = null
         var contextOverflowAttempts = 0
         var contextBudgetScale = 1.0
 
@@ -2120,6 +2197,7 @@ class ChatService(
                     nonEmpty.ifEmpty { msgs }
                 }
                 val anchorMessageId = requestMessages.lastOrNull()?.id
+                lastAnchorMessageId = anchorMessageId
                 try {
                     val memoryContextEnabled = assistant.enableMemory &&
                         getConversationPersistenceMode(conversationId) == ChatPersistenceMode.NORMAL
@@ -2224,8 +2302,15 @@ class ChatService(
                     )
                 } ?: liveBeforeCompletion
 
-                if (cause != null && assistantRegeneration != null) {
-                    if (revertCancelledEmptyRegeneration(conversationId, assistantRegeneration, mergedLive)) {
+                if (cause != null) {
+                    val reverted = if (assistantRegeneration != null) {
+                        revertCancelledEmptyRegeneration(conversationId, assistantRegeneration, mergedLive)
+                    } else if (cause is CancellationException) {
+                        revertCancelledEmptyAssistantTurn(conversationId, anchorMessageId, mergedLive)
+                    } else {
+                        false
+                    }
+                    if (reverted) {
                         return@onCompletion
                     }
                 }
@@ -2394,9 +2479,13 @@ class ChatService(
             }
         }.onFailure {
             if (it is CancellationException) {
-                if (assistantRegeneration != null && !targetDeletedDuringStreaming) {
+                if (!targetDeletedDuringStreaming) {
                     val snapshot = getConversationFlow(conversationId).value
-                    revertCancelledEmptyRegeneration(conversationId, assistantRegeneration, snapshot)
+                    if (assistantRegeneration != null) {
+                        revertCancelledEmptyRegeneration(conversationId, assistantRegeneration, snapshot)
+                    } else {
+                        revertCancelledEmptyAssistantTurn(conversationId, lastAnchorMessageId, snapshot)
+                    }
                 }
                 return@onFailure
             }

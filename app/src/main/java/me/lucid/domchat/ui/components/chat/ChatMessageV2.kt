@@ -2099,11 +2099,15 @@ private fun AssistantMessageTurn(
     val latestVersionIndices by androidx.compose.runtime.rememberUpdatedState(versionIndices)
     val latestCurrentVersionPos by androidx.compose.runtime.rememberUpdatedState(currentVersionPos)
     val latestIsIntroMessage by androidx.compose.runtime.rememberUpdatedState(isIntroMessage)
+    val latestCanGenerateAlternate by androidx.compose.runtime.rememberUpdatedState(showRegenerate && isLastTurn)
     val latestOnUpdate by androidx.compose.runtime.rememberUpdatedState(onUpdate)
     val latestOnRegenerate by androidx.compose.runtime.rememberUpdatedState(onRegenerate)
     val latestOnAddCustomGreeting by androidx.compose.runtime.rememberUpdatedState(onAddCustomGreeting)
 
-    val assistantSwipeModifier = if (!loading && !isIntroLocked) {
+    val allowSwipeGesture = !loading && !isIntroLocked && (
+        versionIndices.size > 1 || (showRegenerate && isLastTurn) || isIntroMessage
+    )
+    val assistantSwipeModifier = if (allowSwipeGesture) {
         Modifier.pointerInput(assistantNode.id) {
             var totalDrag = 0f
             detectHorizontalDragGestures(
@@ -2127,10 +2131,11 @@ private fun AssistantMessageTurn(
                             latestOnUpdate(latestAssistantNode.copy(selectIndex = targetIndex))
                         }
                     } else if (totalDrag < -swipeThresholdPx && pos >= indices.lastIndex) {
-                        haptics.perform(HapticPattern.Pop)
                         if (latestIsIntroMessage) {
+                            haptics.perform(HapticPattern.Pop)
                             latestOnAddCustomGreeting()
-                        } else {
+                        } else if (latestCanGenerateAlternate) {
+                            haptics.perform(HapticPattern.Pop)
                             latestOnRegenerate()
                         }
                     }
@@ -2817,7 +2822,7 @@ private fun AssistantMessageTurn(
                     onRegenerate = onRegenerate,
                     node = group.nodeWithMostVersions,
                     onUpdate = onUpdate,
-                    showRegenerate = showRegenerate,
+                    showRegenerate = showRegenerate && isLastTurn,
                     onOpenActionSheet = onOpenActionSheet,
                     onEditLorebookEntry = onEditLorebookEntry,
                     onModeClick = onModeClick,
