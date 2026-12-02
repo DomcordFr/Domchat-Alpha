@@ -1505,6 +1505,7 @@ fun ChatMessageTurn(
                     onAddCustomGreeting = onAddCustomGreeting,
                     onEdit = onEdit,
                     onDeleteSwipe = onDeleteSwipe,
+                    onDelete = onDelete,
                     onFork = onFork,
                     modifier = modifier
                 )
@@ -2036,6 +2037,7 @@ private fun AssistantMessageTurn(
     onAddCustomGreeting: () -> Unit = {},
     onEdit: ((MessageNode) -> Unit)? = null,
     onDeleteSwipe: ((UIMessage) -> Unit)? = null,
+    onDelete: (MessageNode) -> Unit = {},
     onFork: (MessageNode) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -2856,6 +2858,7 @@ private fun AssistantMessageTurn(
                     isIntroMessage = isIntroMessage,
                     onAddCustomGreeting = onAddCustomGreeting,
                     onDeleteSwipe = onDeleteSwipe,
+                    onDelete = { onDelete(group.lastNode) },
                     onFork = { onFork(group.lastNode) },
                 )
             }
