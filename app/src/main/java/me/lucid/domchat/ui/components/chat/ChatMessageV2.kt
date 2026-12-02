@@ -1441,6 +1441,7 @@ fun ChatMessageTurn(
                     onEdit = { onEdit(actionTargetNode) },
                     onCopy = { context.copyMessageToClipboard(group.lastNode.currentMessage) },
                     onRegenerate = { onRegenerate(group.lastNode) },
+                    onDelete = { onDelete(actionTargetNode) },
                     onFork = { onFork(actionTargetNode) },
                     onOpenMenu = { showActionsSheet = true },
                     onUpdate = onUpdate,
@@ -1587,6 +1588,7 @@ private fun UserMessageTurn(
     onEdit: () -> Unit = {},
     onCopy: () -> Unit,
     onRegenerate: () -> Unit,
+    onDelete: () -> Unit = {},
     onFork: () -> Unit = {},
     onOpenMenu: () -> Unit,
     onUpdate: (MessageNode) -> Unit,
@@ -1952,6 +1954,24 @@ private fun UserMessageTurn(
                     }
                 }
                 
+                // Delete button
+                Box(
+                    modifier = Modifier
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .clickable {
+                            haptics.perform(HapticPattern.Pop)
+                            onDelete()
+                        }
+                        .padding(8.dp)
+                ) {
+                    Icon(
+                        imageVector = androidx.compose.material.icons.Icons.Rounded.DeleteOutline,
+                        contentDescription = stringResource(R.string.delete),
+                        modifier = Modifier.size(16.dp),
+                        tint = Color.White
+                    )
+                }
+
                 // Fork button
                 Box(
                     modifier = Modifier
