@@ -290,11 +290,30 @@ fun AssistantPickerSheet(
             }
         }
 
+        val assistantListState = rememberLazyListState()
+        val canScrollAssistantsUp by remember { derivedStateOf { assistantListState.canScrollBackward } }
+        val canScrollAssistantsDown by remember { derivedStateOf { assistantListState.canScrollForward } }
+        val topListFadeState = animateFloatAsState(
+            targetValue = if (canScrollAssistantsUp) 1f else 0f,
+            animationSpec = tween(200),
+            label = "assistant_picker_top_fade",
+        )
+        val bottomListFadeState = animateFloatAsState(
+            targetValue = if (canScrollAssistantsDown) 1f else 0f,
+            animationSpec = tween(200),
+            label = "assistant_picker_bottom_fade",
+        )
+
         LazyColumn(
+            state = assistantListState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .fadeEdges(fadeTop = true, fadeBottom = false, fadeHeight = 24f)
+                .fadeEdges(
+                    topProgress = { topListFadeState.value },
+                    bottomProgress = { bottomListFadeState.value },
+                    fadeHeight = 72f,
+                )
                 .padding(horizontal = 16.dp),
             contentPadding = PaddingValues(top = 8.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
