@@ -1047,6 +1047,8 @@ fun ConversationListPage() {
     val navController = LocalNavController.current
     val context = LocalContext.current
     val haptics = rememberPremiumHaptics()
+    val settings = LocalSettings.current
+    val isUiLiquid = settings.displaySetting.liquidGlassMode != me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED
     val homeBackdrop = rememberLayerBackdrop()
 
     val conversations = vm.conversations.collectAsLazyPagingItems()
@@ -1071,9 +1073,11 @@ fun ConversationListPage() {
                 navigationIcon = { BackButton() },
             )
         },
-        modifier = Modifier.fillMaxSize().layerBackdrop(homeBackdrop),
+        modifier = Modifier
+            .fillMaxSize()
+            .then(if (isUiLiquid) Modifier.layerBackdrop(homeBackdrop) else Modifier),
     ) { padding ->
-        CompositionLocalProvider(LocalAppBackdrop provides homeBackdrop) {
+        CompositionLocalProvider(LocalAppBackdrop provides if (isUiLiquid) homeBackdrop else null) {
             ConversationList(
             current = current,
             conversations = conversations,

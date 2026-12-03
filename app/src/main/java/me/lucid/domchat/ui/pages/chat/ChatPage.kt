@@ -1292,17 +1292,22 @@ fun ChatPage(
                             conversationAssistant.presetMessages.isNotEmpty() ||
                             activePersistenceMode == ChatPersistenceMode.TEMPORARY ||
                             !wideShowsNewChatContent
+                    val wideNeedsBackdrop = settings.displaySetting.liquidGlassMode != me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED ||
+                        settings.displaySetting.bubbleInterfaceStyle == me.lucid.domchat.data.datastore.InterfaceStyle.GLASS
+                    val wideNeedsHaze = !isRuntimeShaderSupported() ||
+                        settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED ||
+                        settings.displaySetting.bubbleInterfaceStyle == me.lucid.domchat.data.datastore.InterfaceStyle.FROSTED
                     CompositionLocalProvider(LocalDomChatBlur provides wideBlur) {
                     Box(modifier = Modifier
                         .fillMaxSize()
-                        .layerBackdrop(pageBackdrop)
+                        .then(if (wideNeedsBackdrop) Modifier.layerBackdrop(pageBackdrop) else Modifier)
                     ) {
                         AssistantBackground(
                             assistant = conversationAssistant,
                             conversationId = conversation.id.toString(),
                             modifier = Modifier
                                 .fillMaxSize()
-                                .domChatBlurSource()
+                                .then(if (wideNeedsHaze) Modifier.domChatBlurSource() else Modifier)
                         )
 
                         ChatWidePanelEdgeFadeOverlay(
@@ -1395,7 +1400,7 @@ fun ChatPage(
                                             vm = vm
                                         )
                                     } else {
-                                        CompositionLocalProvider(LocalAppBackdrop provides (pageBackdrop ?: chatBackdrop)) {
+                                        CompositionLocalProvider(LocalAppBackdrop provides if (wideNeedsBackdrop) (pageBackdrop ?: chatBackdrop) else null) {
                                             ChatDrawerContent(
                                                 navController = navController,
                                                 current = conversation,
@@ -1450,7 +1455,7 @@ fun ChatPage(
                             }
                         }
                         if (showWideRailAssistantPicker) {
-                            CompositionLocalProvider(LocalAppBackdrop provides pageBackdrop) {
+                            CompositionLocalProvider(LocalAppBackdrop provides if (wideNeedsBackdrop) pageBackdrop else null) {
                                 me.lucid.domchat.ui.components.ai.AssistantPickerSheet(
                                     settings = setting,
                                     currentAssistant = conversationAssistant,
@@ -1481,12 +1486,15 @@ fun ChatPage(
                     hazeState = modalHazeState,
                 )
             }
+            val modalIsUiLiquid = settings.displaySetting.liquidGlassMode != me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED
+            val modalNeedsBackdrop = modalIsUiLiquid ||
+                settings.displaySetting.bubbleInterfaceStyle == me.lucid.domchat.data.datastore.InterfaceStyle.GLASS
             CompositionLocalProvider(LocalDomChatBlur provides modalBlur) {
-                CompositionLocalProvider(LocalAppBackdrop provides chatBackdrop) {
+                CompositionLocalProvider(LocalAppBackdrop provides if (modalNeedsBackdrop) chatBackdrop else null) {
                     ModalNavigationDrawer(
                     drawerState = drawerState,
                     drawerContent = {
-                        CompositionLocalProvider(LocalAppBackdrop provides pageBackdrop) {
+                        CompositionLocalProvider(LocalAppBackdrop provides if (modalNeedsBackdrop) pageBackdrop else null) {
                             ChatDrawerContent(
                                 navController = navController,
                                 current = conversation,
@@ -1519,11 +1527,17 @@ fun ChatPage(
                                 draggedFromClosed
                         }
                     }
-                    val recordPageBackdrop = isDrawerVisibleOrDragging || showModalAssistantPicker
+                    val modalIsUiLiquid = settings.displaySetting.liquidGlassMode != me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED
+                    val modalNeedsBackdrop = modalIsUiLiquid ||
+                        settings.displaySetting.bubbleInterfaceStyle == me.lucid.domchat.data.datastore.InterfaceStyle.GLASS
+                    val recordPageBackdrop = modalNeedsBackdrop && (isDrawerVisibleOrDragging || showModalAssistantPicker)
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .layerBackdrop(pageBackdrop, enabled = recordPageBackdrop)
+                            .then(
+                                if (modalNeedsBackdrop) Modifier.layerBackdrop(pageBackdrop, enabled = recordPageBackdrop)
+                                else Modifier
+                            )
                     ) {
                         ChatPageContent(
                             inheritedBlur = modalBlur,
@@ -1558,7 +1572,11 @@ fun ChatPage(
             }
 
             if (showModalAssistantPicker) {
-                CompositionLocalProvider(LocalAppBackdrop provides pageBackdrop) {
+                val modalPickerBackdrop = if (
+                    settings.displaySetting.liquidGlassMode != me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED ||
+                    settings.displaySetting.bubbleInterfaceStyle == me.lucid.domchat.data.datastore.InterfaceStyle.GLASS
+                ) pageBackdrop else null
+                CompositionLocalProvider(LocalAppBackdrop provides modalPickerBackdrop) {
                     me.lucid.domchat.ui.components.ai.AssistantPickerSheet(
                         settings = setting,
                         currentAssistant = conversationAssistant,
@@ -1931,6 +1949,10 @@ private fun ChatPageContent(
                 drawContent()
             }
         )
+        val isUiLiquid = setting.displaySetting.liquidGlassMode != me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED
+        val isBubbleLiquid = setting.displaySetting.bubbleInterfaceStyle == me.lucid.domchat.data.datastore.InterfaceStyle.GLASS
+        val needsWallpaperBackdrop = isUiLiquid || isBubbleLiquid
+        val needsContentBackdrop = isUiLiquid
         // Empty chat: bind the wallpaper backdrop immediately so liquid glass
         // paints at launch with 0ms delay instead of waiting for the first frame.
         val emptyChat = conversation.messageNodes.isEmpty()
@@ -1939,14 +1961,15 @@ private fun ChatPageContent(
         // `chatListReady` and `contentBackdrop.hasRecording` are reactive Compose state.
         var isStreamingAutoScrolling by remember { mutableStateOf(false) }
         val isScrollingWhileStreaming = isGenerating && chatListState.isScrollInProgress && !isStreamingAutoScrolling
-        val overlayBackdrop = if (emptyChat || !chatListReady || !contentBackdrop.hasRecording || isScrollingWhileStreaming) {
-            wallpaperBackdrop
-        } else {
-            contentBackdrop
+        val overlayBackdrop = when {
+            !isUiLiquid -> null
+            emptyChat || !chatListReady || !contentBackdrop.hasRecording || isScrollingWhileStreaming -> wallpaperBackdrop
+            else -> contentBackdrop
         }
 
-        LaunchedEffect(conversation.id) {
-            contentBackdrop.reset()
+        LaunchedEffect(conversation.id, needsWallpaperBackdrop, needsContentBackdrop) {
+            if (!needsWallpaperBackdrop) return@LaunchedEffect
+            if (needsContentBackdrop) contentBackdrop.reset()
             wallpaperBackdrop.invalidateSource()
             chatBackdrop.invalidateSource()
             delay(50)
@@ -1957,22 +1980,24 @@ private fun ChatPageContent(
             delay(startupWallpaperPauseMs.toLong().coerceAtLeast(100L))
             wallpaperBackdrop.invalidateSource()
             chatBackdrop.invalidateSource()
-            contentBackdrop.invalidateSource()
+            if (needsContentBackdrop) contentBackdrop.invalidateSource()
             wallpaperBackdrop.geometryChanged()
             chatBackdrop.geometryChanged()
-            contentBackdrop.geometryChanged()
+            if (needsContentBackdrop) contentBackdrop.geometryChanged()
         }
-        LaunchedEffect(chatListReady) {
-            if (chatListReady) {
-                contentBackdrop.invalidateSource()
-                contentBackdrop.geometryChanged()
+        LaunchedEffect(chatListReady, needsWallpaperBackdrop, needsContentBackdrop) {
+            if (chatListReady && needsWallpaperBackdrop) {
+                if (needsContentBackdrop) {
+                    contentBackdrop.invalidateSource()
+                    contentBackdrop.geometryChanged()
+                }
                 delay(30)
                 wallpaperBackdrop.invalidateSource()
                 chatBackdrop.invalidateSource()
-                contentBackdrop.invalidateSource()
+                if (needsContentBackdrop) contentBackdrop.invalidateSource()
                 wallpaperBackdrop.geometryChanged()
                 chatBackdrop.geometryChanged()
-                contentBackdrop.geometryChanged()
+                if (needsContentBackdrop) contentBackdrop.geometryChanged()
             }
         }
 
@@ -1987,8 +2012,7 @@ private fun ChatPageContent(
                 modifier = Modifier.fillMaxSize()
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    val needsHazeBlurSource = !isRuntimeShaderSupported() ||
-                        setting.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED
+                    val needsHazeBlurSource = !isRuntimeShaderSupported() || !isUiLiquid || !isBubbleLiquid
                     val barBlurDp = setting.displaySetting.barGradientBlur
                     val statusBarTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                     val topBarBlurHeight = statusBarTopPadding + if (toolbarPlacement == ChatToolbarPlacement.Top) {
@@ -2011,16 +2035,18 @@ private fun ChatPageContent(
                                     bottomHeightDp = bottomBarBlurHeight,
                                 )
                                 .then(if (needsHazeBlurSource) Modifier.domChatBlurSource() else Modifier)
-                                .layerBackdrop(wallpaperBackdrop),
+                                .then(if (needsWallpaperBackdrop) Modifier.layerBackdrop(wallpaperBackdrop) else Modifier),
                             // Wallpaper bitmap decoded: invalidate all backdrops so all
                             // liquid glass samplers re-record against the real background.
                             onWallpaperLoaded = {
-                                wallpaperBackdrop.invalidateSource()
-                                chatBackdrop.invalidateSource()
-                                contentBackdrop.invalidateSource()
-                                wallpaperBackdrop.geometryChanged()
-                                chatBackdrop.geometryChanged()
-                                contentBackdrop.geometryChanged()
+                                if (needsWallpaperBackdrop) {
+                                    wallpaperBackdrop.invalidateSource()
+                                    chatBackdrop.invalidateSource()
+                                    if (needsContentBackdrop) contentBackdrop.invalidateSource()
+                                    wallpaperBackdrop.geometryChanged()
+                                    chatBackdrop.geometryChanged()
+                                    if (needsContentBackdrop) contentBackdrop.geometryChanged()
+                                }
                             },
                         )
                     } else {
@@ -2034,7 +2060,7 @@ private fun ChatPageContent(
                                 )
                                 .background(MaterialTheme.colorScheme.background)
                                 .then(if (needsHazeBlurSource) Modifier.domChatBlurSource() else Modifier)
-                                .layerBackdrop(wallpaperBackdrop)
+                                .then(if (needsWallpaperBackdrop) Modifier.layerBackdrop(wallpaperBackdrop) else Modifier)
                         )
                     }
 
@@ -2196,7 +2222,7 @@ private fun ChatPageContent(
                                         topHeightDp = topBarBlurHeight,
                                         bottomHeightDp = bottomBarBlurHeight,
                                     )
-                                    .layerBackdrop(contentBackdrop)
+                                    .then(if (needsContentBackdrop) Modifier.layerBackdrop(contentBackdrop) else Modifier)
                                     .graphicsLayer {
                                         alpha = contentAlpha
                                     }
@@ -2331,7 +2357,9 @@ private fun ChatPageContent(
                                         modifier = Modifier
                                             .fillMaxSize()
                                     ) {
-                                        CompositionLocalProvider(LocalAppBackdrop provides wallpaperBackdrop) {
+                                        CompositionLocalProvider(
+                                            LocalAppBackdrop provides if (needsWallpaperBackdrop) wallpaperBackdrop else null
+                                        ) {
                                             ChatList(
                                                 innerPadding = PaddingValues(
                                                     top = chatListTopPadding(toolbarPlacement, statusBarTopPadding),
@@ -2499,7 +2527,9 @@ private fun ChatPageContent(
                             distance = 30.dp,
                         ),
                 ) {
-                        CompositionLocalProvider(LocalAppBackdrop provides wallpaperBackdrop) {
+                        CompositionLocalProvider(
+                            LocalAppBackdrop provides if (needsWallpaperBackdrop) wallpaperBackdrop else null
+                        ) {
                             NewChatContent(
                                 assistant = currentAssistant,
                                 headerStyle = headerStyle,
@@ -3369,8 +3399,8 @@ private fun ChatSearchModeBar(
                 }
             ),
         shape = searchFieldShape,
-        color = if (settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) blurredContainerColor(containerColor) else Color.Transparent,
-        border = if (settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) domChatSoftEdgeBorder() else null,
+        color = Color.Transparent,
+        border = null,
     ) {
         OutlinedTextField(
             value = query,
@@ -3424,8 +3454,8 @@ private fun ChatShareSelectionModeBar(
     val settings = LocalSettings.current
     Surface(
         shape = shape,
-        color = if (settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) blurredContainerColor(containerColor) else Color.Transparent,
-        border = if (settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) domChatSoftEdgeBorder() else null,
+        color = Color.Transparent,
+        border = null,
         modifier = Modifier
             .fillMaxWidth()
             .height(AppSize.ChromeBar)
@@ -3545,7 +3575,7 @@ private fun ChatToolbarOverflowMenu(
         Surface(
             shape = menuShape,
             color = Color.Transparent,
-            border = if (settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) border else null,
+            border = null,
             modifier = Modifier
                 .align(
                     if (placement == ChatToolbarPlacement.Top) {
@@ -3967,9 +3997,9 @@ fun UpdatePill(
             onClick()
         },
         shape = pillShape,
-        color = if (settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) blurredContainerColor(containerColor) else Color.Transparent,
+        color = Color.Transparent,
         contentColor = contentColor,
-        border = if (settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) domChatSoftEdgeBorder() else null,
+        border = null,
         modifier = Modifier
             .height(height)
             .then(
@@ -4518,8 +4548,8 @@ private fun ContextMeterButton(
             )
             .clickable(onClick = onClick),
         shape = shape,
-        color = if (settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) blurredContainerColor(containerColor) else Color.Transparent,
-        border = if (settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) domChatSoftEdgeBorder() else null,
+        color = Color.Transparent,
+        border = null,
     ) {
         Box(contentAlignment = Alignment.Center) {
             val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest

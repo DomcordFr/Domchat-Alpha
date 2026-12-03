@@ -927,11 +927,7 @@ fun MinimalChatInput(
                 val inputShape = DomChatComposerInputShape
                 DomChatComposerCapsule(
                     containerColor = Color.Transparent,
-                    border = if (settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) {
-                        BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle)
-                    } else {
-                        null
-                    },
+                    border = null,
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = AppSize.ChromePill)
@@ -1044,11 +1040,7 @@ fun MinimalChatInput(
                                     .zIndex(10f)
                             ) {
                                 Surface(
-                                    color = if (settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) {
-                                        blurredContainerColor(Color(0xFF000000))
-                                    } else {
-                                        Color.Transparent
-                                    },
+                                    color = Color.Transparent,
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .then(

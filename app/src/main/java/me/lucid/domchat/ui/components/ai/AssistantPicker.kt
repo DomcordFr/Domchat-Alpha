@@ -455,7 +455,7 @@ fun AssistantPickerSheet(
                                     borderWidth = 0.5.dp,
                                     specularBrush = LiquidGlassTokens.SpecularBorderSubtle,
                                     fillColor = if (isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.20f),
-                                    glassMode = LiquidGlassMode.BALANCED_BLEND,
+                                    glassMode = settings.displaySetting.liquidGlassMode,
                                 )
                                 .clip(CircleShape)
                                 .clickable {

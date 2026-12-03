@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import me.lucid.domchat.data.model.LiquidGlassMode
 import me.lucid.domchat.ui.hooks.HapticPattern
@@ -171,6 +172,10 @@ fun DomChatSlider(
     glassSurface: Boolean = LocalLiquidGlassSlider.current,
 ) {
     val haptics = rememberPremiumHaptics()
+    val displaySetting = me.lucid.domchat.ui.context.LocalDisplaySetting.current
+    val latestIsFrosted by rememberUpdatedState(
+        displaySetting.liquidGlassMode == LiquidGlassMode.SOFT_FROSTED
+    )
 
     val rangeSpan = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
     val snapThreshold = rangeSpan * 0.032f
@@ -232,12 +237,13 @@ fun DomChatSlider(
         label = "liquid_slider_badge_scale",
     )
 
-    // Throttled calm ambient clock (~30fps at rest, full display refresh during drag/settle)
+    // Throttled calm ambient clock (~30fps at rest in Liquid Glass, paused at rest in Frosted)
     var frameTick by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
         var lastNs = 0L
         var lastAmbientDrawNs = 0L
         while (isActive) {
+            var shouldSuspendAtRest = false
             withFrameMillis { nowMs ->
                 val nowNs = nowMs * 1_000_000L
                 val goalFraction = latestTargetFraction
@@ -248,6 +254,11 @@ fun DomChatSlider(
                     abs(sloshAngle) > 0.01f ||
                     abs(badgeTiltDeg) > 0.1f ||
                     snapFlash > 0.03f
+
+                if (!activeMotion && latestIsFrosted) {
+                    shouldSuspendAtRest = true
+                    return@withFrameMillis
+                }
 
                 if (lastNs == 0L) {
                     lastNs = nowNs
@@ -296,6 +307,13 @@ fun DomChatSlider(
                 }
 
                 frameTick = nowMs
+            }
+            if (shouldSuspendAtRest && isActive) {
+                androidx.compose.runtime.snapshotFlow {
+                    !latestIsFrosted || isDragging || abs(latestTargetFraction - springFraction) > 0.002f
+                }.first { it }
+                lastNs = 0L
+                lastAmbientDrawNs = 0L
             }
         }
     }
@@ -379,7 +397,7 @@ fun DomChatSlider(
                 borderWidth = if (isDragging) 1.0.dp else 0.65.dp,
                 specularBrush = if (isDragging) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
                 fillColor = Color.White.copy(alpha = 0.06f),
-                glassMode = LiquidGlassMode.BALANCED_BLEND,
+                glassMode = displaySetting.liquidGlassMode,
                 isFloatingControl = true,
             )
         } else {
@@ -872,12 +890,22 @@ fun LivingLiquidBudgetBar(
         }
     }
 
+    val budgetDisplay = me.lucid.domchat.ui.context.LocalDisplaySetting.current
+    val budgetIsFrosted by rememberUpdatedState(
+        budgetDisplay.liquidGlassMode == LiquidGlassMode.SOFT_FROSTED
+    )
+
     LaunchedEffect(Unit) {
         var lastNs = 0L
         while (isActive) {
+            var shouldSuspendBudget = false
             withFrameMillis { nowMs ->
                 val nowNs = nowMs * 1_000_000L
                 val highSpeed = sloshBoost > 0.04f
+                if (!highSpeed && budgetIsFrosted) {
+                    shouldSuspendBudget = true
+                    return@withFrameMillis
+                }
                 if (lastNs == 0L) {
                     lastNs = nowNs
                     return@withFrameMillis
@@ -901,6 +929,10 @@ fun LivingLiquidBudgetBar(
 
                 frameTick = nowMs
             }
+            if (shouldSuspendBudget && isActive) {
+                androidx.compose.runtime.snapshotFlow { !budgetIsFrosted || sloshBoost > 0.04f }.first { it }
+                lastNs = 0L
+            }
         }
     }
 
@@ -911,7 +943,7 @@ fun LivingLiquidBudgetBar(
             borderWidth = 0.65.dp,
             specularBrush = LiquidGlassTokens.SpecularBorderSubtle,
             fillColor = Color.White.copy(alpha = 0.06f),
-            glassMode = LiquidGlassMode.BALANCED_BLEND,
+            glassMode = budgetDisplay.liquidGlassMode,
             isFloatingControl = true,
         )
     } else {

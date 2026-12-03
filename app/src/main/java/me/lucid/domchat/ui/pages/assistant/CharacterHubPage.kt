@@ -768,7 +768,16 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
             },
             contentAlignment = Alignment.TopCenter,
             label = "CharacterGallery",
-            modifier = Modifier.fillMaxSize().padding(padding).layerBackdrop(hubBackdrop)
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .then(
+                    if (settings.displaySetting.liquidGlassMode != me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) {
+                        Modifier.layerBackdrop(hubBackdrop)
+                    } else {
+                        Modifier
+                    }
+                )
         ) { targetGrid ->
             if (targetGrid) {
                 LazyVerticalGrid(

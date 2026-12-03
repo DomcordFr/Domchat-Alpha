@@ -181,8 +181,16 @@ fun Modifier.domChatBlurEffect(
     if (isAttachedToSeparateWindow) {
         ApplyDialogWindowBlur(blurRadius = effectiveRadius)
         val base = if (shape != null) this.clip(shape) else this
-        return if (containerColor != Color.Unspecified && containerColor != Color.Transparent) {
-            base.background(containerColor, shape ?: androidx.compose.ui.graphics.RectangleShape)
+        val resolvedSeparateColor = if (
+            isEffectivelyTransparent &&
+            display.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED
+        ) {
+            Color(0xFF000000).copy(alpha = 0.85f)
+        } else {
+            containerColor
+        }
+        return if (resolvedSeparateColor != Color.Unspecified && resolvedSeparateColor != Color.Transparent) {
+            base.background(resolvedSeparateColor, shape ?: androidx.compose.ui.graphics.RectangleShape)
         } else {
             base
         }

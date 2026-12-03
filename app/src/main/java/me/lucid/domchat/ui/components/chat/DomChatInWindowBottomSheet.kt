@@ -310,11 +310,13 @@ fun DomChatInWindowBottomSheet(
 ) {
     if (!visible) return
 
-    ApplyDialogWindowBlur()
+    val settings = LocalSettings.current
+    if (settings.displaySetting.liquidGlassMode != LiquidGlassMode.SOFT_FROSTED) {
+        ApplyDialogWindowBlur()
+    }
 
     val scope = rememberCoroutineScope()
     val motionPolicy = me.lucid.domchat.ui.motion.LocalMotionPolicy.current
-    val settings = LocalSettings.current
     val borderBrush = liquidGlassBorderBrush()
     val maxSheetHeight = maxHeight
 

@@ -343,12 +343,21 @@ fun Modifier.liquidGlassSurface(
     val display = LocalDisplaySetting.current
     val activeMode = if (glassMode != LiquidGlassMode.BALANCED_BLEND) glassMode else display.liquidGlassMode
     val isFrostedMode = activeMode == LiquidGlassMode.SOFT_FROSTED
+    if (isFrostedMode) {
+        return this.frostedGlassSurface(
+            shape = shape,
+            borderWidth = borderWidth,
+            specularBrush = specularBrush,
+            fillColor = fillColor,
+            shadowElevation = shadowElevation,
+        )
+    }
     return this.liquidGlass(
         shape = shape,
         blurRadius = display.glassBlur.dp,
-        refractionHeight = if (isFrostedMode) 0f.dp else (display.glassDepthScale * 8f).dp,
-        refractionAmount = if (isFrostedMode) 0f.dp else (display.glassDepthScale * 12f).dp,
-        depthEffect = if (isFrostedMode) false else true,
+        refractionHeight = (display.glassDepthScale * 8f).dp,
+        refractionAmount = (display.glassDepthScale * 12f).dp,
+        depthEffect = true,
         tintColor = Color(display.glassTintColor),
         specularIntensity = display.glassSpecularIntensity,
         borderWidth = borderWidth,
@@ -390,6 +399,15 @@ fun Modifier.liquidGlassBubbleSurface(
     val tone = 0f
 
     val bubbleFrostedMode = display.bubbleInterfaceStyle == me.lucid.domchat.data.datastore.InterfaceStyle.FROSTED || (display.liquidGlassMode == LiquidGlassMode.SOFT_FROSTED && glassMode == LiquidGlassMode.SOFT_FROSTED)
+    if (bubbleFrostedMode) {
+        return this.frostedGlassBubbleSurface(
+            shape = shape,
+            borderWidth = borderWidth,
+            specularBrush = specularBrush,
+            fillColor = fillColor,
+            shadowElevation = shadowElevation,
+        )
+    }
 
     val bubbleBackdropScale = 0.5f
     val blurPx = with(density) { blurRadius.toPx() } * bubbleBackdropScale
@@ -538,9 +556,24 @@ fun Modifier.frostedGlassSurface(
     val effectiveAlpha = display.glassAlpha.coerceIn(0f, 1f)
     val effectiveTone = display.glassBaseLuminance.coerceIn(0f, 1f)
     val effectiveBlur = display.glassBlur.coerceIn(0f, 100f)
+    val specular = display.glassSpecularIntensity.coerceIn(0f, 1f)
 
     val tonedColor = androidx.compose.ui.graphics.lerp(Color.Black, Color.White, effectiveTone)
-    val containerColor = if (effectiveAlpha <= 0.02f) Color.Transparent else tonedColor.copy(alpha = effectiveAlpha)
+    val baseFill = when {
+        fillColor != Color.Transparent && fillColor != Color.Unspecified -> fillColor
+        effectiveAlpha <= 0.02f -> Color.Transparent
+        else -> tonedColor.copy(alpha = effectiveAlpha)
+    }
+    val tintColor = Color(display.glassTintColor)
+    val containerColor = when {
+        tintColor != Color.Transparent && tintColor.alpha > 0.02f && baseFill == Color.Transparent -> tintColor
+        tintColor != Color.Transparent && tintColor.alpha > 0.02f -> androidx.compose.ui.graphics.lerp(
+            baseFill,
+            tintColor.copy(alpha = 1f),
+            (tintColor.alpha * 0.65f).coerceIn(0f, 0.85f)
+        ).copy(alpha = maxOf(baseFill.alpha, tintColor.alpha))
+        else -> baseFill
+    }
 
     var m: Modifier = this
 
@@ -554,7 +587,7 @@ fun Modifier.frostedGlassSurface(
         m = m.background(containerColor, shape = shape)
     }
 
-    if (borderWidth > 0.dp) {
+    if (borderWidth > 0.dp && specular > 0f) {
         m = m.border(width = borderWidth, brush = specularBrush, shape = shape)
     }
 
@@ -572,7 +605,7 @@ fun Modifier.frostedGlassSurface(
 
 /**
  * Frosted glass surface dedicated to chat bubbles.
- * Reads bubble-specific settings (chatBubbleAlpha, chatBubbleTone, chatBubbleBlur).
+ * Reads bubble-specific settings (chatBubbleAlpha, chatBubbleTone, chatBubbleBlur, bubble tint & specular).
  */
 @Composable
 fun Modifier.frostedGlassBubbleSurface(
@@ -587,9 +620,29 @@ fun Modifier.frostedGlassBubbleSurface(
     val effectiveAlpha = display.chatBubbleAlpha.coerceIn(0f, 1f)
     val effectiveTone = 0f
     val effectiveBlur = display.chatBubbleBlur.coerceIn(0f, 100f)
+    val specular = display.bubbleSpecularIntensity.coerceIn(0f, 1f)
 
     val tonedColor = androidx.compose.ui.graphics.lerp(Color.Black, Color.White, effectiveTone)
-    val containerColor = if (effectiveAlpha <= 0.02f) Color.Transparent else tonedColor.copy(alpha = effectiveAlpha)
+    val baseFill = when {
+        fillColor != Color.Transparent && fillColor != Color.Unspecified -> fillColor
+        effectiveAlpha <= 0.02f -> Color.Transparent
+        else -> tonedColor.copy(alpha = effectiveAlpha)
+    }
+    val tintColor = if (display.chatBubbleTintColor != 0L) {
+        Color(display.chatBubbleTintColor)
+    } else if (display.chatBubbleTintAmount > 0.02f) {
+        Color.hsv(display.chatBubbleTintHue.coerceIn(0f, 360f), 0.75f, 1.0f)
+            .copy(alpha = (display.chatBubbleTintAmount * 0.40f).coerceIn(0f, 1f))
+    } else Color.Transparent
+    val containerColor = when {
+        tintColor != Color.Transparent && tintColor.alpha > 0.02f && baseFill == Color.Transparent -> tintColor
+        tintColor != Color.Transparent && tintColor.alpha > 0.02f -> androidx.compose.ui.graphics.lerp(
+            baseFill,
+            tintColor.copy(alpha = 1f),
+            (tintColor.alpha * 0.65f).coerceIn(0f, 0.85f)
+        ).copy(alpha = maxOf(baseFill.alpha, tintColor.alpha))
+        else -> baseFill
+    }
 
     var m: Modifier = this
 
@@ -603,7 +656,7 @@ fun Modifier.frostedGlassBubbleSurface(
         m = m.background(containerColor, shape = shape)
     }
 
-    if (borderWidth > 0.dp) {
+    if (borderWidth > 0.dp && specular > 0f) {
         m = m.border(width = borderWidth, brush = specularBrush, shape = shape)
     }
 

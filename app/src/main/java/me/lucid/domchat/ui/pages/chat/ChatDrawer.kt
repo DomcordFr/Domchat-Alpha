@@ -584,11 +584,7 @@ fun ChatDrawerContent(
             }
             DomChatModalDrawerSheet(
                 drawerShape = drawerShape,
-                drawerContainerColor = if (settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) {
-                    Color(0xFF101014).copy(alpha = settings.displaySetting.glassAlpha.coerceIn(0.15f, 0.85f))
-                } else {
-                    Color.Transparent
-                },
+                drawerContainerColor = Color.Transparent,
                 modifier = drawerModifier,
             ) {
                 drawerContent()
