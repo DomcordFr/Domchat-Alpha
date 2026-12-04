@@ -2981,8 +2981,12 @@ private fun ChatPageContent(
                             placement = toolbarPlacement,
                             popupScale = popupScale,
                             model = effectiveChatModel,
+                            conversation = conversation,
                             assistantMaxTokens = currentAssistant.maxTokens,
                             smartContextManagement = currentAssistant.smartContextManagement,
+                            activeLorebookCount = (conversation.enabledLorebookIds ?: currentAssistant.enabledLorebookIds).size,
+                            activeSkillCount = (conversation.enabledModeIds ?: currentAssistant.enabledSkillIds).size,
+                            memoryCount = if (currentAssistant.enableMemory) assistantMemories.size else 0,
                             onUpdateModelLimit = { newLimit ->
                                 currentChatModel?.let { model ->
                                     vm.updateModelContextLimit(model.id, newLimit)
@@ -4395,8 +4399,12 @@ private fun ContextUsageOverlay(
     placement: ChatToolbarPlacement,
     popupScale: Float,
     model: Model? = null,
+    conversation: Conversation? = null,
     assistantMaxTokens: Int? = null,
     smartContextManagement: Boolean = true,
+    activeLorebookCount: Int = 0,
+    activeSkillCount: Int = 0,
+    memoryCount: Int = 0,
     onUpdateModelLimit: ((Int?) -> Unit)? = null,
     onDismissRequest: () -> Unit,
 ) {
@@ -4460,8 +4468,12 @@ private fun ContextUsageOverlay(
                 usage = usage,
                 activity = activity,
                 model = model,
+                conversation = conversation,
                 assistantMaxTokens = assistantMaxTokens,
                 smartContextManagement = smartContextManagement,
+                activeLorebookCount = activeLorebookCount,
+                activeSkillCount = activeSkillCount,
+                memoryCount = memoryCount,
                 onUpdateModelLimit = onUpdateModelLimit,
             )
         }
@@ -4598,8 +4610,12 @@ private fun ContextUsagePopupContent(
     usage: ContextUsageBreakdown,
     activity: ContextManagementActivity?,
     model: Model? = null,
+    conversation: Conversation? = null,
     assistantMaxTokens: Int? = null,
     smartContextManagement: Boolean = true,
+    activeLorebookCount: Int = 0,
+    activeSkillCount: Int = 0,
+    memoryCount: Int = 0,
     onUpdateModelLimit: ((Int?) -> Unit)? = null,
 ) {
     val tokenAnimation = spring<Int>(dampingRatio = 0.82f, stiffness = 260f)
@@ -4952,6 +4968,110 @@ private fun ContextUsagePopupContent(
                 }
             }
         }
+
+        // Current chat total context details
+        val chatMessages = remember(conversation?.messageNodes) {
+            conversation?.currentMessages.orEmpty()
+        }
+        val chatStats = remember(chatMessages, conversation?.contextSummary, conversation?.contextSummaryUpToIndex) {
+            var userCount = 0
+            var assistantCount = 0
+            var totalChars = 0
+            var totalWords = 0
+            var totalRecordedPrompt = 0
+            var totalRecordedOutput = 0
+            chatMessages.forEach { msg ->
+                when (msg.role) {
+                    me.lucid.ai.core.MessageRole.USER -> userCount++
+                    me.lucid.ai.core.MessageRole.ASSISTANT -> assistantCount++
+                    else -> Unit
+                }
+                msg.parts.filterIsInstance<UIMessagePart.Text>().forEach { part ->
+                    val txt = part.text
+                    totalChars += txt.length
+                    if (txt.isNotBlank()) {
+                        totalWords += txt.trim().split(Regex("\\s+")).size
+                    }
+                }
+                msg.usage?.let { u ->
+                    totalRecordedPrompt += u.promptTokens
+                    totalRecordedOutput += u.generationTokens
+                }
+            }
+            val summarizedTurns = if (!conversation?.contextSummary.isNullOrBlank() && (conversation?.contextSummaryUpToIndex ?: -1) >= 0) {
+                (conversation!!.contextSummaryUpToIndex + 1).coerceAtMost(chatMessages.size)
+            } else 0
+            Triple(
+                Triple(chatMessages.size, userCount, assistantCount),
+                Triple(totalWords, totalChars, summarizedTurns),
+                totalRecordedPrompt to totalRecordedOutput,
+            )
+        }
+        val numberFormatter = remember { java.text.NumberFormat.getIntegerInstance(java.util.Locale.US) }
+        val activeModelLabel = model?.displayName?.ifBlank { model.modelId } ?: "Model"
+        val (msgCounts, textCounts, recordedUsage) = chatStats
+        val (totalMessages, userMessages, assistantMessages) = msgCounts
+        val (totalWords, totalChars, summarizedTurns) = textCounts
+        val (recordedPromptTotal, recordedOutputTotal) = recordedUsage
+        val totalWindowUsable = (activeBudgetCeiling - animatedEffectiveReserved).coerceAtLeast(0)
+
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = Color(0xFF000000),
+            border = androidx.compose.foundation.BorderStroke(
+                0.5.dp,
+                me.lucid.domchat.ui.theme.LiquidGlassTokens.SpecularBorderSubtle,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                ContextDetailRow(
+                    label = "Active Model",
+                    value = activeModelLabel,
+                )
+                ContextDetailRow(
+                    label = "Total Window",
+                    value = "${numberFormatter.format(animatedUsed)} / ${numberFormatter.format(activeBudgetCeiling)} tk",
+                )
+                ContextDetailRow(
+                    label = "Available Input",
+                    value = "${numberFormatter.format(effectiveAvailable)} tk (${numberFormatter.format(totalWindowUsable)} usable)",
+                )
+                if (conversation != null) {
+                    ContextDetailRow(
+                        label = "Chat Messages",
+                        value = "$totalMessages ($userMessages you · $assistantMessages AI)",
+                    )
+                    ContextDetailRow(
+                        label = "Chat Volume",
+                        value = "${numberFormatter.format(totalWords)} words · ${numberFormatter.format(totalChars)} chars",
+                    )
+                }
+                if (recordedPromptTotal > 0 || recordedOutputTotal > 0) {
+                    ContextDetailRow(
+                        label = "Cumulative Billed",
+                        value = "${compactTokenCount(recordedPromptTotal)} in · ${compactTokenCount(recordedOutputTotal)} out",
+                    )
+                }
+                if (summarizedTurns > 0 || activeLorebookCount > 0 || activeSkillCount > 0 || memoryCount > 0) {
+                    val extras = buildList {
+                        if (summarizedTurns > 0) add("$summarizedTurns compacted")
+                        if (memoryCount > 0) add("$memoryCount memories")
+                        if (activeLorebookCount > 0) add("$activeLorebookCount lorebooks")
+                        if (activeSkillCount > 0) add("$activeSkillCount skills")
+                    }.joinToString(" · ")
+                    ContextDetailRow(
+                        label = "Context Sources",
+                        value = extras,
+                    )
+                }
+            }
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             AnimatedContent(
                 targetState = activity,
@@ -5001,6 +5121,32 @@ private fun compactTokenCount(tokens: Int): String = when {
     tokens >= 1_000_000 -> "%.1fM".format(tokens / 1_000_000f)
     tokens >= 1_000 -> "%.1fK".format(tokens / 1_000f)
     else -> tokens.toString()
+}
+
+@Composable
+private fun ContextDetailRow(
+    label: String,
+    value: String,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.62f),
+            modifier = Modifier.padding(end = 10.dp),
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = Color.White.copy(alpha = 0.94f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 /**

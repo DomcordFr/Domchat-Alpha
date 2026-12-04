@@ -210,20 +210,12 @@ private fun DisplayHubRow(
         title = title,
         subtitle = subtitle,
         icon = {
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .background(Color(0xFF000000), DisplayInnerShape)
-                    .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, DisplayInnerShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.92f),
-                    modifier = Modifier.size(17.dp),
-                )
-            }
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.92f),
+                modifier = Modifier.size(22.dp),
+            )
         },
         trailing = {
             Icon(
