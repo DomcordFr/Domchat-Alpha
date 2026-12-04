@@ -597,6 +597,9 @@ fun SettingChatsPage(
                         val cardShape = RoundedCornerShape(18.dp)
 
                         Surface(
+                            border = if (me.lucid.domchat.ui.context.LocalDisplaySetting.current.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.OLED) {
+                                BorderStroke(0.5.dp, me.lucid.domchat.ui.theme.LiquidGlassTokens.SpecularBorderSubtle)
+                            } else null,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(cardShape)

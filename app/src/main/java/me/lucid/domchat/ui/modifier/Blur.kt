@@ -43,6 +43,9 @@ import dev.chrisbanes.haze.hazeSource
 import me.lucid.domchat.ui.theme.AppSurface
 import me.lucid.domchat.ui.theme.LocalDarkMode
 import me.lucid.domchat.ui.theme.liquidGlassSurfaceColor
+import me.lucid.domchat.data.datastore.isUiFrosted
+import me.lucid.domchat.data.datastore.isUiLiquidGlass
+import me.lucid.domchat.data.datastore.isUiOled
 import me.lucid.domchat.ui.context.LocalDisplaySetting
 
 data class DomChatBlur(
@@ -74,13 +77,20 @@ fun ApplyDialogWindowBlur(
 ) {
     val view = LocalView.current
     val display = LocalDisplaySetting.current
+    if (display.isUiOled) {
+        val base = if (shape != null) this.clip(shape) else this
+        return if (containerColor != Color.Unspecified && containerColor != Color.Transparent && containerColor.alpha > 0.02f) {
+            base.background(Color(0xFF000000), shape ?: androidx.compose.ui.graphics.RectangleShape)
+        } else {
+            base
+        }
+    }
     val glassAlpha = display.glassAlpha.coerceIn(0f, 1f)
     if (glassAlpha <= 0.02f) {
         return
     }
     val effectiveRadius = blurRadius ?: display.glassBlur.dp
-    val blurActive = display.enableBlurEffect || 
-                     display.liquidGlassMode != me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED
+    val blurActive = display.isUiLiquidGlass || (display.enableBlurEffect && display.isUiFrosted)
 
     DisposableEffect(view, effectiveRadius, blurActive) {
         var resolvedWindow: android.view.Window? = null
@@ -159,6 +169,14 @@ fun Modifier.domChatBlurEffect(
     val blur = LocalDomChatBlur.current
     val hazeState = blur.hazeState
     val display = LocalDisplaySetting.current
+    if (display.isUiOled) {
+        val base = if (shape != null) this.clip(shape) else this
+        return if (containerColor != Color.Unspecified && containerColor != Color.Transparent && containerColor.alpha > 0.02f) {
+            base.background(Color(0xFF000000), shape ?: androidx.compose.ui.graphics.RectangleShape)
+        } else {
+            base
+        }
+    }
     val glassAlpha = display.glassAlpha.coerceIn(0f, 1f)
     val effectiveRadius = blurRadius ?: display.glassBlur.dp
     val isEffectivelyTransparent = containerColor == Color.Transparent || containerColor.alpha <= 0.02f
@@ -239,6 +257,7 @@ fun domChatBaseToneColor(): Color {
 @Composable
 fun domChatChromeSurfaceColor(): Color {
     val display = LocalDisplaySetting.current
+    if (display.isUiOled) return Color(0xFF000000)
     if (!display.linkChromeToGlass) {
         val alpha = display.glassAlpha.coerceIn(0f, 1f)
         if (alpha <= 0.001f) return Color.Transparent
@@ -258,6 +277,7 @@ const val DOMCHAT_CHROME_FLOOR_ALPHA = 0.45f
 @Composable
 fun domChatNeedsLegibilityShadow(): Boolean {
     val display = LocalDisplaySetting.current
+    if (display.isUiOled) return false
     return display.linkChromeToGlass && display.glassAlpha.coerceIn(0f, 1f) < 0.25f
 }
 
@@ -281,6 +301,7 @@ fun domChatChromeTextShadow(softText: Boolean = false): androidx.compose.ui.grap
 fun domChatIconPillContainerColor(): Color {
     val display = LocalDisplaySetting.current
     if (!display.linkChromeToGlass) {
+        if (display.isUiOled) return Color(0xFF000000)
         val alpha = display.glassAlpha.coerceIn(0f, 1f)
         if (alpha <= 0.001f) return Color.Transparent
         val base = Color(0xFF141520)
@@ -298,6 +319,7 @@ fun domChatFloatingSurfaceColor(
     charcoal: Color = AppSurface.fill(MaterialTheme.colorScheme),
 ): Color {
     val display = LocalDisplaySetting.current
+    if (display.isUiOled) return Color(0xFF000000)
     if (!display.linkChromeToGlass) {
         val alpha = display.glassAlpha.coerceIn(0f, 1f)
         if (alpha <= 0.001f) return Color.Transparent
@@ -312,6 +334,7 @@ fun blurredContainerColor(
     fallback: Color,
 ): Color {
     val display = LocalDisplaySetting.current
+    if (display.isUiOled) return Color(0xFF000000)
     val alpha = display.glassAlpha.coerceIn(0f, 1f)
     if (alpha <= 0.001f) return Color.Transparent
     return liquidGlassSurfaceColor()
@@ -321,6 +344,7 @@ fun blurredContainerColor(
 @Composable
 fun domChatSheetContainerColor(): Color {
     val display = LocalDisplaySetting.current
+    if (display.isUiOled) return Color(0xFF000000)
     val alpha = display.glassAlpha.coerceIn(0f, 1f)
     if (alpha <= 0.001f) return Color.Transparent
     return liquidGlassSurfaceColor()
@@ -329,6 +353,7 @@ fun domChatSheetContainerColor(): Color {
 @Composable
 fun domChatSheetContentColor(): Color {
     val display = LocalDisplaySetting.current
+    if (display.isUiOled) return Color(0xFFF2F2F7)
     val isDark = LocalDarkMode.current
     val luminance = display.glassBaseLuminance.coerceIn(0f, 1f)
     return when {
@@ -340,7 +365,11 @@ fun domChatSheetContentColor(): Color {
 
 /** Glassy cards throughout the app follow user glass transparency and base luminance tone. */
 @Composable
-fun domChatCardContainerColor(): Color = liquidGlassSurfaceColor()
+fun domChatCardContainerColor(): Color {
+    val display = LocalDisplaySetting.current
+    if (display.isUiOled) return Color(0xFF000000)
+    return liquidGlassSurfaceColor()
+}
 
 /**
  * Frosted surface color for chat bubbles: gentle tinted base over [base].
@@ -350,6 +379,7 @@ fun domChatCardContainerColor(): Color = liquidGlassSurfaceColor()
 @Composable
 fun domChatFrostedContainerColor(base: Color): Color {
     val display = LocalDisplaySetting.current
+    if (display.isUiOled) return Color(0xFF000000)
     val tintColor = Color(display.glassTintColor)
     val strength = tintColor.alpha.coerceIn(0f, 1f)
     return if (strength > 0.02f) {
@@ -362,6 +392,7 @@ fun domChatFrostedContainerColor(base: Color): Color {
 @Composable
 fun domChatCardContentColor(): Color {
     val display = LocalDisplaySetting.current
+    if (display.isUiOled) return Color(0xFFF2F2F7)
     val isDark = LocalDarkMode.current
     val luminance = display.glassBaseLuminance.coerceIn(0f, 1f)
     return when {
@@ -484,6 +515,9 @@ fun Modifier.progressiveEdgeBlur(
     bottomHeightDp: Dp,
     topInsetDp: Dp = 0.dp,
 ): Modifier {
+    if (LocalDisplaySetting.current.isUiOled) {
+        return this
+    }
     if (blurDp <= 0.1f || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
         return this
     }

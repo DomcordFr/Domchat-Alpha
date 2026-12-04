@@ -1,9 +1,11 @@
 package me.lucid.domchat.ui.components.ai
 
+import me.lucid.domchat.ui.theme.adaptiveGlassSurface
 import me.lucid.domchat.ui.theme.liquidGlass
 import me.lucid.domchat.ui.theme.liquidGlassSurface
 import me.lucid.domchat.ui.theme.frostedGlassSurface
 import me.lucid.domchat.ui.theme.liquidInteractiveGlass
+import me.lucid.domchat.ui.theme.oledSurface
 import me.lucid.domchat.ui.motion.pressScale
 import androidx.compose.foundation.border
 import me.lucid.domchat.ui.modifier.fadeEdges
@@ -893,25 +895,19 @@ fun MinimalChatInput(
                             }
                         },
                         containerColor = Color.Transparent,
-                        border = if (settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) {
+                        border = if (settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED ||
+                            settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.OLED
+                        ) {
                             null
                         } else {
                             BorderStroke(0.dp, Color.Transparent)
                         },
                         modifier = Modifier
                             .size(AppSize.ChromePill)
-                            .then(
-                                if (settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) {
-                                    Modifier.frostedGlassSurface(
-                                        shape = CircleShape,
-                                    )
-                                } else {
-                                    Modifier.liquidGlassSurface(
-                                        shape = CircleShape,
-                                        glassMode = settings.displaySetting.liquidGlassMode,
-                                        isFloatingControl = true
-                                    )
-                                }
+                            .adaptiveGlassSurface(
+                                shape = CircleShape,
+                                specularBrush = LiquidGlassTokens.SpecularBorderBrush,
+                                isFloatingControl = true,
                             ),
                     ) {
                         Icon(
@@ -931,18 +927,10 @@ fun MinimalChatInput(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = AppSize.ChromePill)
-                        .then(
-                            if (settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) {
-                                Modifier.frostedGlassSurface(
-                                    shape = inputShape,
-                                )
-                            } else {
-                                Modifier.liquidGlassSurface(
-                                    shape = inputShape,
-                                    glassMode = settings.displaySetting.liquidGlassMode,
-                                    isFloatingControl = true
-                                )
-                            }
+                        .adaptiveGlassSurface(
+                            shape = inputShape,
+                            specularBrush = LiquidGlassTokens.SpecularBorderBrush,
+                            isFloatingControl = true,
                         ),
                 ) {
                     Column(
@@ -1043,17 +1031,9 @@ fun MinimalChatInput(
                                     color = Color.Transparent,
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .then(
-                                            if (settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) {
-                                                Modifier.frostedGlassSurface(
-                                                    shape = inputShape,
-                                                )
-                                            } else {
-                                                Modifier.liquidGlassSurface(
-                                                    shape = inputShape,
-                                                    glassMode = settings.displaySetting.liquidGlassMode,
-                                                )
-                                            }
+                                        .adaptiveGlassSurface(
+                                            shape = inputShape,
+                                            specularBrush = LiquidGlassTokens.SpecularBorderBrush,
                                         )
                                         .clickable(
                                             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -1270,15 +1250,20 @@ fun MinimalChatInput(
                                                 modifier = Modifier
                                                     .size(36.dp)
                                                     .then(
-                                                        if (display.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) {
-                                                            Modifier.frostedGlassSurface(
+                                                        when (display.liquidGlassMode) {
+                                                            me.lucid.domchat.data.model.LiquidGlassMode.OLED -> Modifier.oledSurface(
                                                                 shape = CircleShape,
                                                                 borderWidth = 0.5.dp,
                                                                 specularBrush = stopBorderBrush,
                                                                 fillColor = Color(0xFF5A0C0C).copy(alpha = 0.45f),
                                                             )
-                                                        } else {
-                                                            Modifier.liquidGlass(
+                                                            me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED -> Modifier.frostedGlassSurface(
+                                                                shape = CircleShape,
+                                                                borderWidth = 0.5.dp,
+                                                                specularBrush = stopBorderBrush,
+                                                                fillColor = Color(0xFF5A0C0C).copy(alpha = 0.45f),
+                                                            )
+                                                            else -> Modifier.liquidGlass(
                                                                 shape = CircleShape,
                                                                 blurRadius = display.glassBlur.dp,
                                                                 refractionHeight = (display.glassDepthScale * 8f).dp,
@@ -1316,15 +1301,20 @@ fun MinimalChatInput(
                                                 modifier = Modifier
                                                     .size(36.dp)
                                                     .then(
-                                                        if (display.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) {
-                                                            Modifier.frostedGlassSurface(
+                                                        when (display.liquidGlassMode) {
+                                                            me.lucid.domchat.data.model.LiquidGlassMode.OLED -> Modifier.oledSurface(
+                                                                shape = CircleShape,
+                                                                borderWidth = 0.5.dp,
+                                                                specularBrush = LiquidGlassTokens.SpecularBorderSubtle,
+                                                                fillColor = Color(0xFF000000),
+                                                            )
+                                                            me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED -> Modifier.frostedGlassSurface(
                                                                 shape = CircleShape,
                                                                 borderWidth = 0.5.dp,
                                                                 specularBrush = LiquidGlassTokens.SpecularBorderSubtle,
                                                                 fillColor = Color.Transparent,
                                                             )
-                                                        } else {
-                                                            Modifier.liquidGlass(
+                                                            else -> Modifier.liquidGlass(
                                                                 shape = CircleShape,
                                                                 blurRadius = display.glassBlur.dp,
                                                                 refractionHeight = (display.glassDepthScale * 5f).dp,
@@ -1634,15 +1624,20 @@ fun MinimalChatInput(
                                                 modifier = Modifier
                                                     .size(36.dp)
                                                     .then(
-                                                        if (display.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) {
-                                                            Modifier.frostedGlassSurface(
+                                                        when (display.liquidGlassMode) {
+                                                            me.lucid.domchat.data.model.LiquidGlassMode.OLED -> Modifier.oledSurface(
                                                                 shape = CircleShape,
                                                                 borderWidth = 0.5.dp,
                                                                 specularBrush = stopBorderBrush,
                                                                 fillColor = Color(0xFF5A0C0C).copy(alpha = 0.45f),
                                                             )
-                                                        } else {
-                                                            Modifier.liquidGlass(
+                                                            me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED -> Modifier.frostedGlassSurface(
+                                                                shape = CircleShape,
+                                                                borderWidth = 0.5.dp,
+                                                                specularBrush = stopBorderBrush,
+                                                                fillColor = Color(0xFF5A0C0C).copy(alpha = 0.45f),
+                                                            )
+                                                            else -> Modifier.liquidGlass(
                                                                 shape = CircleShape,
                                                                 blurRadius = display.glassBlur.dp,
                                                                 refractionHeight = (display.glassDepthScale * 8f).dp,
@@ -1680,15 +1675,20 @@ fun MinimalChatInput(
                                                 modifier = Modifier
                                                     .size(36.dp)
                                                     .then(
-                                                        if (display.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) {
-                                                            Modifier.frostedGlassSurface(
+                                                        when (display.liquidGlassMode) {
+                                                            me.lucid.domchat.data.model.LiquidGlassMode.OLED -> Modifier.oledSurface(
+                                                                shape = CircleShape,
+                                                                borderWidth = 0.5.dp,
+                                                                specularBrush = LiquidGlassTokens.SpecularBorderSubtle,
+                                                                fillColor = Color(0xFF000000),
+                                                            )
+                                                            me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED -> Modifier.frostedGlassSurface(
                                                                 shape = CircleShape,
                                                                 borderWidth = 0.5.dp,
                                                                 specularBrush = LiquidGlassTokens.SpecularBorderSubtle,
                                                                 fillColor = Color.Transparent,
                                                             )
-                                                        } else {
-                                                            Modifier.liquidGlass(
+                                                            else -> Modifier.liquidGlass(
                                                                 shape = CircleShape,
                                                                 blurRadius = display.glassBlur.dp,
                                                                 refractionHeight = (display.glassDepthScale * 5f).dp,

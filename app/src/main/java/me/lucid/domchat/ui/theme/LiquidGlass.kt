@@ -47,6 +47,10 @@ import me.lucid.domchat.ui.component.backdrop.highlight.HighlightStyle
 import me.lucid.domchat.ui.component.backdrop.isRenderEffectSupported
 import me.lucid.domchat.ui.component.backdrop.isRuntimeShaderSupported
 import me.lucid.domchat.ui.context.LocalDisplaySetting
+import me.lucid.domchat.data.datastore.InterfaceStyle
+import me.lucid.domchat.data.datastore.isBubbleFrosted
+import me.lucid.domchat.data.datastore.isBubbleOled
+import me.lucid.domchat.data.datastore.resolvedBubbleStyle
 import me.lucid.domchat.data.model.LiquidGlassMode
 import me.lucid.domchat.ui.modifier.domChatBlurEffect
 
@@ -104,6 +108,7 @@ object LiquidGlassTokens {
 @Composable
 fun liquidGlassSurfaceColor(): Color {
     val display = LocalDisplaySetting.current
+    if (display.liquidGlassMode == LiquidGlassMode.OLED) return Color(0xFF000000)
     val alpha = display.glassAlpha.coerceIn(0f, 1f)
     if (alpha <= 0.001f) return Color.Transparent
     var base = androidx.compose.ui.graphics.lerp(Color.Black, Color.White, display.glassBaseLuminance.coerceIn(0f, 1f))
@@ -342,6 +347,15 @@ fun Modifier.liquidGlassSurface(
 ): Modifier {
     val display = LocalDisplaySetting.current
     val activeMode = if (glassMode != LiquidGlassMode.BALANCED_BLEND) glassMode else display.liquidGlassMode
+    if (activeMode == LiquidGlassMode.OLED) {
+        return this.oledSurface(
+            shape = shape,
+            borderWidth = borderWidth,
+            specularBrush = specularBrush,
+            fillColor = fillColor,
+            shadowElevation = shadowElevation,
+        )
+    }
     val isFrostedMode = activeMode == LiquidGlassMode.SOFT_FROSTED
     if (isFrostedMode) {
         return this.frostedGlassSurface(
@@ -366,6 +380,124 @@ fun Modifier.liquidGlassSurface(
         shadowElevation = shadowElevation,
         isFloatingControl = isFloatingControl,
     )
+}
+
+/**
+ * Pure OLED surface: true #000000 black background with a crisp glassy hairline border
+ * matching settings group cards, with zero blur, backdrop capture, or AGSL shader overhead.
+ */
+fun Modifier.oledSurface(
+    shape: Shape = LiquidGlassTokens.CardShape,
+    borderWidth: Dp = 0.5.dp,
+    specularBrush: Brush = LiquidGlassTokens.SpecularBorderSubtle,
+    fillColor: Color = Color(0xFF000000),
+    shadowElevation: Dp = 0.dp,
+): Modifier {
+    // Strip translucent/charcoal glass fills down to #000000 while keeping deliberate chromatic accents (e.g. stop button red).
+    val hasExplicitAccent = fillColor != Color.Transparent &&
+        fillColor != Color.Unspecified &&
+        maxOf(fillColor.red, fillColor.green, fillColor.blue) > 0.20f
+    val resolvedFill = when {
+        hasExplicitAccent && fillColor.alpha >= 0.99f -> fillColor
+        hasExplicitAccent -> androidx.compose.ui.graphics.lerp(
+            Color(0xFF000000),
+            fillColor.copy(alpha = 1f),
+            fillColor.alpha.coerceIn(0f, 1f),
+        )
+        else -> Color(0xFF000000)
+    }
+    var m: Modifier = this.background(resolvedFill, shape = shape)
+    if (borderWidth > 0.dp) {
+        m = m.border(width = borderWidth, brush = specularBrush, shape = shape)
+    }
+    if (shadowElevation > 0.dp) {
+        m = m.shadow(
+            elevation = shadowElevation,
+            shape = shape,
+            ambientColor = Color.Black.copy(alpha = 0.25f),
+            spotColor = Color.Black.copy(alpha = 0.35f),
+        )
+    }
+    return m
+}
+
+/**
+ * Unified mode-aware UI surface modifier dispatching to Pure OLED, Frosted Glass, or Liquid Glass
+ * from [LocalDisplaySetting]. Never affects Liquid Glass when [LiquidGlassMode.BALANCED_BLEND] or
+ * [LiquidGlassMode.FULL_WATER_LENS] is selected.
+ */
+@Composable
+fun Modifier.adaptiveGlassSurface(
+    shape: Shape = LiquidGlassTokens.CardShape,
+    borderWidth: Dp = 0.5.dp,
+    specularBrush: Brush = LiquidGlassTokens.SpecularBorderSubtle,
+    fillColor: Color = Color.Transparent,
+    shadowElevation: Dp = 0.dp,
+    isFloatingControl: Boolean = false,
+): Modifier = when (LocalDisplaySetting.current.liquidGlassMode) {
+    LiquidGlassMode.OLED -> this.oledSurface(
+        shape = shape,
+        borderWidth = borderWidth,
+        specularBrush = specularBrush,
+        fillColor = fillColor,
+        shadowElevation = shadowElevation,
+    )
+    LiquidGlassMode.SOFT_FROSTED -> this.frostedGlassSurface(
+        shape = shape,
+        borderWidth = borderWidth,
+        specularBrush = specularBrush,
+        fillColor = fillColor,
+        shadowElevation = shadowElevation,
+    )
+    LiquidGlassMode.BALANCED_BLEND,
+    LiquidGlassMode.FULL_WATER_LENS -> this.liquidGlassSurface(
+        shape = shape,
+        borderWidth = borderWidth,
+        specularBrush = specularBrush,
+        fillColor = fillColor,
+        shadowElevation = shadowElevation,
+        glassMode = LiquidGlassMode.BALANCED_BLEND,
+        isFloatingControl = isFloatingControl,
+    )
+}
+
+/**
+ * Unified mode-aware bubble surface modifier dispatching to Pure OLED, Frosted Glass, or Liquid Glass
+ * while honoring [DisplaySetting.linkUiAndBubbleStyle].
+ */
+@Composable
+fun Modifier.chatBubbleSurface(
+    shape: Shape = LiquidGlassTokens.BubbleShape,
+    borderWidth: Dp = 0.5.dp,
+    specularBrush: Brush = LiquidGlassTokens.SpecularBorderSubtle,
+    fillColor: Color = Color.Transparent,
+    shadowElevation: Dp = 0.dp,
+): Modifier {
+    val display = LocalDisplaySetting.current
+    return when (display.resolvedBubbleStyle) {
+        InterfaceStyle.OLED -> this.oledSurface(
+            shape = shape,
+            borderWidth = borderWidth,
+            specularBrush = specularBrush,
+            fillColor = fillColor,
+            shadowElevation = shadowElevation,
+        )
+        InterfaceStyle.FROSTED -> this.frostedGlassBubbleSurface(
+            shape = shape,
+            borderWidth = borderWidth,
+            specularBrush = specularBrush,
+            fillColor = fillColor,
+            shadowElevation = shadowElevation,
+        )
+        InterfaceStyle.GLASS -> this.liquidGlassBubbleSurface(
+            shape = shape,
+            borderWidth = borderWidth,
+            fillColor = fillColor,
+            specularBrush = specularBrush,
+            shadowElevation = shadowElevation,
+            glassMode = display.liquidGlassMode,
+        )
+    }
 }
 
 /**
@@ -398,7 +530,18 @@ fun Modifier.liquidGlassBubbleSurface(
     val alpha = display.chatBubbleAlpha.coerceIn(0f, 1f)
     val tone = 0f
 
-    val bubbleFrostedMode = display.bubbleInterfaceStyle == me.lucid.domchat.data.datastore.InterfaceStyle.FROSTED || (display.liquidGlassMode == LiquidGlassMode.SOFT_FROSTED && glassMode == LiquidGlassMode.SOFT_FROSTED)
+    val bubbleOledMode = display.isBubbleOled || glassMode == LiquidGlassMode.OLED
+    if (bubbleOledMode) {
+        return this.oledSurface(
+            shape = shape,
+            borderWidth = borderWidth,
+            specularBrush = specularBrush,
+            fillColor = fillColor,
+            shadowElevation = shadowElevation,
+        )
+    }
+
+    val bubbleFrostedMode = display.isBubbleFrosted || (display.liquidGlassMode == LiquidGlassMode.SOFT_FROSTED && glassMode == LiquidGlassMode.SOFT_FROSTED)
     if (bubbleFrostedMode) {
         return this.frostedGlassBubbleSurface(
             shape = shape,

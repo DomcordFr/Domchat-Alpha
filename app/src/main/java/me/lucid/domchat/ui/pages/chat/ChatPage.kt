@@ -277,8 +277,15 @@ import me.lucid.domchat.ui.modifier.progressiveEdgeBlur
 import me.lucid.domchat.ui.theme.AppShapes
 import me.lucid.domchat.ui.theme.AppSize
 import me.lucid.domchat.ui.theme.LiquidGlassTokens
+import me.lucid.domchat.data.datastore.isBubbleFrosted
+import me.lucid.domchat.data.datastore.isBubbleLiquidGlass
+import me.lucid.domchat.data.datastore.isUiFrosted
+import me.lucid.domchat.data.datastore.isUiLiquidGlass
+import me.lucid.domchat.data.datastore.isUiOled
+import me.lucid.domchat.ui.theme.adaptiveGlassSurface
 import me.lucid.domchat.ui.theme.frostedGlassSurface
 import me.lucid.domchat.ui.theme.liquidGlassSurface
+import me.lucid.domchat.ui.theme.oledSurface
 import me.lucid.domchat.ui.motion.LocalMotionPolicy
 import me.lucid.domchat.ui.motion.EntranceDirection
 import me.lucid.domchat.ui.motion.entrance
@@ -1292,11 +1299,11 @@ fun ChatPage(
                             conversationAssistant.presetMessages.isNotEmpty() ||
                             activePersistenceMode == ChatPersistenceMode.TEMPORARY ||
                             !wideShowsNewChatContent
-                    val wideNeedsBackdrop = settings.displaySetting.liquidGlassMode != me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED ||
-                        settings.displaySetting.bubbleInterfaceStyle == me.lucid.domchat.data.datastore.InterfaceStyle.GLASS
-                    val wideNeedsHaze = !isRuntimeShaderSupported() ||
-                        settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED ||
-                        settings.displaySetting.bubbleInterfaceStyle == me.lucid.domchat.data.datastore.InterfaceStyle.FROSTED
+                    val wideNeedsBackdrop = settings.displaySetting.isUiLiquidGlass ||
+                        settings.displaySetting.isBubbleLiquidGlass
+                    val wideNeedsHaze = settings.displaySetting.isUiFrosted ||
+                        settings.displaySetting.isBubbleFrosted ||
+                        (!isRuntimeShaderSupported() && !settings.displaySetting.isUiOled)
                     CompositionLocalProvider(LocalDomChatBlur provides wideBlur) {
                     Box(modifier = Modifier
                         .fillMaxSize()
@@ -1486,9 +1493,9 @@ fun ChatPage(
                     hazeState = modalHazeState,
                 )
             }
-            val modalIsUiLiquid = settings.displaySetting.liquidGlassMode != me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED
+            val modalIsUiLiquid = settings.displaySetting.isUiLiquidGlass
             val modalNeedsBackdrop = modalIsUiLiquid ||
-                settings.displaySetting.bubbleInterfaceStyle == me.lucid.domchat.data.datastore.InterfaceStyle.GLASS
+                settings.displaySetting.isBubbleLiquidGlass
             CompositionLocalProvider(LocalDomChatBlur provides modalBlur) {
                 CompositionLocalProvider(LocalAppBackdrop provides if (modalNeedsBackdrop) chatBackdrop else null) {
                     ModalNavigationDrawer(
@@ -1527,9 +1534,9 @@ fun ChatPage(
                                 draggedFromClosed
                         }
                     }
-                    val modalIsUiLiquid = settings.displaySetting.liquidGlassMode != me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED
+                    val modalIsUiLiquid = settings.displaySetting.isUiLiquidGlass
                     val modalNeedsBackdrop = modalIsUiLiquid ||
-                        settings.displaySetting.bubbleInterfaceStyle == me.lucid.domchat.data.datastore.InterfaceStyle.GLASS
+                        settings.displaySetting.isBubbleLiquidGlass
                     val recordPageBackdrop = modalNeedsBackdrop && (isDrawerVisibleOrDragging || showModalAssistantPicker)
                     Box(
                         modifier = Modifier
@@ -1573,8 +1580,8 @@ fun ChatPage(
 
             if (showModalAssistantPicker) {
                 val modalPickerBackdrop = if (
-                    settings.displaySetting.liquidGlassMode != me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED ||
-                    settings.displaySetting.bubbleInterfaceStyle == me.lucid.domchat.data.datastore.InterfaceStyle.GLASS
+                    settings.displaySetting.isUiLiquidGlass ||
+                    settings.displaySetting.isBubbleLiquidGlass
                 ) pageBackdrop else null
                 CompositionLocalProvider(LocalAppBackdrop provides modalPickerBackdrop) {
                     me.lucid.domchat.ui.components.ai.AssistantPickerSheet(
@@ -1949,8 +1956,8 @@ private fun ChatPageContent(
                 drawContent()
             }
         )
-        val isUiLiquid = setting.displaySetting.liquidGlassMode != me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED
-        val isBubbleLiquid = setting.displaySetting.bubbleInterfaceStyle == me.lucid.domchat.data.datastore.InterfaceStyle.GLASS
+        val isUiLiquid = setting.displaySetting.isUiLiquidGlass
+        val isBubbleLiquid = setting.displaySetting.isBubbleLiquidGlass
         val needsWallpaperBackdrop = isUiLiquid || isBubbleLiquid
         val needsContentBackdrop = isUiLiquid
         // Empty chat: bind the wallpaper backdrop immediately so liquid glass
@@ -2012,7 +2019,9 @@ private fun ChatPageContent(
                 modifier = Modifier.fillMaxSize()
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    val needsHazeBlurSource = !isRuntimeShaderSupported() || !isUiLiquid || !isBubbleLiquid
+                    val needsHazeBlurSource = setting.displaySetting.isUiFrosted ||
+                        setting.displaySetting.isBubbleFrosted ||
+                        (!isRuntimeShaderSupported() && !setting.displaySetting.isUiOled && (isUiLiquid || isBubbleLiquid))
                     val barBlurDp = setting.displaySetting.barGradientBlur
                     val statusBarTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                     val topBarBlurHeight = statusBarTopPadding + if (toolbarPlacement == ChatToolbarPlacement.Top) {
@@ -3137,30 +3146,23 @@ private fun CustomGreetingDialog(
     var greetingText by remember(visible) { mutableStateOf("") }
     val outerBackdrop = LocalAppBackdrop.current
     val settings = LocalSettings.current
-    val isFrosted = settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED
     val useGlass = outerBackdrop != null && me.lucid.domchat.ui.component.backdrop.isRuntimeShaderSupported()
 
     val dialogShape = RoundedCornerShape(20.dp)
     val inputShape = RoundedCornerShape(14.dp)
-    val surfaceModifier: Modifier = if (useGlass) {
-        if (isFrosted) {
-            Modifier.frostedGlassSurface(
-                shape = dialogShape,
-                borderWidth = 0.5.dp,
-                specularBrush = LiquidGlassTokens.SpecularBorderSubtle,
-                fillColor = Color.Transparent,
-            )
-        } else {
-            Modifier.liquidGlassSurface(
-                shape = dialogShape,
-                borderWidth = 0.5.dp,
-                specularBrush = LiquidGlassTokens.SpecularBorderSubtle,
-                fillColor = Color.Transparent,
-                glassMode = me.lucid.domchat.data.model.LiquidGlassMode.BALANCED_BLEND,
-            )
-        }
-    } else {
-        Modifier.border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, dialogShape)
+    val surfaceModifier: Modifier = when {
+        settings.displaySetting.isUiOled -> Modifier.oledSurface(
+            shape = dialogShape,
+            borderWidth = 0.5.dp,
+            specularBrush = LiquidGlassTokens.SpecularBorderSubtle,
+        )
+        useGlass -> Modifier.adaptiveGlassSurface(
+            shape = dialogShape,
+            borderWidth = 0.5.dp,
+            specularBrush = LiquidGlassTokens.SpecularBorderSubtle,
+            fillColor = Color.Transparent,
+        )
+        else -> Modifier.border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, dialogShape)
     }
 
     Dialog(
@@ -3388,16 +3390,7 @@ private fun ChatSearchModeBar(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = AppSize.ChromeBar)
-            .then(
-                if (settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) {
-                    Modifier.frostedGlassSurface(shape = searchFieldShape)
-                } else {
-                    Modifier.liquidGlassSurface(
-                        shape = searchFieldShape,
-                        glassMode = settings.displaySetting.liquidGlassMode,
-                    )
-                }
-            ),
+            .adaptiveGlassSurface(shape = searchFieldShape),
         shape = searchFieldShape,
         color = Color.Transparent,
         border = null,
@@ -3459,13 +3452,7 @@ private fun ChatShareSelectionModeBar(
         modifier = Modifier
             .fillMaxWidth()
             .height(AppSize.ChromeBar)
-            .then(
-                if (settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) {
-                    Modifier.frostedGlassSurface(shape = shape)
-                } else {
-                    Modifier.liquidGlassSurface(shape = shape, glassMode = settings.displaySetting.liquidGlassMode)
-                }
-            )
+            .adaptiveGlassSurface(shape = shape)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp),
@@ -3598,13 +3585,7 @@ private fun ChatToolbarOverflowMenu(
                     scaleY = menuScale
                     transformOrigin = chatToolbarPopupTransformOrigin(placement)
                 }
-                .then(
-                    if (settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) {
-                        Modifier.frostedGlassSurface(shape = menuShape)
-                    } else {
-                        Modifier.liquidGlassSurface(shape = menuShape, glassMode = settings.displaySetting.liquidGlassMode)
-                    }
-                )
+                .adaptiveGlassSurface(shape = menuShape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -4002,13 +3983,7 @@ fun UpdatePill(
         border = null,
         modifier = Modifier
             .height(height)
-            .then(
-                if (settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) {
-                    Modifier.frostedGlassSurface(shape = pillShape)
-                } else {
-                    Modifier.liquidGlassSurface(shape = pillShape, glassMode = settings.displaySetting.liquidGlassMode)
-                }
-            )
+            .adaptiveGlassSurface(shape = pillShape)
     ) {
         Row(
             modifier = Modifier.padding(start = 16.dp, end = 4.dp),
@@ -4433,13 +4408,7 @@ private fun ContextUsageOverlay(
                     scaleY = popupScale
                     transformOrigin = chatToolbarPopupTransformOrigin(placement)
                 }
-                .then(
-                    if (settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) {
-                        Modifier.frostedGlassSurface(shape = shape)
-                    } else {
-                        Modifier.liquidGlassSurface(shape = shape, glassMode = settings.displaySetting.liquidGlassMode)
-                    }
-                )
+                .adaptiveGlassSurface(shape = shape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -4539,13 +4508,7 @@ private fun ContextMeterButton(
     Surface(
         modifier = Modifier
             .size(AppSize.ChromePill)
-            .then(
-                if (settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) {
-                    Modifier.frostedGlassSurface(shape = shape)
-                } else {
-                    Modifier.liquidGlassSurface(shape = shape, glassMode = settings.displaySetting.liquidGlassMode)
-                }
-            )
+            .adaptiveGlassSurface(shape = shape)
             .clickable(onClick = onClick),
         shape = shape,
         color = Color.Transparent,

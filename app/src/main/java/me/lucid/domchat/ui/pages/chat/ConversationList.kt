@@ -4,6 +4,8 @@ import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.sp
 import me.lucid.domchat.ui.theme.LocalDarkMode
+import me.lucid.domchat.data.datastore.isUiLiquidGlass
+import me.lucid.domchat.ui.theme.adaptiveGlassSurface
 import me.lucid.domchat.ui.theme.frostedGlassSurface
 import me.lucid.domchat.ui.theme.liquidGlassSurface
 import me.lucid.domchat.ui.theme.AppShapes
@@ -919,29 +921,14 @@ private fun ConversationActionMenu(
     if (!visible) return
 
     val haptics = rememberPremiumHaptics()
-    val settings = LocalSettings.current
-    val isFrosted = settings.displaySetting.liquidGlassMode == LiquidGlassMode.SOFT_FROSTED
     val borderBrush = LiquidGlassTokens.SpecularBorderSubtle
 
-    // SOFT_FROSTED -> Haze frosted glass; BALANCED_BLEND (and anything else)
-    // -> liquid glass refraction surface. Both use an opaque AMOLED black fill
-    // beneath the refraction so the popup never reads as grey or transparent.
-    val surfaceModifier: Modifier = if (isFrosted) {
-        Modifier.frostedGlassSurface(
-            shape = RoundedCornerShape(16.dp),
-            borderWidth = 0.5.dp,
-            specularBrush = borderBrush,
-            fillColor = Color(0xFF000000),
-        )
-    } else {
-        Modifier.liquidGlassSurface(
-            shape = RoundedCornerShape(16.dp),
-            borderWidth = 0.5.dp,
-            specularBrush = borderBrush,
-            fillColor = Color(0xFF000000),
-            glassMode = LiquidGlassMode.BALANCED_BLEND,
-        )
-    }
+    val surfaceModifier: Modifier = Modifier.adaptiveGlassSurface(
+        shape = RoundedCornerShape(16.dp),
+        borderWidth = 0.5.dp,
+        specularBrush = borderBrush,
+        fillColor = Color(0xFF000000),
+    )
 
     Column(
         modifier = Modifier
@@ -1048,7 +1035,7 @@ fun ConversationListPage() {
     val context = LocalContext.current
     val haptics = rememberPremiumHaptics()
     val settings = LocalSettings.current
-    val isUiLiquid = settings.displaySetting.liquidGlassMode != me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED
+    val isUiLiquid = settings.displaySetting.isUiLiquidGlass
     val homeBackdrop = rememberLayerBackdrop()
 
     val conversations = vm.conversations.collectAsLazyPagingItems()

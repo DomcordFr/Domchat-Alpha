@@ -161,9 +161,10 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
         mutableStateOf(settings.displaySetting.linkUiAndBubbleStyle)
     }
 
-    // Keep linked styles consistent with persisted settings (e.g. after a catalog merge).
+    // Keep linked styles consistent with persisted settings (e.g. after a catalog merge),
+    // without clobbering OLED mode before the redesigned Display picker exposes it.
     LaunchedEffect(linkedStyles, uiIsGlass) {
-        if (linkedStyles && bubbleIsGlass != uiIsGlass) {
+        if (linkedStyles && settings.displaySetting.liquidGlassMode != me.lucid.domchat.data.model.LiquidGlassMode.OLED && bubbleIsGlass != uiIsGlass) {
             bubbleIsGlass = uiIsGlass
             updateDisplaySetting(
                 vm.settings.value.displaySetting.copy(

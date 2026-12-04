@@ -2,6 +2,7 @@ package me.lucid.domchat.ui.pages.chat
 
 import me.lucid.domchat.ui.theme.LocalDarkMode
 import me.lucid.domchat.ui.theme.LiquidGlassTokens
+import me.lucid.domchat.ui.theme.adaptiveGlassSurface
 import me.lucid.domchat.ui.theme.frostedGlassSurface
 import me.lucid.domchat.ui.theme.liquidGlassSurface
 import me.lucid.domchat.ui.theme.liquidInteractiveGlass
@@ -573,15 +574,12 @@ fun ChatDrawerContent(
 
     when (presentation) {
         ChatDrawerPresentation.Modal -> {
-            val drawerModifier = if (settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) {
-                Modifier
-                    .widthIn(max = drawerWidth)
-                    .frostedGlassSurface(shape = drawerShape)
-            } else {
-                Modifier
-                    .widthIn(max = drawerWidth)
-                    .liquidGlassSurface(shape = drawerShape)
-            }
+            val drawerModifier = Modifier
+                .widthIn(max = drawerWidth)
+                .adaptiveGlassSurface(
+                    shape = drawerShape,
+                    specularBrush = LiquidGlassTokens.SpecularBorderBrush,
+                )
             DomChatModalDrawerSheet(
                 drawerShape = drawerShape,
                 drawerContainerColor = Color.Transparent,
@@ -592,21 +590,15 @@ fun ChatDrawerContent(
         }
 
         ChatDrawerPresentation.PermanentPane -> {
-            val drawerModifier = if (settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) {
-                Modifier
-                    .fillMaxHeight()
-                    .width(drawerWidth)
-                    .statusBarsPadding()
-                    .frostedGlassSurface(shape = drawerShape)
-                    .padding(start = 8.dp, top = 8.dp, bottom = 8.dp)
-            } else {
-                Modifier
-                    .fillMaxHeight()
-                    .width(drawerWidth)
-                    .statusBarsPadding()
-                    .liquidGlassSurface(shape = drawerShape)
-                    .padding(start = 8.dp, top = 8.dp, bottom = 8.dp)
-            }
+            val drawerModifier = Modifier
+                .fillMaxHeight()
+                .width(drawerWidth)
+                .statusBarsPadding()
+                .adaptiveGlassSurface(
+                    shape = drawerShape,
+                    specularBrush = LiquidGlassTokens.SpecularBorderBrush,
+                )
+                .padding(start = 8.dp, top = 8.dp, bottom = 8.dp)
             Surface(
                 modifier = drawerModifier,
                 shape = drawerShape,

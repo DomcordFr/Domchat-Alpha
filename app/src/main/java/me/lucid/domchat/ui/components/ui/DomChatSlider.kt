@@ -174,7 +174,7 @@ fun DomChatSlider(
     val haptics = rememberPremiumHaptics()
     val displaySetting = me.lucid.domchat.ui.context.LocalDisplaySetting.current
     val latestIsFrosted by rememberUpdatedState(
-        displaySetting.liquidGlassMode == LiquidGlassMode.SOFT_FROSTED
+        !displaySetting.liquidGlassMode.isLiquidGlass
     )
 
     val rangeSpan = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
@@ -892,7 +892,7 @@ fun LivingLiquidBudgetBar(
 
     val budgetDisplay = me.lucid.domchat.ui.context.LocalDisplaySetting.current
     val budgetIsFrosted by rememberUpdatedState(
-        budgetDisplay.liquidGlassMode == LiquidGlassMode.SOFT_FROSTED
+        !budgetDisplay.liquidGlassMode.isLiquidGlass
     )
 
     LaunchedEffect(Unit) {

@@ -128,6 +128,7 @@ import me.lucid.domchat.R
 import me.lucid.domchat.Screen
 import me.lucid.domchat.data.model.Assistant
 import me.lucid.domchat.data.datastore.InterfaceStyle
+import me.lucid.domchat.data.datastore.resolvedBubbleStyle
 import me.lucid.domchat.data.model.AssistantAffectScope
 import me.lucid.domchat.data.model.ChatAttachmentState
 import me.lucid.ai.ui.MessageNode
@@ -1787,7 +1788,13 @@ private fun UserMessageTurn(
                             } else {
                                 m
                             }
-                        } else when (bubbleInterfaceStyle) {
+                        } else when (effectiveDisplay.resolvedBubbleStyle) {
+                            InterfaceStyle.OLED -> m.oledSurface(
+                                shape = shape,
+                                borderWidth = 0.5.dp,
+                                specularBrush = LiquidGlassTokens.SpecularBorderSubtle,
+                                fillColor = Color(0xFF000000),
+                            )
                             InterfaceStyle.FROSTED -> m.frostedGlassBubbleSurface(
                                 shape = shape,
                                 borderWidth = 0.5.dp,
@@ -2242,7 +2249,13 @@ private fun AssistantMessageTurn(
                     } else {
                         m
                     }
-                } else when (bubbleInterfaceStyle) {
+                } else when (effectiveDisplay.resolvedBubbleStyle) {
+                    InterfaceStyle.OLED -> m.oledSurface(
+                        shape = shape,
+                        borderWidth = 0.5.dp,
+                        specularBrush = LiquidGlassTokens.SpecularBorderSubtle,
+                        fillColor = Color(0xFF000000),
+                    )
                     InterfaceStyle.FROSTED -> m.frostedGlassBubbleSurface(
                         shape = shape,
                         borderWidth = 0.5.dp,
@@ -2683,7 +2696,13 @@ private fun AssistantMessageTurn(
                     } else {
                         m
                     }
-                } else when (bubbleInterfaceStyle) {
+                } else when (effectiveDisplay.resolvedBubbleStyle) {
+                    InterfaceStyle.OLED -> m.oledSurface(
+                        shape = shape,
+                        borderWidth = 0.5.dp,
+                        specularBrush = LiquidGlassTokens.SpecularBorderSubtle,
+                        fillColor = Color(0xFF000000),
+                    )
                     InterfaceStyle.FROSTED -> m.frostedGlassBubbleSurface(
                         shape = shape,
                         borderWidth = 0.5.dp,
@@ -3053,7 +3072,13 @@ private fun AssistantThinkingDropdown(
             .then(
                 if (isTransparentStyle) {
                     Modifier
-                } else when (display.bubbleInterfaceStyle) {
+                } else when (display.resolvedBubbleStyle) {
+                    InterfaceStyle.OLED -> Modifier.oledSurface(
+                        shape = shape,
+                        borderWidth = 0.5.dp,
+                        specularBrush = LiquidGlassTokens.SpecularBorderSubtle,
+                        fillColor = Color(0xFF000000),
+                    )
                     InterfaceStyle.FROSTED -> Modifier.frostedGlassBubbleSurface(
                         shape = shape,
                         borderWidth = 0.5.dp,

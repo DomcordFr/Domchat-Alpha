@@ -772,7 +772,7 @@ fun CharacterHubPage(vm: AssistantVM = koinViewModel()) {
                 .fillMaxSize()
                 .padding(padding)
                 .then(
-                    if (settings.displaySetting.liquidGlassMode != me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED) {
+                    if (settings.displaySetting.liquidGlassMode.isLiquidGlass) {
                         Modifier.layerBackdrop(hubBackdrop)
                     } else {
                         Modifier
