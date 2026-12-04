@@ -79,8 +79,8 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val display = settings.displaySetting
 
-    fun updateDisplaySetting(setting: DisplaySetting) {
-        vm.updateDisplaySetting(setting)
+    fun updateDisplaySettingTransform(transform: (DisplaySetting) -> DisplaySetting) {
+        vm.updateDisplaySetting(transform)
     }
 
     var currentSubPage by remember { mutableStateOf(DisplaySubPage.ROOT) }
@@ -114,9 +114,19 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
         LiquidGlassMode.FULL_WATER_LENS -> InterfaceStyle.GLASS
     }
     LaunchedEffect(display.linkUiAndBubbleStyle, display.liquidGlassMode) {
-        val current = vm.settings.value.displaySetting
-        if (current.linkUiAndBubbleStyle && current.bubbleInterfaceStyle != expectedLinkedBubble) {
-            updateDisplaySetting(current.copy(bubbleInterfaceStyle = expectedLinkedBubble))
+        if (display.linkUiAndBubbleStyle && display.bubbleInterfaceStyle != expectedLinkedBubble) {
+            updateDisplaySettingTransform { current ->
+                if (!current.linkUiAndBubbleStyle) current else {
+                    val linked = when (current.liquidGlassMode) {
+                        LiquidGlassMode.OLED -> InterfaceStyle.OLED
+                        LiquidGlassMode.SOFT_FROSTED -> InterfaceStyle.FROSTED
+                        LiquidGlassMode.BALANCED_BLEND,
+                        LiquidGlassMode.FULL_WATER_LENS -> InterfaceStyle.GLASS
+                    }
+                    if (current.bubbleInterfaceStyle == linked) current
+                    else current.copy(bubbleInterfaceStyle = linked)
+                }
+            }
         }
     }
 
@@ -213,22 +223,21 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                                 },
                                 onToggleLinkUiAndBubbles = { linked ->
                                     haptics.perform(HapticPattern.Pop)
-                                    val latest = vm.settings.value.displaySetting
-                                    if (linked) {
-                                        val syncedStyle = when (latest.liquidGlassMode) {
-                                            LiquidGlassMode.OLED -> InterfaceStyle.OLED
-                                            LiquidGlassMode.SOFT_FROSTED -> InterfaceStyle.FROSTED
-                                            LiquidGlassMode.BALANCED_BLEND,
-                                            LiquidGlassMode.FULL_WATER_LENS -> InterfaceStyle.GLASS
-                                        }
-                                        updateDisplaySetting(
+                                    updateDisplaySettingTransform { latest ->
+                                        if (linked) {
+                                            val syncedStyle = when (latest.liquidGlassMode) {
+                                                LiquidGlassMode.OLED -> InterfaceStyle.OLED
+                                                LiquidGlassMode.SOFT_FROSTED -> InterfaceStyle.FROSTED
+                                                LiquidGlassMode.BALANCED_BLEND,
+                                                LiquidGlassMode.FULL_WATER_LENS -> InterfaceStyle.GLASS
+                                            }
                                             latest.copy(
                                                 linkUiAndBubbleStyle = true,
                                                 bubbleInterfaceStyle = syncedStyle,
                                             )
-                                        )
-                                    } else {
-                                        updateDisplaySetting(latest.copy(linkUiAndBubbleStyle = false))
+                                        } else {
+                                            latest.copy(linkUiAndBubbleStyle = false)
+                                        }
                                     }
                                 },
                             )
@@ -236,16 +245,18 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                             DisplaySubPage.SURFACE -> SurfaceOpticsSubPage(
                                 display = display,
                                 onSelectTier = { targetMode ->
-                                    val latest = vm.settings.value.displaySetting
-                                    if (latest.liquidGlassMode != targetMode) {
-                                        haptics.perform(HapticPattern.Pop)
-                                        val syncedBubble = when (targetMode) {
-                                            LiquidGlassMode.OLED -> InterfaceStyle.OLED
-                                            LiquidGlassMode.SOFT_FROSTED -> InterfaceStyle.FROSTED
-                                            LiquidGlassMode.BALANCED_BLEND,
-                                            LiquidGlassMode.FULL_WATER_LENS -> InterfaceStyle.GLASS
-                                        }
-                                        updateDisplaySetting(
+                                    var changed = false
+                                    updateDisplaySettingTransform { latest ->
+                                        if (latest.liquidGlassMode == targetMode) {
+                                            latest
+                                        } else {
+                                            changed = true
+                                            val syncedBubble = when (targetMode) {
+                                                LiquidGlassMode.OLED -> InterfaceStyle.OLED
+                                                LiquidGlassMode.SOFT_FROSTED -> InterfaceStyle.FROSTED
+                                                LiquidGlassMode.BALANCED_BLEND,
+                                                LiquidGlassMode.FULL_WATER_LENS -> InterfaceStyle.GLASS
+                                            }
                                             if (latest.linkUiAndBubbleStyle) {
                                                 latest.copy(
                                                     liquidGlassMode = targetMode,
@@ -254,7 +265,10 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                                             } else {
                                                 latest.copy(liquidGlassMode = targetMode)
                                             }
-                                        )
+                                        }
+                                    }
+                                    if (display.liquidGlassMode != targetMode || changed) {
+                                        haptics.perform(HapticPattern.Pop)
                                         val modeLabel = when (targetMode) {
                                             LiquidGlassMode.OLED -> "Pure OLED"
                                             LiquidGlassMode.SOFT_FROSTED -> "Frosted Glass"
@@ -264,7 +278,7 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                                         showShaderRestartToast(modeLabel)
                                     }
                                 },
-                                onUpdate = { updated -> updateDisplaySetting(updated) },
+                                onUpdate = { updated -> vm.updateDisplaySetting(updated) },
                                 onOpenTintDialog = {
                                     haptics.perform(HapticPattern.Pop)
                                     uiTintPickerOpen = true
@@ -274,20 +288,24 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                             DisplaySubPage.BUBBLES -> ChatBubblesSubPage(
                                 display = display,
                                 onSelectMessageStyle = { style ->
-                                    val latest = vm.settings.value.displaySetting
-                                    if (latest.chatMessageStyle != style) {
+                                    if (vm.settings.value.displaySetting.chatMessageStyle != style) {
                                         haptics.perform(HapticPattern.Pop)
-                                        updateDisplaySetting(latest.copy(chatMessageStyle = style))
+                                    }
+                                    updateDisplaySettingTransform { latest ->
+                                        if (latest.chatMessageStyle == style) latest
+                                        else latest.copy(chatMessageStyle = style)
                                     }
                                 },
                                 onSelectBubbleStyle = { style ->
-                                    val latest = vm.settings.value.displaySetting
-                                    if (latest.bubbleInterfaceStyle != style) {
+                                    if (vm.settings.value.displaySetting.bubbleInterfaceStyle != style) {
                                         haptics.perform(HapticPattern.Pop)
-                                        updateDisplaySetting(latest.copy(bubbleInterfaceStyle = style))
+                                    }
+                                    updateDisplaySettingTransform { latest ->
+                                        if (latest.bubbleInterfaceStyle == style) latest
+                                        else latest.copy(bubbleInterfaceStyle = style)
                                     }
                                 },
-                                onUpdate = { updated -> updateDisplaySetting(updated) },
+                                onUpdate = { updated -> vm.updateDisplaySetting(updated) },
                                 onOpenTintDialog = {
                                     haptics.perform(HapticPattern.Pop)
                                     bubbleTintPickerOpen = true
@@ -296,7 +314,7 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
 
                             DisplaySubPage.WALLPAPER -> WallpaperAtmosphereSubPage(
                                 display = display,
-                                onUpdate = { updated -> updateDisplaySetting(updated) },
+                                onUpdate = { updated -> vm.updateDisplaySetting(updated) },
                             )
 
                             DisplaySubPage.MOTION -> ChatLayoutMotionSubPage(
@@ -310,25 +328,23 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                                     if (enabled && !permissionState.allPermissionsGranted) {
                                         permissionState.requestPermissions()
                                     }
-                                    updateDisplaySetting(
-                                        vm.settings.value.displaySetting.copy(
-                                            enableNotificationOnMessageGeneration = enabled,
-                                        )
-                                    )
+                                    updateDisplaySettingTransform { latest ->
+                                        latest.copy(enableNotificationOnMessageGeneration = enabled)
+                                    }
                                 },
                                 onSelectAnimationSpeed = { speed ->
-                                    val latest = vm.settings.value.displaySetting
-                                    if (latest.animationSpeed != speed) {
+                                    if (vm.settings.value.displaySetting.animationSpeed != speed) {
                                         haptics.perform(HapticPattern.Tick)
-                                        updateDisplaySetting(latest.copy(animationSpeed = speed))
+                                    }
+                                    updateDisplaySettingTransform { latest ->
+                                        if (latest.animationSpeed == speed) latest
+                                        else latest.copy(animationSpeed = speed)
                                     }
                                 },
                                 onToggleChatSwitchAnimation = { enabled ->
-                                    updateDisplaySetting(
-                                        vm.settings.value.displaySetting.copy(
-                                            enableChatSwitchAnimation = enabled,
-                                        )
-                                    )
+                                    updateDisplaySettingTransform { latest ->
+                                        latest.copy(enableChatSwitchAnimation = enabled)
+                                    }
                                 },
                             )
                         }
@@ -352,7 +368,7 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
         onDismiss = { uiTintPickerOpen = false },
         initialColor = display.glassTintColor,
         onPick = { picked ->
-            updateDisplaySetting(vm.settings.value.displaySetting.copy(glassTintColor = picked))
+            updateDisplaySettingTransform { it.copy(glassTintColor = picked) }
         },
     )
 
@@ -361,7 +377,7 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
         onDismiss = { bubbleTintPickerOpen = false },
         initialColor = display.chatBubbleTintColor,
         onPick = { picked ->
-            updateDisplaySetting(vm.settings.value.displaySetting.copy(chatBubbleTintColor = picked))
+            updateDisplaySettingTransform { it.copy(chatBubbleTintColor = picked) }
         },
     )
 }

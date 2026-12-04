@@ -530,7 +530,7 @@ fun Modifier.liquidGlassBubbleSurface(
     val alpha = display.chatBubbleAlpha.coerceIn(0f, 1f)
     val tone = 0f
 
-    val bubbleOledMode = display.isBubbleOled || glassMode == LiquidGlassMode.OLED
+    val bubbleOledMode = display.isBubbleOled
     if (bubbleOledMode) {
         return this.oledSurface(
             shape = shape,
@@ -541,7 +541,7 @@ fun Modifier.liquidGlassBubbleSurface(
         )
     }
 
-    val bubbleFrostedMode = display.isBubbleFrosted || (display.liquidGlassMode == LiquidGlassMode.SOFT_FROSTED && glassMode == LiquidGlassMode.SOFT_FROSTED)
+    val bubbleFrostedMode = display.isBubbleFrosted
     if (bubbleFrostedMode) {
         return this.frostedGlassBubbleSurface(
             shape = shape,

@@ -1819,7 +1819,11 @@ private fun UserMessageTurn(
                                     borderWidth = 0.5.dp,
                                     fillColor = bubbleFillColor,
                                     specularBrush = specularBorder ?: LiquidGlassTokens.SpecularBorderSubtle,
-                                    glassMode = effectiveDisplay.liquidGlassMode,
+                                    glassMode = if (effectiveDisplay.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.FULL_WATER_LENS) {
+                                        me.lucid.domchat.data.model.LiquidGlassMode.FULL_WATER_LENS
+                                    } else {
+                                        me.lucid.domchat.data.model.LiquidGlassMode.BALANCED_BLEND
+                                    },
                                 )
                             }
                         }
@@ -2284,7 +2288,11 @@ private fun AssistantMessageTurn(
                             borderWidth = 0.5.dp,
                             fillColor = bubbleFillColor,
                             specularBrush = specularBorder ?: LiquidGlassTokens.SpecularBorderSubtle,
-                            glassMode = effectiveDisplay.liquidGlassMode,
+                            glassMode = if (effectiveDisplay.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.FULL_WATER_LENS) {
+                                me.lucid.domchat.data.model.LiquidGlassMode.FULL_WATER_LENS
+                            } else {
+                                me.lucid.domchat.data.model.LiquidGlassMode.BALANCED_BLEND
+                            },
                         )
                     }
                 }
@@ -2738,7 +2746,11 @@ private fun AssistantMessageTurn(
                             borderWidth = 0.5.dp,
                             fillColor = bubbleFillColor,
                             specularBrush = specularBorder ?: LiquidGlassTokens.SpecularBorderSubtle,
-                            glassMode = effectiveDisplay.liquidGlassMode,
+                            glassMode = if (effectiveDisplay.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.FULL_WATER_LENS) {
+                                me.lucid.domchat.data.model.LiquidGlassMode.FULL_WATER_LENS
+                            } else {
+                                me.lucid.domchat.data.model.LiquidGlassMode.BALANCED_BLEND
+                            },
                         )
                     }
                 }
@@ -3129,7 +3141,11 @@ private fun AssistantThinkingDropdown(
                             borderWidth = 0.5.dp,
                             fillColor = bubbleFillColor,
                             specularBrush = specularBorder ?: LiquidGlassTokens.SpecularBorderSubtle,
-                            glassMode = display.liquidGlassMode,
+                            glassMode = if (display.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.FULL_WATER_LENS) {
+                                me.lucid.domchat.data.model.LiquidGlassMode.FULL_WATER_LENS
+                            } else {
+                                me.lucid.domchat.data.model.LiquidGlassMode.BALANCED_BLEND
+                            },
                         )
                     }
                 }

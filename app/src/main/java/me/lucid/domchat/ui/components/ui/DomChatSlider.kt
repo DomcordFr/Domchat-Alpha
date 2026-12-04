@@ -173,9 +173,6 @@ fun DomChatSlider(
 ) {
     val haptics = rememberPremiumHaptics()
     val displaySetting = me.lucid.domchat.ui.context.LocalDisplaySetting.current
-    val latestIsFrosted by rememberUpdatedState(
-        !displaySetting.liquidGlassMode.isLiquidGlass
-    )
 
     val rangeSpan = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
     val snapThreshold = rangeSpan * 0.032f
@@ -237,16 +234,21 @@ fun DomChatSlider(
         label = "liquid_slider_badge_scale",
     )
 
-    // Throttled calm ambient clock (~30fps at rest in Liquid Glass, paused at rest in Frosted)
+    // Throttled calm ambient clock (~30fps at rest, full refresh rate during interaction)
     var frameTick by remember { mutableLongStateOf(0L) }
+    var lastGoalFraction by remember { mutableFloatStateOf(targetFraction) }
     LaunchedEffect(Unit) {
         var lastNs = 0L
         var lastAmbientDrawNs = 0L
         while (isActive) {
-            var shouldSuspendAtRest = false
             withFrameMillis { nowMs ->
                 val nowNs = nowMs * 1_000_000L
                 val goalFraction = latestTargetFraction
+                if (abs(goalFraction - lastGoalFraction) > 0.015f) {
+                    val jump = abs(goalFraction - lastGoalFraction)
+                    waveAmp = maxOf(waveAmp, (jump * 2.2f).coerceIn(0.25f, 1.0f))
+                    lastGoalFraction = goalFraction
+                }
                 val activeMotion = isDragging ||
                     abs(goalFraction - springFraction) > 0.002f ||
                     abs(springVel) > 0.004f ||
@@ -255,18 +257,13 @@ fun DomChatSlider(
                     abs(badgeTiltDeg) > 0.1f ||
                     snapFlash > 0.03f
 
-                if (!activeMotion && latestIsFrosted) {
-                    shouldSuspendAtRest = true
-                    return@withFrameMillis
-                }
-
                 if (lastNs == 0L) {
                     lastNs = nowNs
                     lastAmbientDrawNs = nowNs
                     return@withFrameMillis
                 }
                 val elapsedNs = nowNs - lastNs
-                // Throttle calm idle loop to ~30fps (33ms) to preserve battery & GPU headroom
+                // Throttle calm idle loop to ~30fps (32ms) to preserve battery & GPU headroom
                 if (!activeMotion && (nowNs - lastAmbientDrawNs) < 32_000_000L) {
                     return@withFrameMillis
                 }
@@ -307,13 +304,6 @@ fun DomChatSlider(
                 }
 
                 frameTick = nowMs
-            }
-            if (shouldSuspendAtRest && isActive) {
-                androidx.compose.runtime.snapshotFlow {
-                    !latestIsFrosted || isDragging || abs(latestTargetFraction - springFraction) > 0.002f
-                }.first { it }
-                lastNs = 0L
-                lastAmbientDrawNs = 0L
             }
         }
     }
@@ -440,6 +430,7 @@ fun DomChatSlider(
 
                                 if (!change.pressed) {
                                     if (!horizontalLocked) {
+                                        waveAmp = maxOf(waveAmp, 0.55f)
                                         emitValueForFraction(change.position.x / w)
                                     }
                                     latestOnValueChangeFinished?.invoke()
@@ -891,21 +882,13 @@ fun LivingLiquidBudgetBar(
     }
 
     val budgetDisplay = me.lucid.domchat.ui.context.LocalDisplaySetting.current
-    val budgetIsFrosted by rememberUpdatedState(
-        !budgetDisplay.liquidGlassMode.isLiquidGlass
-    )
 
     LaunchedEffect(Unit) {
         var lastNs = 0L
         while (isActive) {
-            var shouldSuspendBudget = false
             withFrameMillis { nowMs ->
                 val nowNs = nowMs * 1_000_000L
                 val highSpeed = sloshBoost > 0.04f
-                if (!highSpeed && budgetIsFrosted) {
-                    shouldSuspendBudget = true
-                    return@withFrameMillis
-                }
                 if (lastNs == 0L) {
                     lastNs = nowNs
                     return@withFrameMillis
@@ -928,10 +911,6 @@ fun LivingLiquidBudgetBar(
                 }
 
                 frameTick = nowMs
-            }
-            if (shouldSuspendBudget && isActive) {
-                androidx.compose.runtime.snapshotFlow { !budgetIsFrosted || sloshBoost > 0.04f }.first { it }
-                lastNs = 0L
             }
         }
     }

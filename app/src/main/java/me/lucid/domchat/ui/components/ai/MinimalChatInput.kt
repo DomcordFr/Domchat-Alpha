@@ -895,18 +895,13 @@ fun MinimalChatInput(
                             }
                         },
                         containerColor = Color.Transparent,
-                        border = if (settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.SOFT_FROSTED ||
-                            settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.OLED
-                        ) {
-                            null
-                        } else {
-                            BorderStroke(0.dp, Color.Transparent)
-                        },
+                        border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
                         modifier = Modifier
                             .size(AppSize.ChromePill)
                             .adaptiveGlassSurface(
                                 shape = CircleShape,
-                                specularBrush = LiquidGlassTokens.SpecularBorderBrush,
+                                borderWidth = 0.dp,
+                                specularBrush = LiquidGlassTokens.SpecularBorderSubtle,
                                 isFloatingControl = true,
                             ),
                     ) {

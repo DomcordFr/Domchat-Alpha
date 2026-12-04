@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,6 +42,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
@@ -49,6 +51,8 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -63,6 +67,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -70,13 +75,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -115,9 +127,9 @@ private enum class SurfaceTier(val title: String, val tabLabel: String, val desc
     OLED("Pure OLED", "OLED", "True #000000 black, crisp borders"),
 }
 
-private val DisplayCardShape = RoundedCornerShape(14.dp)
-private val DisplayInnerShape = RoundedCornerShape(10.dp)
-private val DisplayTabThumbShape = RoundedCornerShape(8.dp)
+private val DisplayCardShape = RoundedCornerShape(16.dp)
+private val DisplayInnerShape = RoundedCornerShape(12.dp)
+private val DisplayTabThumbShape = RoundedCornerShape(9.dp)
 
 @Composable
 internal fun DisplayRootHubContent(
@@ -246,177 +258,118 @@ private fun RootLiveThemeStage(
     val bubbleStyle = display.resolvedBubbleStyle
     val bothOled = uiTier == SurfaceTier.OLED && bubbleStyle == InterfaceStyle.OLED
 
-    val uiLabel = when (uiTier) {
-        SurfaceTier.LIQUID -> "Liquid"
-        SurfaceTier.FROSTED -> "Frosted"
-        SurfaceTier.OLED -> "OLED"
-    }
-    val bubbleLabel = when (bubbleStyle) {
-        InterfaceStyle.GLASS -> "Liquid"
-        InterfaceStyle.FROSTED -> "Frosted"
-        InterfaceStyle.OLED -> "OLED"
-    }
-    val modeStatus = if (display.linkUiAndBubbleStyle) uiLabel else "$uiLabel / $bubbleLabel"
+    val effBubbleAlpha = if (display.linkUiAndBubbleStyle) display.glassAlpha else display.chatBubbleAlpha
+    val effBubbleSpecular = if (display.linkUiAndBubbleStyle) display.glassSpecularIntensity else display.bubbleSpecularIntensity
+    val effBubbleTint = if (display.linkUiAndBubbleStyle) display.glassTintColor else display.chatBubbleTintColor
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(212.dp)
+            .height(232.dp)
             .clip(DisplayCardShape)
             .background(Color(0xFF000000))
-            .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, DisplayCardShape)
             .clickable {
                 haptics.perform(HapticPattern.Pop)
                 onTapWallpaper()
             },
     ) {
-        if (!display.globalBackground.isNullOrBlank() && !bothOled) {
-            AsyncImage(
-                model = display.globalBackground,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = display.globalBackgroundDim.coerceIn(0f, 0.95f))),
-            )
-        } else if (!bothOled) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color(0xFF0A0D18),
-                                Color(0xFF100A18),
-                                Color(0xFF000000),
-                            )
-                        )
-                    ),
+        PreviewChatBackdropLayer(
+            globalBackground = display.globalBackground,
+            showBackdrop = !bothOled || display.chatMessageStyle == ChatMessageStyle.TRANSPARENT_BOTTOM_BLUR,
+            dimAlpha = if (display.globalBackground.isNullOrBlank()) 0f else display.globalBackgroundDim.coerceIn(0f, 0.95f),
+            blurDp = display.globalBackgroundBlur,
+            blurMode = display.backgroundBlurMode,
+            fadeHeightFraction = display.globalBackgroundBlurHeightFraction,
+            barGradientDensity = display.barGradientDensity,
+        )
+
+        // Authentic DomChat top bar -> Surface Optics
+        PreviewMiniTopBar(
+            tier = uiTier,
+            alpha = display.glassAlpha,
+            specular = display.glassSpecularIntensity,
+            chromatic = display.chromaticDispersionEnabled,
+            tintColorLong = display.glassTintColor,
+            title = "Seraphina",
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            onClick = {
+                haptics.perform(HapticPattern.Pop)
+                onTapChrome()
+            },
+        )
+
+        // Authentic DomChat message bubbles -> Chat Bubbles
+        Column(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                .padding(top = 12.dp, bottom = 22.dp)
+                .clip(DisplayInnerShape)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {
+                    haptics.perform(HapticPattern.Pop)
+                    onTapBubbles()
+                },
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            PreviewDomChatMessagePair(
+                bubbleStyle = bubbleStyle,
+                messageStyle = display.chatMessageStyle,
+                alpha = effBubbleAlpha,
+                specular = effBubbleSpecular,
+                tintColorLong = effBubbleTint,
+                compact = true,
             )
         }
 
+        // Authentic DomChat bottom composer + caption overlaid cleanly on bottom fade
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color.Transparent,
+                            0.42f to Color(0xCC000000),
+                            1.0f to Color(0xFF000000),
+                        )
+                    )
+                )
+                .padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            // Top bar zone -> Surface Optics
-            PreviewChromeBar(
+            PreviewMiniComposerRow(
                 tier = uiTier,
                 alpha = display.glassAlpha,
                 specular = display.glassSpecularIntensity,
                 chromatic = display.chromaticDispersionEnabled,
+                tintColorLong = display.glassTintColor,
                 onClick = {
                     haptics.perform(HapticPattern.Pop)
                     onTapChrome()
                 },
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(Color(0xFFA5B4FC), Color(0xFFF472B6))
-                                )
-                            )
-                            .border(0.5.dp, Color.White.copy(alpha = 0.45f), CircleShape),
-                    )
-                    Text(
-                        text = "Seraphina",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White,
-                    )
-                }
-                Text(
-                    text = modeStatus,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.70f),
-                )
-            }
-
-            // Bubbles zone -> Chat Bubbles
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(DisplayInnerShape)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) {
-                        haptics.perform(HapticPattern.Pop)
-                        onTapBubbles()
-                    }
-                    .padding(vertical = 2.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                PreviewBubblePill(
-                    text = "\"Every surface shifts together cleanly.\"",
-                    isUser = false,
-                    bubbleStyle = bubbleStyle,
-                    messageStyle = display.chatMessageStyle,
-                    alpha = if (display.linkUiAndBubbleStyle) display.glassAlpha else display.chatBubbleAlpha,
-                    specular = if (display.linkUiAndBubbleStyle) display.glassSpecularIntensity else display.bubbleSpecularIntensity,
-                    modifier = Modifier.align(Alignment.Start),
-                )
-                PreviewBubblePill(
-                    text = "*Tap any part of this preview to customize it.*",
-                    isUser = true,
-                    bubbleStyle = bubbleStyle,
-                    messageStyle = display.chatMessageStyle,
-                    alpha = if (display.linkUiAndBubbleStyle) display.glassAlpha else display.chatBubbleAlpha,
-                    specular = if (display.linkUiAndBubbleStyle) display.glassSpecularIntensity else display.bubbleSpecularIntensity,
-                    modifier = Modifier.align(Alignment.End),
-                )
-            }
-
-            // Composer zone + hint
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                PreviewChromeBar(
-                    tier = uiTier,
-                    alpha = display.glassAlpha,
-                    specular = display.glassSpecularIntensity,
-                    chromatic = display.chromaticDispersionEnabled,
-                    onClick = {
-                        haptics.perform(HapticPattern.Pop)
-                        onTapChrome()
-                    },
-                ) {
-                    Text(
-                        text = "Message Seraphina...",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.65f),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .border(0.5.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(6.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ArrowUpward,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(12.dp),
-                        )
-                    }
-                }
-                Text(
-                    text = "Tap bar, bubbles, or backdrop to edit",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                    color = Color.White.copy(alpha = 0.50f),
-                )
-            }
+            )
+            Text(
+                text = "Tap top bar, bubbles, or backdrop to edit",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                color = Color.White.copy(alpha = 0.48f),
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
         }
+
+        // Crisp subtle border drawn above all inner layers
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, DisplayCardShape),
+        )
     }
 }
 
@@ -428,6 +381,7 @@ internal fun SurfaceOpticsSubPage(
     onOpenTintDialog: () -> Unit,
 ) {
     val activeTier = display.liquidGlassMode.toSurfaceTier()
+    val latestDisplay by rememberUpdatedState(display)
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -439,7 +393,7 @@ internal fun SurfaceOpticsSubPage(
             display = display,
             onTierSelected = { tier ->
                 val targetMode = when (tier) {
-                    SurfaceTier.LIQUID -> if (display.liquidGlassMode == LiquidGlassMode.FULL_WATER_LENS) {
+                    SurfaceTier.LIQUID -> if (latestDisplay.liquidGlassMode == LiquidGlassMode.FULL_WATER_LENS) {
                         LiquidGlassMode.FULL_WATER_LENS
                     } else {
                         LiquidGlassMode.BALANCED_BLEND
@@ -472,7 +426,7 @@ internal fun SurfaceOpticsSubPage(
                         valueText = "${(localGlassAlpha * 100).roundToInt()}%",
                         value = localGlassAlpha,
                         onValueChange = { localGlassAlpha = (it * 100f).roundToInt() / 100f },
-                        onFinished = { onUpdate(display.copy(glassAlpha = localGlassAlpha)) },
+                        onFinished = { onUpdate(latestDisplay.copy(glassAlpha = localGlassAlpha)) },
                     )
 
                     var localGlassBlur by remember(display.glassBlur) {
@@ -485,7 +439,7 @@ internal fun SurfaceOpticsSubPage(
                         valueRange = 0f..100f,
                         isInteger = true,
                         onValueChange = { localGlassBlur = it.roundToInt().toFloat() },
-                        onFinished = { onUpdate(display.copy(glassBlur = localGlassBlur)) },
+                        onFinished = { onUpdate(latestDisplay.copy(glassBlur = localGlassBlur)) },
                     )
 
                     AnimatedVisibility(
@@ -503,7 +457,7 @@ internal fun SurfaceOpticsSubPage(
                                 value = localDepth,
                                 valueRange = 0f..3.0f,
                                 onValueChange = { localDepth = (it * 10f).roundToInt() / 10f },
-                                onFinished = { onUpdate(display.copy(glassDepthScale = localDepth)) },
+                                onFinished = { onUpdate(latestDisplay.copy(glassDepthScale = localDepth)) },
                             )
 
                             var localSpec by remember(display.glassSpecularIntensity) {
@@ -514,7 +468,7 @@ internal fun SurfaceOpticsSubPage(
                                 valueText = "${(localSpec * 100).roundToInt()}%",
                                 value = localSpec,
                                 onValueChange = { localSpec = (it * 100f).roundToInt() / 100f },
-                                onFinished = { onUpdate(display.copy(glassSpecularIntensity = localSpec)) },
+                                onFinished = { onUpdate(latestDisplay.copy(glassSpecularIntensity = localSpec)) },
                             )
                         }
                     }
@@ -536,7 +490,7 @@ internal fun SurfaceOpticsSubPage(
                         valueText = "${(localBarDensity * 100).roundToInt()}%",
                         value = localBarDensity,
                         onValueChange = { localBarDensity = (it * 100f).roundToInt() / 100f },
-                        onFinished = { onUpdate(display.copy(barGradientDensity = localBarDensity)) },
+                        onFinished = { onUpdate(latestDisplay.copy(barGradientDensity = localBarDensity)) },
                     )
 
                     var localBarBlur by remember(display.barGradientBlur) {
@@ -549,7 +503,7 @@ internal fun SurfaceOpticsSubPage(
                         valueRange = 0f..60f,
                         isInteger = true,
                         onValueChange = { localBarBlur = it.roundToInt().toFloat() },
-                        onFinished = { onUpdate(display.copy(barGradientBlur = localBarBlur)) },
+                        onFinished = { onUpdate(latestDisplay.copy(barGradientBlur = localBarBlur)) },
                     )
 
                     AnimatedVisibility(
@@ -578,7 +532,7 @@ internal fun SurfaceOpticsSubPage(
                                 }
                                 HapticSwitch(
                                     checked = display.chromaticDispersionEnabled,
-                                    onCheckedChange = { onUpdate(display.copy(chromaticDispersionEnabled = it)) },
+                                    onCheckedChange = { onUpdate(latestDisplay.copy(chromaticDispersionEnabled = it)) },
                                 )
                             }
                         }
@@ -597,6 +551,7 @@ internal fun ChatBubblesSubPage(
     onUpdate: (DisplaySetting) -> Unit,
     onOpenTintDialog: () -> Unit,
 ) {
+    val latestDisplay by rememberUpdatedState(display)
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -652,7 +607,7 @@ internal fun ChatBubblesSubPage(
                             valueText = "${(localBubbleAlpha * 100).roundToInt()}%",
                             value = localBubbleAlpha,
                             onValueChange = { localBubbleAlpha = (it * 100f).roundToInt() / 100f },
-                            onFinished = { onUpdate(display.copy(chatBubbleAlpha = localBubbleAlpha)) },
+                            onFinished = { onUpdate(latestDisplay.copy(chatBubbleAlpha = localBubbleAlpha)) },
                         )
 
                         var localBubbleBlur by remember(display.chatBubbleBlur) {
@@ -665,7 +620,7 @@ internal fun ChatBubblesSubPage(
                             valueRange = 0f..100f,
                             isInteger = true,
                             onValueChange = { localBubbleBlur = it.roundToInt().toFloat() },
-                            onFinished = { onUpdate(display.copy(chatBubbleBlur = localBubbleBlur)) },
+                            onFinished = { onUpdate(latestDisplay.copy(chatBubbleBlur = localBubbleBlur)) },
                         )
 
                         AnimatedVisibility(
@@ -683,7 +638,7 @@ internal fun ChatBubblesSubPage(
                                     value = localBubbleDepth,
                                     valueRange = 0f..3.0f,
                                     onValueChange = { localBubbleDepth = (it * 10f).roundToInt() / 10f },
-                                    onFinished = { onUpdate(display.copy(bubbleDepthScale = localBubbleDepth)) },
+                                    onFinished = { onUpdate(latestDisplay.copy(bubbleDepthScale = localBubbleDepth)) },
                                 )
 
                                 var localBubbleSpec by remember(display.bubbleSpecularIntensity) {
@@ -694,7 +649,7 @@ internal fun ChatBubblesSubPage(
                                     valueText = "${(localBubbleSpec * 100).roundToInt()}%",
                                     value = localBubbleSpec,
                                     onValueChange = { localBubbleSpec = (it * 100f).roundToInt() / 100f },
-                                    onFinished = { onUpdate(display.copy(bubbleSpecularIntensity = localBubbleSpec)) },
+                                    onFinished = { onUpdate(latestDisplay.copy(bubbleSpecularIntensity = localBubbleSpec)) },
                                 )
                             }
                         }
@@ -755,85 +710,56 @@ internal fun WallpaperAtmosphereSubPage(
             modifier = Modifier
                 .padding(horizontal = 16.dp)
                 .fillMaxWidth()
-                .height(164.dp)
+                .height(188.dp)
                 .clip(DisplayCardShape)
-                .background(Color(0xFF000000))
-                .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, DisplayCardShape),
+                .background(Color(0xFF000000)),
         ) {
-            if (!globalBg.isNullOrBlank()) {
-                AsyncImage(
-                    model = globalBg,
-                    contentDescription = "Global wallpaper preview",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            if (display.backgroundBlurMode == BackgroundBlurMode.BOTTOM_FADE) {
-                                val fadeStart = (1f - localFadeHeight).coerceIn(0f, 0.9f)
-                                Brush.verticalGradient(
-                                    colorStops = arrayOf(
-                                        0f to Color.Black.copy(alpha = (localDim * 0.65f).coerceIn(0f, 0.95f)),
-                                        fadeStart to Color.Black.copy(alpha = (localDim * 0.72f).coerceIn(0f, 0.95f)),
-                                        1f to Color.Black.copy(alpha = (localDim + 0.18f).coerceIn(0f, 0.95f)),
-                                    )
-                                )
-                            } else {
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.Black.copy(alpha = localDim.coerceIn(0f, 0.95f)),
-                                        Color.Black.copy(alpha = localDim.coerceIn(0f, 0.95f)),
-                                    )
-                                )
-                            }
-                        ),
-                )
-                if (localBlur > 0f && display.backgroundBlurMode == BackgroundBlurMode.BOTTOM_FADE) {
-                    val stop = (1f - localFadeHeight).coerceIn(0.05f, 0.92f)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colorStops = arrayOf(
-                                        0f to Color.Transparent,
-                                        stop to Color.Black.copy(alpha = (localBlur / 240f).coerceIn(0f, 0.35f)),
-                                        1f to Color.Black.copy(alpha = (localBlur / 160f).coerceIn(0f, 0.55f)),
-                                    )
-                                )
-                            ),
-                    )
-                }
-            }
+            PreviewChatBackdropLayer(
+                globalBackground = globalBg,
+                showBackdrop = true,
+                dimAlpha = localDim.coerceIn(0f, 0.95f),
+                blurDp = localBlur,
+                blurMode = display.backgroundBlurMode,
+                fadeHeightFraction = localFadeHeight,
+                barGradientDensity = display.barGradientDensity,
+            )
+
+            PreviewMiniTopBar(
+                tier = display.liquidGlassMode.toSurfaceTier(),
+                alpha = display.glassAlpha,
+                specular = display.glassSpecularIntensity,
+                chromatic = display.chromaticDispersionEnabled,
+                tintColorLong = display.glassTintColor,
+                title = "Seraphina",
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                onClick = null,
+            )
 
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(12.dp),
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                PreviewBubblePill(
-                    text = "\"Live dimming & bottom-fade blur preview.\"",
-                    isUser = false,
+                PreviewDomChatMessagePair(
                     bubbleStyle = display.resolvedBubbleStyle,
                     messageStyle = display.chatMessageStyle,
                     alpha = if (display.linkUiAndBubbleStyle) display.glassAlpha else display.chatBubbleAlpha,
                     specular = if (display.linkUiAndBubbleStyle) display.glassSpecularIntensity else display.bubbleSpecularIntensity,
-                    modifier = Modifier.align(Alignment.Start),
-                )
-                PreviewBubblePill(
-                    text = "*Reads effortlessly over custom art.*",
-                    isUser = true,
-                    bubbleStyle = display.resolvedBubbleStyle,
-                    messageStyle = display.chatMessageStyle,
-                    alpha = if (display.linkUiAndBubbleStyle) display.glassAlpha else display.chatBubbleAlpha,
-                    specular = if (display.linkUiAndBubbleStyle) display.glassSpecularIntensity else display.bubbleSpecularIntensity,
-                    modifier = Modifier.align(Alignment.End),
+                    tintColorLong = if (display.linkUiAndBubbleStyle) display.glassTintColor else display.chatBubbleTintColor,
+                    compact = true,
                 )
             }
+
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .border(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle, DisplayCardShape),
+            )
         }
 
         SettingsGroup(title = "") {
@@ -1040,10 +966,20 @@ private fun <T> TabbedPreviewDeck(
     val pagerState = rememberPagerState(initialPage = selectedIndex, pageCount = { options.size })
     val scope = rememberCoroutineScope()
     val haptics = rememberPremiumHaptics()
+    val currentSelectedOption by rememberUpdatedState(selectedOption)
+    val currentOnSelect by rememberUpdatedState(onSelect)
+    var pendingProgrammaticPage by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(selectedIndex) {
-        if (pagerState.currentPage != selectedIndex && !pagerState.isScrollInProgress) {
-            pagerState.animateScrollToPage(selectedIndex)
+        if (pagerState.currentPage != selectedIndex) {
+            pendingProgrammaticPage = selectedIndex
+            try {
+                pagerState.animateScrollToPage(selectedIndex)
+            } finally {
+                if (pendingProgrammaticPage == selectedIndex) {
+                    pendingProgrammaticPage = null
+                }
+            }
         }
     }
 
@@ -1051,9 +987,14 @@ private fun <T> TabbedPreviewDeck(
         snapshotFlow { pagerState.settledPage }
             .distinctUntilChanged()
             .collect { page ->
+                val target = pendingProgrammaticPage
+                if (target != null && target != page) {
+                    return@collect
+                }
+                pendingProgrammaticPage = null
                 val item = options.getOrNull(page) ?: return@collect
-                if (item != selectedOption) {
-                    onSelect(item)
+                if (item != currentSelectedOption) {
+                    currentOnSelect(item)
                 }
             }
     }
@@ -1064,7 +1005,7 @@ private fun <T> TabbedPreviewDeck(
     ) {
         HorizontalPager(
             state = pagerState,
-            contentPadding = PaddingValues(horizontal = 24.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp),
             pageSpacing = 12.dp,
             modifier = Modifier.fillMaxWidth(),
         ) { page ->
@@ -1084,6 +1025,7 @@ private fun <T> TabbedPreviewDeck(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(196.dp)
                     .graphicsLayer {
                         alpha = cardAlpha
                         scaleX = cardScale
@@ -1091,32 +1033,20 @@ private fun <T> TabbedPreviewDeck(
                     }
                     .clip(DisplayCardShape)
                     .background(Color(0xFF000000))
-                    .border(
-                        width = if (isSelected) 1.dp else 0.5.dp,
-                        brush = if (isSelected) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
-                        shape = DisplayCardShape,
-                    )
                     .clickable {
                         haptics.perform(HapticPattern.Pop)
+                        pendingProgrammaticPage = page
                         scope.launch { pagerState.animateScrollToPage(page) }
-                        onSelect(option)
+                        currentOnSelect(option)
                     },
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    // Preview canvas
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(132.dp)
-                            .background(Color(0xFF000000))
-                            .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 28.dp),
-                        content = { previewContent(option) },
-                    )
-                    // Reserve space for overlapped footer below
-                    Spacer(modifier = Modifier.height(34.dp))
-                }
+                // Full-bleed preview canvas extending behind the overlapped top-faded footer
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    content = { previewContent(option) },
+                )
 
-                // Title footer overlapping the preview bottom with top-edge fade
+                // Footer overlapped at the bottom with a tall smooth top-edge dissolve
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -1125,13 +1055,14 @@ private fun <T> TabbedPreviewDeck(
                             Brush.verticalGradient(
                                 colorStops = arrayOf(
                                     0.0f to Color.Transparent,
-                                    0.32f to Color(0xFF000000).copy(alpha = 0.78f),
-                                    0.58f to Color(0xFF000000),
+                                    0.22f to Color(0x88000000),
+                                    0.48f to Color(0xE6000000),
+                                    0.72f to Color(0xFF000000),
                                     1.0f to Color(0xFF000000),
                                 )
                             )
                         )
-                        .padding(start = 14.dp, end = 14.dp, top = 28.dp, bottom = 12.dp),
+                        .padding(start = 14.dp, end = 14.dp, top = 34.dp, bottom = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1173,6 +1104,17 @@ private fun <T> TabbedPreviewDeck(
                         }
                     }
                 }
+
+                // Crisp border drawn over the rounded card outline
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .border(
+                            width = if (isSelected) 1.dp else 0.5.dp,
+                            brush = if (isSelected) LiquidGlassTokens.SpecularBorderBrush else LiquidGlassTokens.SpecularBorderSubtle,
+                            shape = DisplayCardShape,
+                        ),
+                )
             }
         }
 
@@ -1183,8 +1125,9 @@ private fun <T> TabbedPreviewDeck(
             optionLabel = tabLabel,
             onSelect = { item ->
                 val idx = options.indexOf(item).coerceAtLeast(0)
+                pendingProgrammaticPage = idx
                 scope.launch { pagerState.animateScrollToPage(idx) }
-                onSelect(item)
+                currentOnSelect(item)
             },
             modifier = Modifier.padding(horizontal = 16.dp),
         )
@@ -1200,6 +1143,7 @@ private fun MaterialModeDeck(
 ) {
     val effAlpha = if (isBubbleDeck && !display.linkUiAndBubbleStyle) display.chatBubbleAlpha else display.glassAlpha
     val effSpec = if (isBubbleDeck && !display.linkUiAndBubbleStyle) display.bubbleSpecularIntensity else display.glassSpecularIntensity
+    val effTint = if (isBubbleDeck && !display.linkUiAndBubbleStyle) display.chatBubbleTintColor else display.glassTintColor
 
     TabbedPreviewDeck(
         options = SurfaceTier.entries,
@@ -1210,75 +1154,40 @@ private fun MaterialModeDeck(
         onSelect = onTierSelected,
     ) { tier ->
         val showBackdrop = tier != SurfaceTier.OLED
-        if (showBackdrop && !display.globalBackground.isNullOrBlank()) {
-            AsyncImage(
-                model = display.globalBackground,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.44f)),
-            )
-        } else if (showBackdrop) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color(0xFF0D1122),
-                                Color(0xFF150E20),
-                                Color(0xFF000000),
-                            )
-                        )
-                    ),
-            )
-        }
+        PreviewChatBackdropLayer(
+            globalBackground = display.globalBackground,
+            showBackdrop = showBackdrop,
+            dimAlpha = if (display.globalBackground.isNullOrBlank()) 0f else display.globalBackgroundDim.coerceIn(0f, 0.95f),
+            blurDp = display.globalBackgroundBlur,
+            blurMode = display.backgroundBlurMode,
+            fadeHeightFraction = display.globalBackgroundBlurHeightFraction,
+            barGradientDensity = display.barGradientDensity,
+        )
 
         if (!isBubbleDeck) {
             Column(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 58.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                PreviewChromeBar(
+                PreviewMiniTopBar(
                     tier = tier,
                     alpha = effAlpha,
                     specular = effSpec,
                     chromatic = display.chromaticDispersionEnabled,
+                    tintColorLong = effTint,
+                    title = "Seraphina",
                     onClick = null,
-                ) {
-                    Text(
-                        text = "Top & Composer",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White,
-                    )
-                    Text(
-                        text = when (tier) {
-                            SurfaceTier.LIQUID -> "AGSL Shader"
-                            SurfaceTier.FROSTED -> "60fps Blur"
-                            SurfaceTier.OLED -> "#000000"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.72f),
-                    )
-                }
-
-                PreviewChromeBar(
+                )
+                PreviewMiniComposerRow(
                     tier = tier,
                     alpha = effAlpha,
                     specular = effSpec,
                     chromatic = display.chromaticDispersionEnabled,
+                    tintColorLong = effTint,
                     onClick = null,
-                ) {
-                    Text(
-                        text = "Floating sheet & drawer",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.88f),
-                    )
-                }
+                )
             }
         } else {
             val previewInterface = when (tier) {
@@ -1287,26 +1196,18 @@ private fun MaterialModeDeck(
                 SurfaceTier.OLED -> InterfaceStyle.OLED
             }
             Column(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 56.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
             ) {
-                PreviewBubblePill(
-                    text = "\"Step closer...\" she whispered softly.",
-                    isUser = false,
+                PreviewDomChatMessagePair(
                     bubbleStyle = previewInterface,
                     messageStyle = display.chatMessageStyle,
                     alpha = effAlpha,
                     specular = effSpec,
-                    modifier = Modifier.align(Alignment.Start),
-                )
-                PreviewBubblePill(
-                    text = "*I took a breath and stepped forward.*",
-                    isUser = true,
-                    bubbleStyle = previewInterface,
-                    messageStyle = display.chatMessageStyle,
-                    alpha = effAlpha,
-                    specular = effSpec,
-                    modifier = Modifier.align(Alignment.End),
+                    tintColorLong = effTint,
+                    compact = true,
                 )
             }
         }
@@ -1322,6 +1223,7 @@ private fun BubbleStyleDeck(
     val bubbleInterface = display.resolvedBubbleStyle
     val effAlpha = if (display.linkUiAndBubbleStyle) display.glassAlpha else display.chatBubbleAlpha
     val effSpec = if (display.linkUiAndBubbleStyle) display.glassSpecularIntensity else display.bubbleSpecularIntensity
+    val effTint = if (display.linkUiAndBubbleStyle) display.glassTintColor else display.chatBubbleTintColor
 
     TabbedPreviewDeck(
         options = ChatMessageStyle.entries,
@@ -1338,118 +1240,30 @@ private fun BubbleStyleDeck(
         onSelect = onStyleSelected,
     ) { style ->
         val showBackdrop = bubbleInterface != InterfaceStyle.OLED || style == ChatMessageStyle.TRANSPARENT_BOTTOM_BLUR
-        if (showBackdrop && !display.globalBackground.isNullOrBlank()) {
-            AsyncImage(
-                model = display.globalBackground,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.44f)),
-            )
-        } else if (showBackdrop) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color(0xFF0D1122),
-                                Color(0xFF150E20),
-                                Color(0xFF000000),
-                            )
-                        )
-                    ),
-            )
-        }
+        PreviewChatBackdropLayer(
+            globalBackground = display.globalBackground,
+            showBackdrop = showBackdrop,
+            dimAlpha = if (display.globalBackground.isNullOrBlank()) 0f else display.globalBackgroundDim.coerceIn(0f, 0.95f),
+            blurDp = display.globalBackgroundBlur,
+            blurMode = display.backgroundBlurMode,
+            fadeHeightFraction = display.globalBackgroundBlurHeightFraction,
+            barGradientDensity = display.barGradientDensity,
+        )
 
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 56.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
         ) {
-            when (style) {
-                ChatMessageStyle.BUBBLES -> {
-                    PreviewBubblePill(
-                        text = "\"Soft glass frames each reply.\"",
-                        isUser = false,
-                        bubbleStyle = bubbleInterface,
-                        messageStyle = style,
-                        alpha = effAlpha,
-                        specular = effSpec,
-                        modifier = Modifier.align(Alignment.Start),
-                    )
-                    PreviewBubblePill(
-                        text = "*Balanced edge highlight & depth.*",
-                        isUser = true,
-                        bubbleStyle = bubbleInterface,
-                        messageStyle = style,
-                        alpha = effAlpha,
-                        specular = effSpec,
-                        modifier = Modifier.align(Alignment.End),
-                    )
-                }
-
-                ChatMessageStyle.MESSENGER -> {
-                    Row(
-                        modifier = Modifier.align(Alignment.Start),
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(15.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(Color(0xFFA5B4FC), Color(0xFFF472B6))
-                                    )
-                                )
-                                .border(0.5.dp, Color.White.copy(alpha = 0.45f), CircleShape),
-                        )
-                        PreviewBubblePill(
-                            text = "\"Close together, texting style.\"",
-                            isUser = false,
-                            bubbleStyle = bubbleInterface,
-                            messageStyle = style,
-                            alpha = effAlpha,
-                            specular = effSpec,
-                        )
-                    }
-                    PreviewBubblePill(
-                        text = "*Sharp corner tail on sender side.*",
-                        isUser = true,
-                        bubbleStyle = bubbleInterface,
-                        messageStyle = style,
-                        alpha = effAlpha,
-                        specular = effSpec,
-                        modifier = Modifier.align(Alignment.End),
-                    )
-                }
-
-                ChatMessageStyle.TRANSPARENT_BOTTOM_BLUR -> {
-                    PreviewBubblePill(
-                        text = "\"No card border around dialogue.\"",
-                        isUser = false,
-                        bubbleStyle = bubbleInterface,
-                        messageStyle = style,
-                        alpha = effAlpha,
-                        specular = effSpec,
-                        modifier = Modifier.align(Alignment.Start),
-                    )
-                    PreviewBubblePill(
-                        text = "*Pure story immersion over blur.*",
-                        isUser = true,
-                        bubbleStyle = bubbleInterface,
-                        messageStyle = style,
-                        alpha = effAlpha,
-                        specular = effSpec,
-                        modifier = Modifier.align(Alignment.End),
-                    )
-                }
-            }
+            PreviewDomChatMessagePair(
+                bubbleStyle = bubbleInterface,
+                messageStyle = style,
+                alpha = effAlpha,
+                specular = effSpec,
+                tintColorLong = effTint,
+                compact = false,
+            )
         }
     }
 }
@@ -1528,42 +1342,295 @@ private fun <T> PureBlackSegmentedBar(
 }
 
 @Composable
-private fun PreviewChromeBar(
+private fun PreviewChatBackdropLayer(
+    globalBackground: String?,
+    showBackdrop: Boolean,
+    dimAlpha: Float,
+    blurDp: Float,
+    blurMode: BackgroundBlurMode,
+    fadeHeightFraction: Float,
+    barGradientDensity: Float,
+) {
+    if (!showBackdrop) return
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (!globalBackground.isNullOrBlank()) {
+            AsyncImage(
+                model = globalBackground,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color(0xFF0A1020),
+                                0.45f to Color(0xFF150E24),
+                                0.85f to Color(0xFF0A0812),
+                                1.0f to Color(0xFF000000),
+                            )
+                        )
+                    ),
+            )
+        }
+
+        if (blurMode == BackgroundBlurMode.BOTTOM_FADE && !globalBackground.isNullOrBlank()) {
+            val stop = (1f - fadeHeightFraction.coerceIn(0.10f, 1.0f)).coerceIn(0.05f, 0.90f)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color.Black.copy(alpha = (dimAlpha * 0.65f).coerceIn(0f, 0.95f)),
+                                stop to Color.Black.copy(alpha = (dimAlpha * 0.72f + blurDp / 260f).coerceIn(0f, 0.95f)),
+                                1.0f to Color.Black.copy(alpha = (dimAlpha + 0.24f + blurDp / 180f).coerceIn(0f, 0.95f)),
+                            )
+                        )
+                    ),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = dimAlpha.coerceIn(0f, 0.95f))),
+            )
+        }
+
+        val edgeAlpha = (0.55f + barGradientDensity.coerceIn(0f, 1f) * 0.35f).coerceIn(0.35f, 0.92f)
+        // Top fade matching ChatTopFadeOverlay
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(48.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.Black.copy(alpha = edgeAlpha),
+                            Color.Black.copy(alpha = edgeAlpha * 0.42f),
+                            Color.Transparent,
+                        )
+                    )
+                ),
+        )
+        // Bottom fade matching ChatBottomFadeOverlay
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(58.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.Transparent,
+                            Color.Black.copy(alpha = edgeAlpha * 0.45f),
+                            Color.Black.copy(alpha = edgeAlpha),
+                        )
+                    )
+                ),
+        )
+    }
+}
+
+private fun resolvePreviewChromeFill(
+    tier: SurfaceTier,
+    alpha: Float,
+    tintColorLong: Long,
+): Color {
+    if (tier == SurfaceTier.OLED) return Color(0xFF000000)
+    val tintColor = Color(tintColorLong)
+    val baseFill = if (tier == SurfaceTier.FROSTED) {
+        Color.Black.copy(alpha = maxOf(0.45f, alpha.coerceIn(0f, 1f) * 0.75f))
+    } else {
+        Color.Black.copy(alpha = maxOf(0.16f, alpha.coerceIn(0f, 1f) * 0.55f))
+    }
+    return if (tintColorLong != 0L && tintColor.alpha > 0.02f) {
+        lerp(baseFill, tintColor.copy(alpha = 1f), (tintColor.alpha * 0.50f).coerceIn(0f, 0.80f))
+            .copy(alpha = maxOf(baseFill.alpha, tintColor.alpha * 0.85f))
+    } else {
+        baseFill
+    }
+}
+
+private fun resolvePreviewChromeBorder(
+    tier: SurfaceTier,
+    specular: Float,
+    chromatic: Boolean,
+): BorderStroke {
+    if (tier == SurfaceTier.OLED) {
+        return BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle)
+    }
+    if (tier == SurfaceTier.LIQUID && chromatic) {
+        return BorderStroke(
+            0.75.dp,
+            Brush.horizontalGradient(
+                listOf(
+                    Color(0xFF60A5FA).copy(alpha = 0.55f),
+                    Color.White.copy(alpha = 0.40f),
+                    Color(0xFFF472B6).copy(alpha = 0.55f),
+                )
+            ),
+        )
+    }
+    if (tier == SurfaceTier.LIQUID) {
+        val rim = (0.18f + specular.coerceIn(0f, 1f) * 0.28f).coerceIn(0.10f, 0.50f)
+        return BorderStroke(
+            0.65.dp,
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = rim),
+                    Color.White.copy(alpha = rim * 0.28f),
+                    Color.Transparent,
+                )
+            ),
+        )
+    }
+    return BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle)
+}
+
+@Composable
+private fun PreviewMiniTopBar(
     tier: SurfaceTier,
     alpha: Float,
     specular: Float,
     chromatic: Boolean,
+    tintColorLong: Long,
+    title: String,
+    modifier: Modifier = Modifier,
     onClick: (() -> Unit)?,
-    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
 ) {
-    val bgColor = when (tier) {
-        SurfaceTier.OLED -> Color(0xFF000000)
-        SurfaceTier.FROSTED -> Color(0xFF000000).copy(alpha = maxOf(0.45f, alpha * 0.72f))
-        SurfaceTier.LIQUID -> Color(0xFF000000).copy(alpha = maxOf(0.14f, alpha * 0.45f))
-    }
-    val borderBrush = when {
-        tier == SurfaceTier.OLED -> LiquidGlassTokens.SpecularBorderSubtle
-        tier == SurfaceTier.LIQUID && chromatic -> Brush.horizontalGradient(
-            listOf(
-                Color(0xFF60A5FA).copy(alpha = 0.55f),
-                Color.White.copy(alpha = 0.40f),
-                Color(0xFFF472B6).copy(alpha = 0.55f),
-            )
-        )
-        tier == SurfaceTier.LIQUID -> Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = (0.20f + specular * 0.30f).coerceIn(0f, 0.55f)),
-                Color.White.copy(alpha = 0.06f),
-                Color.Transparent,
-            )
-        )
-        else -> LiquidGlassTokens.SpecularBorderSubtle
-    }
+    val pillFill = resolvePreviewChromeFill(tier, alpha, tintColorLong)
+    val pillBorder = resolvePreviewChromeBorder(tier, specular, chromatic)
+    val buttonSize = 26.dp
 
-    Surface(
-        shape = DisplayInnerShape,
-        color = bgColor,
-        border = BorderStroke(if (tier == SurfaceTier.LIQUID) 0.75.dp else 0.5.dp, borderBrush),
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onClick,
+                    )
+                } else {
+                    Modifier
+                }
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Left circular menu pill matching ChatToolbar
+        Surface(
+            shape = CircleShape,
+            color = pillFill,
+            border = pillBorder,
+            modifier = Modifier.size(buttonSize),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Menu,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+        }
+
+        // Centered character title matching ChatToolbar
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                ),
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        // Right mini Context Circle + MoreVert pills matching ChatToolbar
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = pillFill,
+                border = pillBorder,
+                modifier = Modifier.size(buttonSize),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Canvas(modifier = Modifier.size(14.dp)) {
+                        val stroke = Stroke(width = 2.1.dp.toPx(), cap = StrokeCap.Round)
+                        drawArc(
+                            color = Color.White.copy(alpha = 0.20f),
+                            startAngle = -90f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            style = stroke,
+                        )
+                        drawArc(
+                            color = Color.White.copy(alpha = 0.40f),
+                            startAngle = -90f + (1f - 0.14f) * 360f,
+                            sweepAngle = 0.14f * 360f,
+                            useCenter = false,
+                            style = stroke,
+                        )
+                        drawArc(
+                            color = Color(0xFFFFFFFF),
+                            startAngle = -90f,
+                            sweepAngle = 0.34f * 360f,
+                            useCenter = false,
+                            style = stroke,
+                        )
+                    }
+                }
+            }
+            Surface(
+                shape = CircleShape,
+                color = pillFill,
+                border = pillBorder,
+                modifier = Modifier.size(buttonSize),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewMiniComposerRow(
+    tier: SurfaceTier,
+    alpha: Float,
+    specular: Float,
+    chromatic: Boolean,
+    tintColorLong: Long,
+    onClick: (() -> Unit)?,
+) {
+    val pillFill = resolvePreviewChromeFill(tier, alpha, tintColorLong)
+    val capsuleBorder = resolvePreviewChromeBorder(tier, specular, chromatic)
+    val plusBorder = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle)
+    val capsuleShape = RoundedCornerShape(14.dp)
+
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .then(
@@ -1577,76 +1644,310 @@ private fun PreviewChromeBar(
                     Modifier
                 }
             ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(
+        // Plus pill matching DomChatComposerAddButton (subtle border)
+        Surface(
+            shape = CircleShape,
+            color = pillFill,
+            border = plusBorder,
+            modifier = Modifier.size(28.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+        }
+
+        // Composer input capsule + embedded circular send button
+        Surface(
+            shape = capsuleShape,
+            color = pillFill,
+            border = capsuleBorder,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-            content = content,
-        )
+                .weight(1f)
+                .height(28.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 10.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Message Seraphina...",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = Color.White.copy(alpha = 0.56f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(Color.White),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ArrowUpward,
+                        contentDescription = null,
+                        tint = Color(0xFF000000),
+                        modifier = Modifier.size(12.dp),
+                    )
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun PreviewBubblePill(
-    text: String,
+private fun PreviewDomChatMessagePair(
+    bubbleStyle: InterfaceStyle,
+    messageStyle: ChatMessageStyle,
+    alpha: Float,
+    specular: Float,
+    tintColorLong: Long,
+    compact: Boolean,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp),
+    ) {
+        when (messageStyle) {
+            ChatMessageStyle.BUBBLES -> {
+                // Assistant character header row (matches AssistantMessageItem in BUBBLES mode)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.padding(start = 2.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(14.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(Color(0xFFA5B4FC), Color(0xFFF472B6))
+                                )
+                            )
+                            .border(0.5.dp, Color.White.copy(alpha = 0.40f), CircleShape),
+                    )
+                    Text(
+                        text = "Seraphina",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = Color.White.copy(alpha = 0.85f),
+                    )
+                }
+                PreviewRealBubble(
+                    narration = "*She glances toward the rain-streaked glass.*",
+                    dialogue = " \"The glass shifts with the scene.\"",
+                    isUser = false,
+                    bubbleStyle = bubbleStyle,
+                    messageStyle = messageStyle,
+                    alpha = alpha,
+                    specular = specular,
+                    tintColorLong = tintColorLong,
+                    modifier = Modifier.align(Alignment.Start),
+                )
+                PreviewRealBubble(
+                    narration = null,
+                    dialogue = "Show me how each surface feels.",
+                    isUser = true,
+                    bubbleStyle = bubbleStyle,
+                    messageStyle = messageStyle,
+                    alpha = alpha,
+                    specular = specular,
+                    tintColorLong = tintColorLong,
+                    modifier = Modifier.align(Alignment.End),
+                )
+            }
+
+            ChatMessageStyle.MESSENGER -> {
+                Row(
+                    modifier = Modifier.align(Alignment.Start),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(Color(0xFFA5B4FC), Color(0xFFF472B6))
+                                )
+                            )
+                            .border(0.5.dp, Color.White.copy(alpha = 0.40f), CircleShape),
+                    )
+                    PreviewRealBubble(
+                        narration = null,
+                        dialogue = "Compact bubbles with messenger tails.",
+                        isUser = false,
+                        bubbleStyle = bubbleStyle,
+                        messageStyle = messageStyle,
+                        alpha = alpha,
+                        specular = specular,
+                        tintColorLong = tintColorLong,
+                    )
+                }
+                PreviewRealBubble(
+                    narration = null,
+                    dialogue = "Crisp blue replies on the right.",
+                    isUser = true,
+                    bubbleStyle = bubbleStyle,
+                    messageStyle = messageStyle,
+                    alpha = alpha,
+                    specular = specular,
+                    tintColorLong = tintColorLong,
+                    modifier = Modifier.align(Alignment.End),
+                )
+            }
+
+            ChatMessageStyle.TRANSPARENT_BOTTOM_BLUR -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = buildAnnotatedString {
+                            withStyle(
+                                SpanStyle(
+                                    color = Color.White.copy(alpha = 0.68f),
+                                    fontStyle = FontStyle.Italic,
+                                )
+                            ) {
+                                append("*Rain taps softly outside.* ")
+                            }
+                            withStyle(SpanStyle(color = Color.White)) {
+                                append("\"No bubble boxes, pure dialogue over soft fade.\"")
+                            }
+                        },
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.sp,
+                        ),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "Replies blend cleanly into the canvas.",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = Color.White.copy(alpha = 0.80f),
+                        modifier = Modifier.align(Alignment.End),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewRealBubble(
+    narration: String?,
+    dialogue: String,
     isUser: Boolean,
     bubbleStyle: InterfaceStyle,
     messageStyle: ChatMessageStyle,
     alpha: Float,
     specular: Float,
+    tintColorLong: Long,
     modifier: Modifier = Modifier,
 ) {
-    val bubbleShape = when (messageStyle) {
-        ChatMessageStyle.MESSENGER -> RoundedCornerShape(
-            topStart = 12.dp,
-            topEnd = 12.dp,
-            bottomStart = if (isUser) 12.dp else 4.dp,
-            bottomEnd = if (isUser) 4.dp else 12.dp,
+    val isMessenger = messageStyle == ChatMessageStyle.MESSENGER
+    val bubbleShape = when {
+        isMessenger -> RoundedCornerShape(
+            topStart = 13.dp,
+            topEnd = 13.dp,
+            bottomStart = if (isUser) 13.dp else 4.dp,
+            bottomEnd = if (isUser) 4.dp else 13.dp,
         )
-        else -> RoundedCornerShape(12.dp)
+        else -> RoundedCornerShape(16.dp)
     }
-    val isTransparent = messageStyle == ChatMessageStyle.TRANSPARENT_BOTTOM_BLUR
+
+    val tintColor = Color(tintColorLong)
     val bgColor = when {
-        isTransparent -> Color.Transparent
+        isMessenger && isUser -> Color(0xFF0A84FF).copy(alpha = 0.92f)
         bubbleStyle == InterfaceStyle.OLED -> Color(0xFF000000)
-        bubbleStyle == InterfaceStyle.FROSTED -> Color(0xFF000000).copy(alpha = maxOf(0.46f, alpha * 0.75f))
-        else -> Color(0xFF000000).copy(alpha = maxOf(0.22f, alpha))
+        bubbleStyle == InterfaceStyle.FROSTED -> {
+            val base = Color(0xFF000000).copy(alpha = maxOf(0.46f, alpha.coerceIn(0f, 1f) * 0.78f))
+            if (tintColorLong != 0L && tintColor.alpha > 0.02f) {
+                lerp(base, tintColor.copy(alpha = 1f), (tintColor.alpha * 0.55f).coerceIn(0f, 0.80f))
+                    .copy(alpha = maxOf(base.alpha, tintColor.alpha * 0.85f))
+            } else {
+                base
+            }
+        }
+        else -> {
+            val base = Color(0xFF000000).copy(alpha = maxOf(0.18f, alpha.coerceIn(0f, 1f)))
+            if (tintColorLong != 0L && tintColor.alpha > 0.02f) {
+                lerp(base, tintColor.copy(alpha = 1f), (tintColor.alpha * 0.55f).coerceIn(0f, 0.80f))
+                    .copy(alpha = maxOf(base.alpha, tintColor.alpha * 0.85f))
+            } else {
+                base
+            }
+        }
     }
-    val borderStroke = if (isTransparent) {
-        null
-    } else if (bubbleStyle == InterfaceStyle.GLASS && specular > 0f) {
-        BorderStroke(
-            0.5.dp,
+
+    val borderStroke = when {
+        isMessenger && isUser -> null
+        bubbleStyle == InterfaceStyle.OLED -> BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle)
+        bubbleStyle == InterfaceStyle.GLASS && specular > 0f -> BorderStroke(
+            0.55.dp,
             Brush.verticalGradient(
                 listOf(
-                    Color.White.copy(alpha = (0.18f + specular * 0.28f).coerceIn(0f, 0.50f)),
+                    Color.White.copy(alpha = (0.18f + specular.coerceIn(0f, 1f) * 0.28f).coerceIn(0f, 0.50f)),
                     Color.White.copy(alpha = 0.06f),
                     Color.Transparent,
                 )
             ),
         )
-    } else {
-        BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle)
+        else -> BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle)
     }
 
     Surface(
         shape = bubbleShape,
         color = bgColor,
         border = borderStroke,
-        modifier = modifier.widthIn(max = 260.dp),
+        modifier = modifier.widthIn(max = 264.dp),
     ) {
         Text(
-            text = text,
-            style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.5.sp),
-            color = if (isUser && isTransparent) Color.White.copy(alpha = 0.78f) else Color.White,
-            modifier = Modifier.padding(
-                horizontal = if (isTransparent) 4.dp else 10.dp,
-                vertical = if (isTransparent) 2.dp else 6.dp,
+            text = buildAnnotatedString {
+                if (!narration.isNullOrBlank()) {
+                    withStyle(
+                        SpanStyle(
+                            color = Color.White.copy(alpha = 0.68f),
+                            fontStyle = FontStyle.Italic,
+                        )
+                    ) {
+                        append(narration)
+                    }
+                }
+                withStyle(SpanStyle(color = Color.White)) {
+                    append(dialogue)
+                }
+            },
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontSize = 11.5.sp,
+                lineHeight = 15.sp,
             ),
-            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }

@@ -370,10 +370,21 @@ fun ChatDrawerContent(
                 quickActions = {
                     val haptics = rememberPremiumHaptics()
                     val qaGlassFill = if (isDark) Color(0xFFFFFFFF).copy(alpha = 0.08f) else Color.White.copy(alpha = 0.65f)
+                    val quickActionGlassModifier = Modifier.adaptiveGlassSurface(
+                        shape = RoundedCornerShape(12.dp),
+                        borderWidth = 0.dp,
+                        fillColor = if (settings.displaySetting.isUiOled) {
+                            Color(0xFF000000)
+                        } else if (isDark) {
+                            Color.White.copy(alpha = 0.06f)
+                        } else {
+                            Color.White.copy(alpha = 0.30f)
+                        },
+                    )
                     DomChatDrawerQuickActionGroup {
                         DomChatDrawerQuickAction(
                             label = "Home",
-                            modifier = Modifier.liquidGlassSurface(shape = RoundedCornerShape(12.dp), borderWidth = 0.5.dp, fillColor = if (isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.30f)),
+                            modifier = quickActionGlassModifier,
                             containerColor = Color.Transparent,
                             onClick = {
                                 scope.launch {
@@ -403,7 +414,7 @@ fun ChatDrawerContent(
                         )
                         DomChatDrawerQuickAction(
                             label = stringResource(R.string.menu_statistics_title),
-                            modifier = Modifier.liquidGlassSurface(shape = RoundedCornerShape(12.dp), borderWidth = 0.5.dp, fillColor = if (isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.30f)),
+                            modifier = quickActionGlassModifier,
                             containerColor = Color.Transparent,
                             onClick = {
                                 navController.navigate(Screen.Menu)
@@ -419,7 +430,7 @@ fun ChatDrawerContent(
                         if (settings.displaySetting.enableJanitorHub) {
                             DomChatDrawerQuickAction(
                                 label = "JanitorAI Hub",
-                                modifier = Modifier.liquidGlassSurface(shape = RoundedCornerShape(12.dp), borderWidth = 0.5.dp, fillColor = if (isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.30f)),
+                                modifier = quickActionGlassModifier,
                                 containerColor = Color.Transparent,
                                 onClick = {
                                     navController.navigate(Screen.SettingJanitor())
@@ -442,7 +453,7 @@ fun ChatDrawerContent(
                         }
                         DomChatDrawerQuickAction(
                             label = "Character Hub",
-                            modifier = Modifier.liquidGlassSurface(shape = RoundedCornerShape(12.dp), borderWidth = 0.5.dp, fillColor = if (isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.30f)),
+                            modifier = quickActionGlassModifier,
                             containerColor = Color.Transparent,
                             onClick = {
                                 navController.navigate(Screen.CharacterHub)

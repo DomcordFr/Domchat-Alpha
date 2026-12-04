@@ -1799,7 +1799,7 @@ private fun ChatPageContent(
     val configuredContextLimit = effectiveChatModel?.contextCapacityTokens
         ?: (conversation.perChatContextBudget ?: setting.displaySetting.contextBudgetConfig).maxContextTokens
     val contextMeterUsage by produceState<ContextUsageBreakdown?>(
-        initialValue = requestContextUsage?.takeIf { configuredContextLimit <= 0 || it.totalTokens <= configuredContextLimit },
+        initialValue = requestContextUsage?.takeIf { configuredContextLimit <= 0 || it.totalTokens == configuredContextLimit },
         conversation.id,
         conversation.messageNodes.size,
         requestContextUsage,
@@ -1808,15 +1808,31 @@ private fun ChatPageContent(
         effectiveChatModel?.contextCapacityTokens,
         if (isGenerating) 0L else conversation.updateAt.toEpochMilli(),
         currentAssistant.id,
+        currentAssistant.systemPrompt,
+        currentAssistant.scenario,
+        currentAssistant.exampleDialogue,
+        currentAssistant.authorsNote,
+        currentAssistant.smartContextManagement,
+        currentAssistant.maxTokens,
+        currentAssistant.enableMemory,
         debouncedPendingParts,
         isGenerating,
         assistantMemories,
         activePersistenceMode,
         setting.displaySetting.contextBudgetConfig,
-        conversation.perChatContextBudget,
-        conversation.activeChatPresetId,
+        setting.displaySetting.activePersonaId,
+        setting.displaySetting.personas,
+        setting.displaySetting.promptPresets,
+        setting.displaySetting.globalEnabledPromptPresetIds,
         setting.displaySetting.activeChatPresetId,
         setting.displaySetting.chatPresets,
+        setting.lorebooks,
+        setting.skills,
+        conversation.perChatContextBudget,
+        conversation.activeChatPresetId,
+        conversation.enabledModeIds,
+        conversation.enabledLorebookIds,
+        conversation.enabledPromptPresetIds,
     ) {
         if (!showContextSummary) {
             value = null
@@ -2965,6 +2981,8 @@ private fun ChatPageContent(
                             placement = toolbarPlacement,
                             popupScale = popupScale,
                             model = effectiveChatModel,
+                            assistantMaxTokens = currentAssistant.maxTokens,
+                            smartContextManagement = currentAssistant.smartContextManagement,
                             onUpdateModelLimit = { newLimit ->
                                 currentChatModel?.let { model ->
                                     vm.updateModelContextLimit(model.id, newLimit)
@@ -4377,6 +4395,8 @@ private fun ContextUsageOverlay(
     placement: ChatToolbarPlacement,
     popupScale: Float,
     model: Model? = null,
+    assistantMaxTokens: Int? = null,
+    smartContextManagement: Boolean = true,
     onUpdateModelLimit: ((Int?) -> Unit)? = null,
     onDismissRequest: () -> Unit,
 ) {
@@ -4440,6 +4460,8 @@ private fun ContextUsageOverlay(
                 usage = usage,
                 activity = activity,
                 model = model,
+                assistantMaxTokens = assistantMaxTokens,
+                smartContextManagement = smartContextManagement,
                 onUpdateModelLimit = onUpdateModelLimit,
             )
         }
@@ -4576,6 +4598,8 @@ private fun ContextUsagePopupContent(
     usage: ContextUsageBreakdown,
     activity: ContextManagementActivity?,
     model: Model? = null,
+    assistantMaxTokens: Int? = null,
+    smartContextManagement: Boolean = true,
     onUpdateModelLimit: ((Int?) -> Unit)? = null,
 ) {
     val tokenAnimation = spring<Int>(dampingRatio = 0.82f, stiffness = 260f)
@@ -4599,12 +4623,13 @@ private fun ContextUsagePopupContent(
     val isCustomLimitActive = model?.customContextLimitTokens != null ||
         model?.contextLimitSource == me.lucid.ai.provider.ContextLimitSource.MANUAL
 
-    val minSafeFloorTokens = remember(model, usage) {
+    val minSafeFloorTokens = remember(model, usage, assistantMaxTokens) {
         if (model != null) {
             calculateMinSafeFloorTokens(
                 model = model,
                 systemPromptTokens = usage.systemPromptTokens,
                 toolDefinitionTokens = usage.toolDefinitionTokens,
+                requestedOutputTokens = assistantMaxTokens,
             )
         } else {
             1_500
@@ -4650,15 +4675,23 @@ private fun ContextUsagePopupContent(
     val reserveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
 
     val activeBudgetCeiling = if (isEditingLimit) draggedTokens else animatedTotal
-    val liveBudget = if (model != null) {
-        smartInputBudget(model, null, customLimitTokens = activeBudgetCeiling) ?: activeBudgetCeiling
+    val liveBudget = if (smartContextManagement && model != null) {
+        smartInputBudget(model, assistantMaxTokens, customLimitTokens = activeBudgetCeiling) ?: activeBudgetCeiling
     } else {
         activeBudgetCeiling
     }
     val liveReserve = (activeBudgetCeiling - liveBudget).coerceAtLeast(0)
-    val effectiveReserved = if (isEditingLimit) liveReserve else (if (animatedReserved > 0) animatedReserved else liveReserve)
+    val effectiveReserved = if (isEditingLimit) {
+        liveReserve
+    } else if (smartContextManagement) {
+        animatedReserved.coerceAtLeast(0)
+    } else {
+        0
+    }
     val animatedEffectiveReserved by animateIntAsState(effectiveReserved, tokenAnimation, label = "context_effective_reserved")
     val effectiveAvailable = (activeBudgetCeiling - animatedUsed - animatedEffectiveReserved).coerceAtLeast(0)
+    val segmentsSum = segments.sumOf { it.second }.coerceAtLeast(0)
+    val trackAvailable = (activeBudgetCeiling - segmentsSum - animatedEffectiveReserved).coerceAtLeast(0)
     val remainingPercent = if (activeBudgetCeiling <= 0) 100 else
         ((effectiveAvailable.toFloat() / activeBudgetCeiling) * 100).toInt().coerceIn(0, 100)
 
@@ -4793,8 +4826,8 @@ private fun ContextUsagePopupContent(
                                     .background(color),
                             )
                         }
-                        if (effectiveAvailable > 0) {
-                            Spacer(Modifier.weight(effectiveAvailable.toFloat()).fillMaxHeight())
+                        if (trackAvailable > 0) {
+                            Spacer(Modifier.weight(trackAvailable.toFloat()).fillMaxHeight())
                         }
                         if (animatedEffectiveReserved > 0) {
                             Spacer(

@@ -2234,13 +2234,15 @@ class GenerationHandler(
                     }
                 }
                 val lorebookText = activatedEntries.joinToString("\n") { entry -> entry.prompt }
-                val systemPromptText = buildString {
-                    append(assistant.systemPrompt)
-                    if (assistant.learningMode) {
-                        appendLine()
-                        append(settings.learningModePrompt.ifEmpty { DEFAULT_LEARNING_MODE_PROMPT })
-                    }
-                }
+                val systemPromptText = ContextBudgetCalculator.buildAccountingSystemPromptText(
+                    assistant = assistant,
+                    settings = settings,
+                    model = model,
+                    enabledPromptPresetIds = conversationEnabledPromptPresetIds,
+                    activeChatPresetId = conversationActiveChatPresetId,
+                    includeChatPresetBlocks = false,
+                    includeAuthorsNote = false,
+                )
                 ContextTokenEstimator.breakdown(
                     messages = builtMessages,
                     model = model,

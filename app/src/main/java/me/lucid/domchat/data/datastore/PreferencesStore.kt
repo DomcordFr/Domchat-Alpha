@@ -862,6 +862,19 @@ class SettingsStore(
         }
     }
 
+    suspend fun updateDisplaySetting(transform: (DisplaySetting) -> DisplaySetting) = updateMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val current = awaitInitializedSettings("updateDisplaySetting(transform)") ?: return@withContext
+            val nextDisplay = transform(current.displaySetting)
+            if (current.displaySetting != nextDisplay) {
+                dataStore.edit { preferences ->
+                    preferences[DISPLAY_SETTING] = JsonInstant.encodeToString(nextDisplay)
+                }
+                settingsFlow.value = current.copy(displaySetting = nextDisplay)
+            }
+        }
+    }
+
     suspend fun updateRecentlyUsedAssistants(assistants: List<Uuid>) = updateMutex.withLock {
         withContext(Dispatchers.IO) {
             val current = awaitInitializedSettings("updateRecentlyUsedAssistants") ?: return@withContext
