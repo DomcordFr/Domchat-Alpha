@@ -85,6 +85,7 @@ import me.lucid.domchat.Screen
 import me.lucid.domchat.data.datastore.Settings
 import me.lucid.domchat.data.datastore.getAssistantById
 import me.lucid.domchat.data.datastore.getCurrentAssistant
+import me.lucid.domchat.data.datastore.isUiOled
 import me.lucid.domchat.data.model.Avatar
 import me.lucid.domchat.data.model.Conversation
 import me.lucid.domchat.ui.components.dialog.UniversalDestructiveConfirmDialog

@@ -4995,7 +4995,7 @@ private fun ContextUsagePopupContent(
                 }
                 msg.usage?.let { u ->
                     totalRecordedPrompt += u.promptTokens
-                    totalRecordedOutput += u.generationTokens
+                    totalRecordedOutput += u.completionTokens
                 }
             }
             val summarizedTurns = if (!conversation?.contextSummary.isNullOrBlank() && (conversation?.contextSummaryUpToIndex ?: -1) >= 0) {
