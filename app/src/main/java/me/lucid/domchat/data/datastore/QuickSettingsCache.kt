@@ -85,6 +85,13 @@ class QuickSettingsCache(context: Context) {
         }
     }
     
+    fun resetAssistantToDefault() {
+        lastCachedAssistantId = DEFAULT_ASSISTANT_ID
+        prefs.edit {
+            putString(KEY_ASSISTANT_ID, DEFAULT_ASSISTANT_ID.toString())
+        }
+    }
+
     /**
      * Create a Settings object with cached values merged into defaults.
      * This provides a better initial state than dummy() while DataStore loads.

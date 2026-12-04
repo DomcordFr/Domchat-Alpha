@@ -33,6 +33,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -686,6 +687,37 @@ fun Modifier.liquidGlassBubbleSurface(
  * @param fillColor opaque surface fill painted beneath the blur.
  * @param shadowElevation drop shadow elevation in dp.
  */
+private fun resolveFrostedContainerColor(
+    fillColor: Color,
+    tonedColor: Color,
+    effectiveAlpha: Float,
+    tintColor: Color,
+): Color {
+    // Cards designed for Liquid Glass often pass a subtle white sheen (e.g. White @ 5-8%) that
+    // looks dark under AGSL backdrop refraction + black tint, but turns bright milky white if
+    // blended via RGB lerp or passed into HazeMaterials.ultraThin. Treat subtle white sheen fills
+    // as following the dark frosted tone/alpha instead of painting white.
+    val isSubtleWhiteSheen = fillColor != Color.Transparent &&
+        fillColor != Color.Unspecified &&
+        fillColor.red >= 0.85f &&
+        fillColor.green >= 0.85f &&
+        fillColor.blue >= 0.85f &&
+        fillColor.alpha <= 0.16f
+
+    val baseFill = when {
+        isSubtleWhiteSheen -> if (effectiveAlpha <= 0.02f) Color.Transparent else tonedColor.copy(alpha = effectiveAlpha)
+        fillColor != Color.Transparent && fillColor != Color.Unspecified -> fillColor
+        effectiveAlpha <= 0.02f -> Color.Transparent
+        else -> tonedColor.copy(alpha = effectiveAlpha)
+    }
+
+    return when {
+        tintColor != Color.Transparent && tintColor.alpha > 0.02f && baseFill == Color.Transparent -> tintColor
+        tintColor != Color.Transparent && tintColor.alpha > 0.02f -> tintColor.compositeOver(baseFill)
+        else -> baseFill
+    }
+}
+
 @Composable
 fun Modifier.frostedGlassSurface(
     shape: Shape = LiquidGlassTokens.CardShape,
@@ -702,21 +734,13 @@ fun Modifier.frostedGlassSurface(
     val specular = display.glassSpecularIntensity.coerceIn(0f, 1f)
 
     val tonedColor = androidx.compose.ui.graphics.lerp(Color.Black, Color.White, effectiveTone)
-    val baseFill = when {
-        fillColor != Color.Transparent && fillColor != Color.Unspecified -> fillColor
-        effectiveAlpha <= 0.02f -> Color.Transparent
-        else -> tonedColor.copy(alpha = effectiveAlpha)
-    }
     val tintColor = Color(display.glassTintColor)
-    val containerColor = when {
-        tintColor != Color.Transparent && tintColor.alpha > 0.02f && baseFill == Color.Transparent -> tintColor
-        tintColor != Color.Transparent && tintColor.alpha > 0.02f -> androidx.compose.ui.graphics.lerp(
-            baseFill,
-            tintColor.copy(alpha = 1f),
-            (tintColor.alpha * 0.65f).coerceIn(0f, 0.85f)
-        ).copy(alpha = maxOf(baseFill.alpha, tintColor.alpha))
-        else -> baseFill
-    }
+    val containerColor = resolveFrostedContainerColor(
+        fillColor = fillColor,
+        tonedColor = tonedColor,
+        effectiveAlpha = effectiveAlpha,
+        tintColor = tintColor,
+    )
 
     var m: Modifier = this
 
@@ -766,26 +790,18 @@ fun Modifier.frostedGlassBubbleSurface(
     val specular = display.bubbleSpecularIntensity.coerceIn(0f, 1f)
 
     val tonedColor = androidx.compose.ui.graphics.lerp(Color.Black, Color.White, effectiveTone)
-    val baseFill = when {
-        fillColor != Color.Transparent && fillColor != Color.Unspecified -> fillColor
-        effectiveAlpha <= 0.02f -> Color.Transparent
-        else -> tonedColor.copy(alpha = effectiveAlpha)
-    }
     val tintColor = if (display.chatBubbleTintColor != 0L) {
         Color(display.chatBubbleTintColor)
     } else if (display.chatBubbleTintAmount > 0.02f) {
         Color.hsv(display.chatBubbleTintHue.coerceIn(0f, 360f), 0.75f, 1.0f)
             .copy(alpha = (display.chatBubbleTintAmount * 0.40f).coerceIn(0f, 1f))
     } else Color.Transparent
-    val containerColor = when {
-        tintColor != Color.Transparent && tintColor.alpha > 0.02f && baseFill == Color.Transparent -> tintColor
-        tintColor != Color.Transparent && tintColor.alpha > 0.02f -> androidx.compose.ui.graphics.lerp(
-            baseFill,
-            tintColor.copy(alpha = 1f),
-            (tintColor.alpha * 0.65f).coerceIn(0f, 0.85f)
-        ).copy(alpha = maxOf(baseFill.alpha, tintColor.alpha))
-        else -> baseFill
-    }
+    val containerColor = resolveFrostedContainerColor(
+        fillColor = fillColor,
+        tonedColor = tonedColor,
+        effectiveAlpha = effectiveAlpha,
+        tintColor = tintColor,
+    )
 
     var m: Modifier = this
 

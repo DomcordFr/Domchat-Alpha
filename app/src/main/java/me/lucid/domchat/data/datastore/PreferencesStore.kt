@@ -165,6 +165,8 @@ class SettingsStore(
 
     private val dataStore = context.settingsStore
     private val updateMutex = Mutex()
+    @Volatile
+    private var pendingColdStartDefaultAssistant = false
 
     // One-time migration flags
     private var hasPersistedLegacyModeMigration = false
@@ -233,7 +235,11 @@ class SettingsStore(
                     ocrThinkingBudget = preferences[OCR_THINKING_BUDGET] ?: 0,
                     ocrPrompt = preferences[OCR_PROMPT] ?: DEFAULT_OCR_PROMPT,
                     embeddingModelId = decodeUuidOrNull(preferences[EMBEDDING_MODEL]) ?: Uuid.random(),
-                    assistantId = decodeUuid(preferences[SELECT_ASSISTANT], DEFAULT_ASSISTANT_ID),
+                    assistantId = if (pendingColdStartDefaultAssistant) {
+                        DEFAULT_ASSISTANT_ID
+                    } else {
+                        decodeUuid(preferences[SELECT_ASSISTANT], DEFAULT_ASSISTANT_ID)
+                    },
                     assistantTags = decodePreferenceList(preferences[ASSISTANT_TAGS]) ?: emptyList(),
                     providerTags = decodePreferenceList(preferences[PROVIDER_TAGS]) ?: emptyList(),
                     providers = run {
@@ -887,6 +893,15 @@ class SettingsStore(
         }
     }
 
+    fun primeColdStartDefaultAssistant() {
+        pendingColdStartDefaultAssistant = true
+        quickCache.resetAssistantToDefault()
+        val current = settingsFlow.value
+        if (current.assistantId != DEFAULT_ASSISTANT_ID) {
+            settingsFlow.value = current.copy(assistantId = DEFAULT_ASSISTANT_ID)
+        }
+    }
+
     suspend fun updateAssistant(assistantId: Uuid) = updateMutex.withLock {
         withContext(Dispatchers.IO) {
             val current = awaitInitializedSettings("updateAssistant") ?: return@withContext
@@ -910,6 +925,7 @@ class SettingsStore(
                     preferences[RECENTLY_USED_ASSISTANTS] = JsonInstant.encodeToString(updatedRecentlyUsed)
                 }
             }
+            pendingColdStartDefaultAssistant = false
 
             // Always update in-memory state after successful persistence (including DEFAULT_ASSISTANT_ID)
             settingsFlow.value = current.copy(
