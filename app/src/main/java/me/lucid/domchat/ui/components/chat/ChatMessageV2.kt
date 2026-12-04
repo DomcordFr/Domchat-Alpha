@@ -13,6 +13,7 @@ import me.lucid.domchat.ui.theme.frostedGlassBubbleSurface
 import me.lucid.domchat.ui.theme.liquidGlassSurface
 import me.lucid.domchat.ui.theme.liquidGlassBubbleSurface
 import me.lucid.domchat.ui.theme.liquidInteractiveGlass
+import me.lucid.domchat.ui.theme.oledSurface
 import me.lucid.domchat.utils.safeDrawableResId
 import androidx.compose.ui.text.style.TextOverflow
 import android.content.Context

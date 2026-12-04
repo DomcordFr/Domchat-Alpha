@@ -78,12 +78,7 @@ fun ApplyDialogWindowBlur(
     val view = LocalView.current
     val display = LocalDisplaySetting.current
     if (display.isUiOled) {
-        val base = if (shape != null) this.clip(shape) else this
-        return if (containerColor != Color.Unspecified && containerColor != Color.Transparent && containerColor.alpha > 0.02f) {
-            base.background(Color(0xFF000000), shape ?: androidx.compose.ui.graphics.RectangleShape)
-        } else {
-            base
-        }
+        return
     }
     val glassAlpha = display.glassAlpha.coerceIn(0f, 1f)
     if (glassAlpha <= 0.02f) {
