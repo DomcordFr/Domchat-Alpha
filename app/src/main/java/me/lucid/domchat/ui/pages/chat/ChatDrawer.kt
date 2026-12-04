@@ -371,17 +371,20 @@ fun ChatDrawerContent(
                 quickActions = {
                     val haptics = rememberPremiumHaptics()
                     val qaGlassFill = if (isDark) Color(0xFFFFFFFF).copy(alpha = 0.08f) else Color.White.copy(alpha = 0.65f)
-                    val quickActionGlassModifier = Modifier.adaptiveGlassSurface(
-                        shape = RoundedCornerShape(12.dp),
-                        borderWidth = 0.dp,
-                        fillColor = if (settings.displaySetting.isUiOled) {
-                            Color(0xFF000000)
-                        } else if (isDark) {
-                            Color.White.copy(alpha = 0.06f)
-                        } else {
-                            Color.White.copy(alpha = 0.30f)
-                        },
-                    )
+                    val quickActionGlassModifier = if (settings.displaySetting.isUiOled) {
+                        Modifier.adaptiveGlassSurface(
+                            shape = RoundedCornerShape(12.dp),
+                            borderWidth = 0.dp,
+                            fillColor = Color(0xFF000000),
+                        )
+                    } else {
+                        Modifier.liquidGlassSurface(
+                            shape = RoundedCornerShape(12.dp),
+                            borderWidth = 0.5.dp,
+                            specularBrush = LiquidGlassTokens.SpecularBorderBrush,
+                            fillColor = if (isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.30f),
+                        )
+                    }
                     DomChatDrawerQuickActionGroup {
                         DomChatDrawerQuickAction(
                             label = "Home",

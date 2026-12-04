@@ -878,6 +878,7 @@ fun MinimalChatInput(
             DomChatComposerRow {
                 // Plus button - 48dp pill button
                 if (!isQuestionnaireActive && !isToolApprovalActive) {
+                    val isPlusOled = settings.displaySetting.liquidGlassMode == me.lucid.domchat.data.model.LiquidGlassMode.OLED
                     DomChatComposerAddButton(
                         onLongClick = {
                             if (!sttRecording && !sttFinalizing && hasSelectedSttProvider) {
@@ -895,13 +896,17 @@ fun MinimalChatInput(
                             }
                         },
                         containerColor = Color.Transparent,
-                        border = BorderStroke(0.5.dp, LiquidGlassTokens.SpecularBorderSubtle),
+                        border = BorderStroke(0.dp, Color.Transparent),
                         modifier = Modifier
                             .size(AppSize.ChromePill)
                             .adaptiveGlassSurface(
                                 shape = CircleShape,
-                                borderWidth = 0.dp,
-                                specularBrush = LiquidGlassTokens.SpecularBorderSubtle,
+                                borderWidth = 0.5.dp,
+                                specularBrush = if (isPlusOled) {
+                                    LiquidGlassTokens.SpecularBorderSubtle
+                                } else {
+                                    LiquidGlassTokens.SpecularBorderBrush
+                                },
                                 isFloatingControl = true,
                             ),
                     ) {
