@@ -1979,6 +1979,7 @@ fun MinimalChatInput(
         }
 
         val styleDefs = listOf(
+            Triple("Plain Text", "plain", "#E5E5EA"),
             Triple("Quote", "\"", "#808080"),
             Triple("Italic", "*", "#A0A0A0"),
             Triple("Code", "`", "#7EC8E3"),
@@ -2039,7 +2040,8 @@ fun MinimalChatInput(
                 // Compact accordion cards
                 styleDefs.forEachIndexed { idx, (label, pattern, defaultHex) ->
                     val isExpanded = expandedIndex == idx
-                    val effectivePattern = if (idx == 3) customSymbols.ifBlank { "**" } else pattern
+                    val isCustomRule = label == "Custom"
+                    val effectivePattern = if (isCustomRule) customSymbols.ifBlank { "**" } else pattern
                     val activeRule = currentRules.find { it.pattern == effectivePattern }
                     val savedHex = (activeRule?.colorHex ?: defaultHex).uppercase()
                     val (savedR, savedG, savedB) = parseRgb(savedHex)
@@ -2117,7 +2119,11 @@ fun MinimalChatInput(
                                         color = if (isExpanded) MaterialTheme.colorScheme.primary else Color.White
                                     )
                                     Text(
-                                        text = if (idx == 3) "Symbol: $effectivePattern" else "Syntax: $pattern",
+                                        text = when {
+                                            isCustomRule -> "Symbol: $effectivePattern"
+                                            pattern == "plain" -> "Normal body text"
+                                            else -> "Syntax: $pattern"
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = Color.White.copy(alpha = 0.55f)
                                     )
@@ -2154,17 +2160,17 @@ fun MinimalChatInput(
                                     modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
                                 )
 
-                                if (idx == 3) {
+                                if (isCustomRule) {
                                     OutlinedTextField(
                                         value = customSymbols,
                                         onValueChange = { newSym ->
                                             val oldSym = customSymbols
                                             customSymbols = newSym
-                                            if (newSym.isNotBlank() && newSym !in listOf("\"", "*", "`")) {
+                                            if (newSym.isNotBlank() && newSym !in listOf("\"", "*", "`", "plain")) {
                                                 scope.launch {
                                                     settingsStore.update { cur ->
                                                         val list = cur.displaySetting.rpStyleRules.toMutableList()
-                                                        val existingIdx = list.indexOfFirst { it.pattern == oldSym && it.pattern !in listOf("\"", "*", "`") }
+                                                        val existingIdx = list.indexOfFirst { it.pattern == oldSym && it.pattern !in listOf("\"", "*", "`", "plain") }
                                                         if (existingIdx >= 0) {
                                                             list[existingIdx] = list[existingIdx].copy(pattern = newSym, enabled = true)
                                                         } else {

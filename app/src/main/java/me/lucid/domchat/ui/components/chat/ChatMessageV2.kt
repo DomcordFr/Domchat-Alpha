@@ -265,55 +265,74 @@ private fun rememberFormattedMessageText(
     assistant: me.lucid.domchat.data.model.Assistant?,
     userNickname: String,
     scope: me.lucid.domchat.data.model.AssistantAffectScope,
-    isStreaming: Boolean
+    isStreaming: Boolean,
+    conversationActiveChatPresetId: String? = null,
+    depth: Int? = null,
+    targetPlacementOverride: Int? = null,
 ): String {
     val displaySetting = LocalDisplaySetting.current
-    val activeRegexRules = remember(displaySetting.globalRegexes, displaySetting.chatPresets, displaySetting.activeChatPresetId) {
-        displaySetting.getActiveRegexRules()
+    val activeRegexRules = remember(
+        displaySetting.globalRegexes,
+        displaySetting.chatPresets,
+        displaySetting.activeChatPresetId,
+        conversationActiveChatPresetId,
+    ) {
+        me.lucid.domchat.data.ai.RoleplayPromptAssembler.seedGlobalVariablesFromPreset(
+            displaySetting.getActiveChatPreset(conversationActiveChatPresetId)
+        )
+        displaySetting.getActiveRegexRules(conversationActiveChatPresetId)
     }
-    val placementCode = if (scope == me.lucid.domchat.data.model.AssistantAffectScope.USER) {
+    val placementCode = targetPlacementOverride ?: if (scope == me.lucid.domchat.data.model.AssistantAffectScope.USER) {
         me.lucid.domchat.data.model.PresetRegexRule.PLACEMENT_USER_INPUT
     } else {
         me.lucid.domchat.data.model.PresetRegexRule.PLACEMENT_AI_OUTPUT
     }
+    val hasDepthRules = remember(activeRegexRules) {
+        activeRegexRules.any { it.enabled && it.markdownOnly && (it.minDepth != null || it.maxDepth != null) }
+    }
+    val effectiveDepthKey = if (hasDepthRules) depth else null
+
+    fun formatPipeline(input: String): String {
+        val afterPersonaAndAssistant = input.trimStart()
+            .replacePersonaPlaceholders(
+                assistant = assistant,
+                userNickname = userNickname,
+            )
+            .replaceRegexes(
+                assistant = assistant,
+                scope = scope,
+                visual = true,
+                userNickname = userNickname,
+            )
+        val afterStRegex = me.lucid.domchat.utils.SillyTavernRegexCodec.applyRegexRules(
+            text = afterPersonaAndAssistant,
+            rules = activeRegexRules,
+            targetPlacement = placementCode,
+            stage = me.lucid.domchat.utils.RegexApplyStage.DISPLAY,
+            depth = depth,
+            charName = assistant?.effectiveChatName.orEmpty(),
+            userName = userNickname,
+        )
+        return if (me.lucid.domchat.ui.components.richtext.RichHtmlDetector.isRichStyledHtmlBlock(afterStRegex)) {
+            afterStRegex
+        } else {
+            formatRoleplayTextWithCdnImages(cleanHtmlImgToMarkdown(afterStRegex))
+        }
+    }
 
     if (!isStreaming) {
-        val assistantKey = remember(assistant, scope, activeRegexRules) {
+        val assistantKey = remember(assistant, scope, activeRegexRules, placementCode, effectiveDepthKey) {
             val globalSig = activeRegexRules.hashCode()
             if (assistant == null) {
-                "null:$globalSig"
+                "null:$globalSig:$placementCode:${effectiveDepthKey ?: -1}"
             } else {
                 val regexSig = assistant.regexes.hashCode()
-                "${assistant.id}:${assistant.effectiveChatName}:$regexSig:$globalSig"
+                "${assistant.id}:${assistant.effectiveChatName}:$regexSig:$globalSig:$placementCode:${effectiveDepthKey ?: -1}"
             }
         }
         return remember(rawText, assistantKey, userNickname, scope) {
-            val cacheKey = "${scope.ordinal}:${userNickname.hashCode()}:${assistantKey.hashCode()}:${rawText.length}:${rawText.hashCode()}:$rawText"
-            rpFormattedTextCache.get(cacheKey) ?: run {
-                val baseFormatted = formatRoleplayTextWithCdnImages(
-                    cleanHtmlImgToMarkdown(
-                        rawText.trimStart()
-                            .replacePersonaPlaceholders(
-                                assistant = assistant,
-                                userNickname = userNickname,
-                            )
-                            .replaceRegexes(
-                                assistant = assistant,
-                                scope = scope,
-                                visual = true,
-                                userNickname = userNickname,
-                            )
-                    )
-                )
-                me.lucid.domchat.utils.SillyTavernRegexCodec.applyRegexRules(
-                    text = baseFormatted,
-                    rules = activeRegexRules,
-                    targetPlacement = placementCode,
-                    stage = me.lucid.domchat.utils.RegexApplyStage.DISPLAY,
-                    charName = assistant?.effectiveChatName.orEmpty(),
-                    userName = userNickname,
-                )
-            }.also { formatted ->
+            val cacheKey = "${scope.ordinal}:${placementCode}:${effectiveDepthKey ?: -1}:${userNickname.hashCode()}:${assistantKey.hashCode()}:${rawText.length}:${rawText.hashCode()}:$rawText"
+            rpFormattedTextCache.get(cacheKey) ?: formatPipeline(rawText).also { formatted ->
                 if (cacheKey.length <= 16_384) {
                     rpFormattedTextCache.put(cacheKey, formatted)
                 }
@@ -347,31 +366,11 @@ private fun rememberFormattedMessageText(
         userNickname,
         scope,
         activeRegexRules,
+        placementCode,
+        effectiveDepthKey,
     ) {
         val formatted = withContext(Dispatchers.Default) {
-            val baseFormatted = formatRoleplayTextWithCdnImages(
-                cleanHtmlImgToMarkdown(
-                    rawText.trimStart()
-                        .replacePersonaPlaceholders(
-                            assistant = assistant,
-                            userNickname = userNickname,
-                        )
-                        .replaceRegexes(
-                            assistant = assistant,
-                            scope = scope,
-                            visual = true,
-                            userNickname = userNickname,
-                        )
-                )
-            )
-            me.lucid.domchat.utils.SillyTavernRegexCodec.applyRegexRules(
-                text = baseFormatted,
-                rules = activeRegexRules,
-                targetPlacement = placementCode,
-                stage = me.lucid.domchat.utils.RegexApplyStage.DISPLAY,
-                charName = assistant?.effectiveChatName.orEmpty(),
-                userName = userNickname,
-            )
+            formatPipeline(rawText)
         }
         value = formatted
     }.value
@@ -1336,6 +1335,8 @@ fun ChatMessageTurn(
     loading: Boolean = false,
     model: Model? = null,
     assistant: Assistant? = null,
+    conversationActiveChatPresetId: String? = null,
+    turnDepth: Int? = null,
     onFork: (MessageNode) -> Unit = {},
     onRegenerate: (MessageNode) -> Unit = {},
     onEdit: (MessageNode) -> Unit = {},
@@ -1438,6 +1439,8 @@ fun ChatMessageTurn(
                     group = group,
                     node = actionTargetNode,
                     assistant = assistant,
+                    conversationActiveChatPresetId = conversationActiveChatPresetId,
+                    turnDepth = turnDepth,
                     maxWidth = maxBubbleWidth,
                     showToolbar = showUserToolbar,
                     onToggleToolbar = { showUserToolbar = !showUserToolbar },
@@ -1457,6 +1460,8 @@ fun ChatMessageTurn(
                 AssistantMessageTurn(
                     group = group,
                     assistant = assistant,
+                    conversationActiveChatPresetId = conversationActiveChatPresetId,
+                    turnDepth = turnDepth,
                     model = model,
                     activityState = activityState,
                     loading = loading && isLastTurn,
@@ -1585,6 +1590,8 @@ private fun UserMessageTurn(
     group: MessageTurnGroup,
     node: MessageNode,
     assistant: Assistant?,
+    conversationActiveChatPresetId: String?,
+    turnDepth: Int?,
     maxWidth: androidx.compose.ui.unit.Dp,
     showToolbar: Boolean,
     onToggleToolbar: () -> Unit,
@@ -1842,7 +1849,9 @@ private fun UserMessageTurn(
                             assistant = assistant,
                             userNickname = userNickname,
                             scope = AssistantAffectScope.USER,
-                            isStreaming = isRevealing
+                            isStreaming = isRevealing,
+                            conversationActiveChatPresetId = conversationActiveChatPresetId,
+                            depth = turnDepth,
                         )
                         MarkdownBlock(
                             workspaceId = assistant?.workspaceId?.toString(),
@@ -2035,6 +2044,8 @@ private fun UserMessageTurn(
 private fun AssistantMessageTurn(
     group: MessageTurnGroup,
     assistant: Assistant?,
+    conversationActiveChatPresetId: String?,
+    turnDepth: Int?,
     model: Model?,
     activityState: ActivityState,
     loading: Boolean,
@@ -2330,6 +2341,8 @@ private fun AssistantMessageTurn(
                             userNickname = userNickname,
                             scope = AssistantAffectScope.ASSISTANT,
                             isStreaming = isStreaming,
+                            conversationActiveChatPresetId = conversationActiveChatPresetId,
+                            depth = turnDepth,
                         )
                         Box(
                             modifier = Modifier.smoothExpandingHeight(enabled = chatAnimationsEnabled)
@@ -2383,6 +2396,9 @@ private fun AssistantMessageTurn(
                         reasoningParts = reasoningParts,
                         maxWidth = maxWidth,
                         isStreaming = isReasoningActive,
+                        assistant = assistant,
+                        conversationActiveChatPresetId = conversationActiveChatPresetId,
+                        turnDepth = turnDepth,
                     )
                 }
 
@@ -2405,6 +2421,8 @@ private fun AssistantMessageTurn(
                             userNickname = userNickname,
                             scope = AssistantAffectScope.ASSISTANT,
                             isStreaming = isStreaming,
+                            conversationActiveChatPresetId = conversationActiveChatPresetId,
+                            depth = turnDepth,
                         )
                         MarkdownBlock(
                             workspaceId = assistant?.workspaceId?.toString(),
@@ -2796,6 +2814,8 @@ private fun AssistantMessageTurn(
                                         userNickname = userNickname,
                                         scope = AssistantAffectScope.ASSISTANT,
                                         isStreaming = isPartStreaming,
+                                        conversationActiveChatPresetId = conversationActiveChatPresetId,
+                                        depth = turnDepth,
                                     )
                                     MarkdownBlock(
                                         workspaceId = assistant?.workspaceId?.toString(),
@@ -3016,12 +3036,26 @@ private fun AssistantThinkingDropdown(
     reasoningParts: List<UIMessagePart.Reasoning>,
     maxWidth: androidx.compose.ui.unit.Dp,
     isStreaming: Boolean = false,
+    assistant: Assistant? = null,
+    conversationActiveChatPresetId: String? = null,
+    turnDepth: Int? = null,
     modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val totalReasoningText = remember(reasoningParts) {
+    val rawReasoningText = remember(reasoningParts) {
         reasoningParts.joinToString("\n\n") { it.reasoning }
     }
+    val display = LocalDisplaySetting.current
+    val formattedReasoningText = rememberFormattedMessageText(
+        rawText = rawReasoningText,
+        assistant = assistant,
+        userNickname = display.getActivePersona().name,
+        scope = AssistantAffectScope.ASSISTANT,
+        isStreaming = isStreaming,
+        conversationActiveChatPresetId = conversationActiveChatPresetId,
+        depth = turnDepth,
+        targetPlacementOverride = me.lucid.domchat.data.model.PresetRegexRule.PLACEMENT_REASONING,
+    )
     val totalDurationMs = remember(reasoningParts) {
         reasoningParts.mapNotNull { it.finishedAt?.minus(it.createdAt)?.inWholeMilliseconds }.sum()
     }
@@ -3031,7 +3065,6 @@ private fun AssistantThinkingDropdown(
         label = "thinking_chevron"
     )
 
-    val display = LocalDisplaySetting.current
     val isTransparentStyle = display.chatMessageStyle == me.lucid.domchat.data.model.ChatMessageStyle.TRANSPARENT_BOTTOM_BLUR
     val glassAlpha = display.chatBubbleAlpha
     val bubbleBlur = display.chatBubbleBlur
@@ -3158,7 +3191,7 @@ private fun AssistantThinkingDropdown(
                     .padding(top = 8.dp, bottom = 6.dp)
             ) {
                 MarkdownBlock(
-                    content = totalReasoningText,
+                    content = formattedReasoningText,
                     paragraphSpacing = 8.dp,
                     streamingTextReveal = isStreaming,
                     style = MaterialTheme.typography.bodySmall.copy(

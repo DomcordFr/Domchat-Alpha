@@ -898,6 +898,8 @@ private fun SharedTransitionScope.ChatListNormal(
                                 model = group.lastNode.currentMessage.modelId?.let(modelById::get),
                                 assistant = assistant,
                                 loading = loading && isLastTurn,
+                                conversationActiveChatPresetId = conversation.activeChatPresetId,
+                                turnDepth = (displayGroups.lastIndex - index).coerceAtLeast(0),
                                 onRegenerate = onRegenerateNode,
                                 onEdit = onEditNode,
                                 onFork = onForkNode,

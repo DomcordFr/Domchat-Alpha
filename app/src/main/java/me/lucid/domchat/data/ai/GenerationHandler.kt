@@ -793,7 +793,8 @@ class GenerationHandler(
                                 context = context,
                                 model = model,
                                 assistant = assistant,
-                                onlyLatest = true
+                                onlyLatest = true,
+                                conversationActiveChatPresetId = activeChatPresetId,
                             )
                         )
                     )
@@ -822,13 +823,15 @@ class GenerationHandler(
                 transformers = outputTransformers,
                 context = context,
                 model = model,
-                assistant = assistant
+                assistant = assistant,
+                conversationActiveChatPresetId = activeChatPresetId,
             )
             messages = messages.onGenerationFinish(
                 transformers = outputTransformers,
                 context = context,
                 model = model,
-                assistant = assistant
+                assistant = assistant,
+                conversationActiveChatPresetId = activeChatPresetId,
             )
             messages = messages.recoverInlineAskUserToolCall(json)
             send(GenerationChunk.Messages(messages))
@@ -1802,6 +1805,9 @@ class GenerationHandler(
             retainedMessages = orderedSelectedMessages
         )
         val activeChatPreset = settings.displaySetting.getActiveChatPreset(conversationActiveChatPresetId)
+        if (activeChatPreset != null) {
+            RoleplayPromptAssembler.seedGlobalVariablesFromPreset(activeChatPreset)
+        }
         val rawBuiltMessages = if (activeChatPreset != null) {
             val worldInfoBeforeText = beforeSystemEntries.joinToString("\n\n") { entry ->
                 RoleplayPromptAssembler.evaluateMacros(
@@ -1811,6 +1817,15 @@ class GenerationHandler(
                     modelName = effectiveModelName,
                     userPronouns = activePersona.pronouns,
                 )
+            }.let { wiText ->
+                me.lucid.domchat.utils.SillyTavernRegexCodec.applyRegexRules(
+                    text = wiText,
+                    rules = activePromptRegexRules,
+                    targetPlacement = me.lucid.domchat.data.model.PresetRegexRule.PLACEMENT_WORLD_INFO,
+                    stage = me.lucid.domchat.utils.RegexApplyStage.PROMPT,
+                    charName = charName,
+                    userName = userName,
+                )
             }
             val worldInfoAfterText = afterSystemEntries.joinToString("\n\n") { entry ->
                 RoleplayPromptAssembler.evaluateMacros(
@@ -1819,6 +1834,15 @@ class GenerationHandler(
                     userName = userName,
                     modelName = effectiveModelName,
                     userPronouns = activePersona.pronouns,
+                )
+            }.let { wiText ->
+                me.lucid.domchat.utils.SillyTavernRegexCodec.applyRegexRules(
+                    text = wiText,
+                    rules = activePromptRegexRules,
+                    targetPlacement = me.lucid.domchat.data.model.PresetRegexRule.PLACEMENT_WORLD_INFO,
+                    stage = me.lucid.domchat.utils.RegexApplyStage.PROMPT,
+                    charName = charName,
+                    userName = userName,
                 )
             }
             val evaluatedCharDesc = if (assistant.systemPrompt.isNotBlank()) {

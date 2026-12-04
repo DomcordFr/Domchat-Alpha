@@ -249,7 +249,7 @@ fun MessageRegexSettingsCard(
                     Surface(
                         onClick = {
                             haptics.perform(HapticPattern.Pop)
-                            importStRegexLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            importStRegexLauncher.launch(arrayOf("*/*"))
                         },
                         shape = ActionButtonShape,
                         color = PureBlackBg,

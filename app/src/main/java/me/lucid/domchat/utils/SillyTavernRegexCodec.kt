@@ -52,8 +52,8 @@ object SillyTavernRegexCodec {
     }
 
     private val regexCacheLock = Any()
-    private val compiledRegexCache = object : LinkedHashMap<String, ParsedJsRegex?>(160, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ParsedJsRegex?>?): Boolean = size > 160
+    private val compiledRegexCache = object : LinkedHashMap<String, ParsedJsRegex?>(512, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ParsedJsRegex?>?): Boolean = size > 512
     }
     private val INVALID_MARKER = ParsedJsRegex(Regex("\u0000\u0000\u0000"), false)
 
@@ -174,12 +174,15 @@ object SillyTavernRegexCodec {
             userName = userName,
         )
         val parsed = parseFindRegex(effectiveFind) ?: return text
-        val effectiveReplace = if (replaceString.contains("{{") && (charName.isNotEmpty() || userName.isNotEmpty())) {
-            // Preserve {{match}} while substituting {{char}} / {{user}} macros in replaceString
-            RoleplayPromptAssembler.evaluateMacros(
+        val effectiveReplace = if (replaceString.contains("{{")) {
+            // Preserve {{match}} while evaluating {{char}}, {{user}}, {{getglobalvar::...}}, {{random::...}}, and {{noop}}
+            RoleplayPromptAssembler.evaluatePresetMacros(
                 text = replaceString,
-                charName = charName,
-                userName = userName,
+                ctx = RoleplayPromptAssembler.PresetMacroContext(
+                    charName = charName,
+                    userName = userName,
+                    variables = RoleplayPromptAssembler.globalVariablesSnapshot(),
+                ),
             )
         } else {
             replaceString
@@ -330,8 +333,9 @@ object SillyTavernRegexCodec {
             if (lastSlash > 0) {
                 val flagsPart = trimmed.substring(lastSlash + 1)
                 if (flagsPart.all { it in "gimsuyd" }) {
-                    val body = trimmed.substring(1, lastSlash)
-                        .replace("\\/", "/")
+                    val body = normalizeJsRegexBody(
+                        trimmed.substring(1, lastSlash).replace("\\/", "/")
+                    )
                     val options = mutableSetOf<RegexOption>()
                     if ('i' in flagsPart) options += RegexOption.IGNORE_CASE
                     if ('m' in flagsPart) options += RegexOption.MULTILINE
@@ -341,7 +345,99 @@ object SillyTavernRegexCodec {
                 }
             }
         }
-        return Triple(rawPattern, emptySet(), true)
+        return Triple(normalizeJsRegexBody(rawPattern), emptySet(), true)
+    }
+
+    /**
+     * Converts JavaScript-specific regex shorthands (`[^]` empty negated class, unbounded
+     * `*`/`+` inside `(?<=...)` lookbehinds) into JVM-compatible syntax so presets like Vexa compile.
+     */
+    private fun normalizeJsRegexBody(pattern: String): String {
+        val withEmptyClassFixed = if (pattern.contains("[^]")) {
+            val out = StringBuilder(pattern.length + 8)
+            var i = 0
+            var inCharClass = false
+            while (i < pattern.length) {
+                val c = pattern[i]
+                if (c == '\\' && i + 1 < pattern.length) {
+                    out.append(c).append(pattern[i + 1])
+                    i += 2
+                    continue
+                }
+                if (!inCharClass && c == '[' && i + 2 < pattern.length && pattern[i + 1] == '^' && pattern[i + 2] == ']') {
+                    out.append("[\\s\\S]")
+                    i += 3
+                    continue
+                }
+                if (c == '[' && !inCharClass) {
+                    inCharClass = true
+                } else if (c == ']' && inCharClass) {
+                    inCharClass = false
+                }
+                out.append(c)
+                i++
+            }
+            out.toString()
+        } else {
+            pattern
+        }
+
+        if (!withEmptyClassFixed.contains("(?<=") && !withEmptyClassFixed.contains("(?<!")) {
+            return withEmptyClassFixed
+        }
+
+        // Java Pattern requires an obvious maximum length inside lookbehinds; replace unbounded * / + with bounded quantifiers.
+        val out = StringBuilder(withEmptyClassFixed.length + 32)
+        var i = 0
+        var lookbehindDepth = 0
+        val groupStack = ArrayDeque<Boolean>() // true if lookbehind group
+        var inCharClass = false
+
+        while (i < withEmptyClassFixed.length) {
+            val c = withEmptyClassFixed[i]
+            if (c == '\\' && i + 1 < withEmptyClassFixed.length) {
+                out.append(c).append(withEmptyClassFixed[i + 1])
+                i += 2
+                continue
+            }
+            if (!inCharClass) {
+                if (c == '[') {
+                    inCharClass = true
+                    out.append(c)
+                    i++
+                    continue
+                }
+                if (c == '(') {
+                    val isLookbehind = withEmptyClassFixed.startsWith("(?<=", i) || withEmptyClassFixed.startsWith("(?<!", i)
+                    groupStack.addLast(isLookbehind)
+                    if (isLookbehind) lookbehindDepth++
+                    out.append(c)
+                    i++
+                    continue
+                }
+                if (c == ')') {
+                    val popped = if (groupStack.isNotEmpty()) groupStack.removeLast() else false
+                    if (popped && lookbehindDepth > 0) lookbehindDepth--
+                    out.append(c)
+                    i++
+                    continue
+                }
+                if (lookbehindDepth > 0 && (c == '*' || c == '+')) {
+                    val prev = out.lastOrNull()
+                    val isQuantifiable = prev != null && prev != '(' && prev != '|' && prev != '^'
+                    if (isQuantifiable) {
+                        out.append(if (c == '*') "{0,10000}" else "{1,10000}")
+                        i++
+                        continue
+                    }
+                }
+            } else if (c == ']') {
+                inCharClass = false
+            }
+            out.append(c)
+            i++
+        }
+        return out.toString()
     }
 
     private fun extractRawRegexObjects(elem: JsonElement): List<JsonObject> = when (elem) {
@@ -366,10 +462,11 @@ object SillyTavernRegexCodec {
             ?: fallbackName
         val findRegex = obj["findRegex"]?.asStringOrNull().orEmpty()
         val replaceString = obj["replaceString"]?.asStringOrNull().orEmpty()
-        val trimStrings = (obj["trimStrings"] as? JsonArray)
-            ?.mapNotNull { it.asStringOrNull() }
-            ?.filter { it.isNotEmpty() }
-            .orEmpty()
+        val trimStrings = when (val trimElem = obj["trimStrings"]) {
+            is JsonArray -> trimElem.mapNotNull { it.asStringOrNull() }.filter { it.isNotEmpty() }
+            is JsonPrimitive -> trimElem.asStringOrNull()?.lines()?.filter { it.isNotEmpty() }.orEmpty()
+            else -> emptyList()
+        }
         val placement = (obj["placement"] as? JsonArray)
             ?.mapNotNull { it.asIntOrNull() }
             ?.takeIf { it.isNotEmpty() }
