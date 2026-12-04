@@ -2761,7 +2761,7 @@ private fun ChatPageContent(
                                 delayMs = startupWallpaperPauseMs + (2 * startupStaggerStepMs),
                                 distance = 30.dp,
                                 onFinished = {
-                                    if (!isChatSwitching) {
+                                    if (!isSwitchingConversations) {
                                         haptics.perform(HapticPattern.Pop)
                                     }
                                 },
@@ -2806,7 +2806,7 @@ private fun ChatPageContent(
                             delayMs = startupWallpaperPauseMs + (2 * startupStaggerStepMs),
                             distance = 30.dp,
                             onFinished = {
-                                if (!isChatSwitching) {
+                                if (!isSwitchingConversations) {
                                     haptics.perform(HapticPattern.Pop)
                                 }
                             },

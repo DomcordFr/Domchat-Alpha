@@ -169,6 +169,7 @@ import me.lucid.domchat.utils.openAttachmentUri
 import me.lucid.domchat.data.datastore.withAssistantOverrides
 import me.lucid.domchat.data.datastore.getEffectiveTTSProvider
 import me.lucid.domchat.data.datastore.getActivePersona
+import me.lucid.domchat.data.datastore.getActiveChatPreset
 import me.lucid.domchat.data.datastore.getActiveRegexRules
 import me.lucid.ai.core.MessageRole as AIMessageRole
 
