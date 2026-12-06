@@ -2914,6 +2914,7 @@ fun CharacterInspectorSheet(
                                         startChatStage = 2
                                         // Let the radial emerald bloom & micro sparks play out richly before entering chat
                                         delay(680)
+                                        haptics.perform(HapticPattern.Success)
                                         onStartChat()
                                     }
                                 },

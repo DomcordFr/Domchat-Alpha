@@ -1128,17 +1128,6 @@ fun ChatPage(
         }
     }
     val isChatSwitching = !isColdStart && settings.displaySetting.enableChatSwitchAnimation && (isSwitchingConversations || !chatListReady || !conversationInitialized || (target.id != conversation.id.toString()))
-    var hadChatSwitchOverlay by remember(target.id) { mutableStateOf(false) }
-    LaunchedEffect(isChatSwitching, target.id) {
-        if (isChatSwitching) {
-            hadChatSwitchOverlay = true
-        } else if (hadChatSwitchOverlay) {
-            hadChatSwitchOverlay = false
-            // Fire settle haptic as the 800ms chat-switch veil finishes clearing
-            delay(760L)
-            drawerHaptics.perform(HapticPattern.Pop)
-        }
-    }
 
     // Safely handle back navigation when switching / animating into a chat
     BackHandler(enabled = isChatSwitching) {
@@ -2776,11 +2765,6 @@ private fun ChatPageContent(
                                 from = EntranceDirection.UP,
                                 delayMs = startupWallpaperPauseMs + (2 * startupStaggerStepMs),
                                 distance = 30.dp,
-                                onFinished = {
-                                    if (!isSwitchingConversations) {
-                                        haptics.perform(HapticPattern.Pop)
-                                    }
-                                },
                             ),
                         showSearch = previewMode,
                         searchQuery = chatSearchQuery,
@@ -2821,11 +2805,6 @@ private fun ChatPageContent(
                             from = EntranceDirection.UP,
                             delayMs = startupWallpaperPauseMs + (2 * startupStaggerStepMs),
                             distance = 30.dp,
-                            onFinished = {
-                                if (!isSwitchingConversations) {
-                                    haptics.perform(HapticPattern.Pop)
-                                }
-                            },
                         ),
                     state = inputState,
                     settings = setting,
