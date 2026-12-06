@@ -251,7 +251,7 @@ public struct ImagineGalleryView: View {
                                 Button(label) { selectedSize = size }
                                     .font(.caption.weight(.bold))
                                     .foregroundStyle(selectedSize == size ? .black : .white)
-                                    .frame(maxWidth: .infinity, height: 40)
+                                    .frame(maxWidth: .infinity).frame(height: 40)
                                     .background(selectedSize == size ? Color.white : Color.white.opacity(0.08), in: Capsule())
                                     .buttonStyle(.plain)
                             }
@@ -560,7 +560,7 @@ public struct BackupImportView: View {
                     Text("Export Selected")
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity, height: 46)
+                        .frame(maxWidth: .infinity).frame(height: 46)
                         .background(Color.white, in: Capsule())
                 }
                 .buttonStyle(.plain)

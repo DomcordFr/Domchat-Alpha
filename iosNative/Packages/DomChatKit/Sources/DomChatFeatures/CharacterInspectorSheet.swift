@@ -395,7 +395,7 @@ public struct CharacterInspectorSheet: View {
                 Text(title).font(.caption.weight(.semibold))
             }
             .foregroundStyle(tint)
-            .frame(maxWidth: .infinity, height: 40)
+            .frame(maxWidth: .infinity).frame(height: 40)
             .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(tint.opacity(0.28), lineWidth: 0.5))
         }

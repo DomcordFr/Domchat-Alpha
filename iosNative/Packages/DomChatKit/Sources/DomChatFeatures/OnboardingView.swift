@@ -257,7 +257,7 @@ public struct OnboardingView: View {
                 Text(step == .success ? "Start chatting" : "Continue")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(.black)
-                    .frame(maxWidth: .infinity, height: 48)
+                    .frame(maxWidth: .infinity).frame(height: 48)
                     .background(Color.white, in: Capsule())
             }
             .buttonStyle(.plain)

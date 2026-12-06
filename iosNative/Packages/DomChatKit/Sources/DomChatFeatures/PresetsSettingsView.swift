@@ -201,7 +201,7 @@ public struct PresetsSettingsView: View {
                 }
                 .font(.subheadline.weight(.bold))
                 .foregroundStyle(.black)
-                .frame(maxWidth: .infinity, height: 46)
+                .frame(maxWidth: .infinity).frame(height: 46)
                 .background(Color.white, in: Capsule())
                 .padding(16)
             }
@@ -298,7 +298,7 @@ public struct PresetsSettingsView: View {
                 }
                 .font(.caption.weight(.bold))
                 .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, height: 40)
+                .frame(maxWidth: .infinity).frame(height: 40)
             }
             .padding(.horizontal, 16)
         }
@@ -497,7 +497,7 @@ public struct PresetsSettingsView: View {
                         Text("Export SillyTavern JSON")
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(.black)
-                            .frame(maxWidth: .infinity, height: 46)
+                            .frame(maxWidth: .infinity).frame(height: 46)
                             .background(Color.white, in: Capsule())
                     }
                 }
@@ -509,7 +509,7 @@ public struct PresetsSettingsView: View {
                 }
                 .font(.subheadline.weight(.bold))
                 .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, height: 46)
+                .frame(maxWidth: .infinity).frame(height: 46)
                 .background(Color(rgbHex: 0xE53935), in: Capsule())
                 .buttonStyle(.plain)
             }
@@ -700,7 +700,7 @@ private struct PresetBlockEditorSheet: View {
             }
             Button("Done", action: onClose)
                 .font(.subheadline.weight(.bold)).foregroundStyle(.black)
-                .frame(maxWidth: .infinity, height: 46).background(Color.white, in: Capsule())
+                .frame(maxWidth: .infinity).frame(height: 46).background(Color.white, in: Capsule())
                 .padding(16)
         }
         .background(Color.black.ignoresSafeArea())
@@ -792,7 +792,7 @@ private struct RegexRuleEditorSheet: View {
             }
             Button("Save", action: onClose)
                 .font(.subheadline.weight(.bold)).foregroundStyle(.black)
-                .frame(maxWidth: .infinity, height: 46).background(Color.white, in: Capsule())
+                .frame(maxWidth: .infinity).frame(height: 46).background(Color.white, in: Capsule())
                 .padding(16)
         }
         .background(Color.black.ignoresSafeArea())

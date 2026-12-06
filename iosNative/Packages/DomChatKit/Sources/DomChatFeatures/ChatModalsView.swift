@@ -453,7 +453,7 @@ public struct AuthorsNoteSheet: View {
 
             HStack(spacing: 12) {
                 Button("Cancel", action: onClose)
-                    .frame(maxWidth: .infinity, height: 46)
+                    .frame(maxWidth: .infinity).frame(height: 46)
                     .background(Color.white.opacity(0.10), in: Capsule())
                     .foregroundStyle(.white)
                     .buttonStyle(.plain)
@@ -462,7 +462,7 @@ public struct AuthorsNoteSheet: View {
                     onSave(note, Int(depth.rounded()))
                     onClose()
                 }
-                .frame(maxWidth: .infinity, height: 46)
+                .frame(maxWidth: .infinity).frame(height: 46)
                 .background(Color.white, in: Capsule())
                 .foregroundStyle(.black)
                 .fontWeight(.bold)
@@ -1242,7 +1242,7 @@ public struct ChatMessageActionsSheet: View {
             }
             .padding(14)
             .background(Color.black, in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(tint == .white ? DomChatTokens.specularBorderSubtle : tint.opacity(0.35), lineWidth: 0.5))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(tint == .white ? AnyShapeStyle(DomChatTokens.specularBorderSubtle) : AnyShapeStyle(tint.opacity(0.35)), lineWidth: 0.5))
         }
         .buttonStyle(.plain)
     }
@@ -1315,7 +1315,7 @@ public struct ChatMessageCopySheet: View {
                 }
                 .font(.subheadline.weight(.bold))
                 .foregroundStyle(.black)
-                .frame(maxWidth: .infinity, height: 46)
+                .frame(maxWidth: .infinity).frame(height: 46)
                 .background(Color.white, in: Capsule())
                 .padding(16)
             }
@@ -1382,7 +1382,7 @@ public struct ChatExportSheet: View {
                     Label("Share Exported Chat", systemImage: "square.and.arrow.up")
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity, height: 46)
+                        .frame(maxWidth: .infinity).frame(height: 46)
                         .background(Color.white, in: Capsule())
                 }
                 Spacer()

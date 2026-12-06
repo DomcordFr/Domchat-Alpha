@@ -556,7 +556,7 @@ public struct CustomProviderSheet: View {
                     Text("Cancel")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, height: 46)
+                        .frame(maxWidth: .infinity).frame(height: 46)
                         .background(Color.white.opacity(0.10), in: Capsule())
                 }
                 .buttonStyle(.plain)
@@ -581,7 +581,7 @@ public struct CustomProviderSheet: View {
                     Text("Add")
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity, height: 46)
+                        .frame(maxWidth: .infinity).frame(height: 46)
                         .background(Color.white, in: Capsule())
                 }
                 .buttonStyle(.plain)
@@ -1384,7 +1384,7 @@ private struct RemoteModelDiscoverSheet: View {
                 Button("Cancel", action: onClose)
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, height: 46)
+                    .frame(maxWidth: .infinity).frame(height: 46)
                     .background(Color.white.opacity(0.10), in: Capsule())
                     .buttonStyle(.plain)
 
@@ -1399,7 +1399,7 @@ private struct RemoteModelDiscoverSheet: View {
                     Text("Add Selected (\(selectedIds.count))")
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity, height: 46)
+                        .frame(maxWidth: .infinity).frame(height: 46)
                         .background(Color.white, in: Capsule())
                 }
                 .buttonStyle(.plain)
@@ -1500,7 +1500,7 @@ private struct EditModelSheet: View {
                                     .font(.system(size: 14.5, weight: .semibold))
                             }
                             .foregroundStyle(.black)
-                            .frame(maxWidth: .infinity, height: 46)
+                            .frame(maxWidth: .infinity).frame(height: 46)
                             .background(Color.white, in: Capsule())
                         }
                         .buttonStyle(.plain)
@@ -1576,7 +1576,7 @@ private struct EditModelSheet: View {
                 }
                 .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(.black)
-                .frame(maxWidth: .infinity, height: 46)
+                .frame(maxWidth: .infinity).frame(height: 46)
                 .background(Color.white, in: Capsule())
                 .buttonStyle(.plain)
             }
@@ -2172,7 +2172,7 @@ private struct HelperModelPromptModal: View {
             }
             .font(.system(size: 15, weight: .bold))
             .foregroundStyle(.black)
-            .frame(maxWidth: .infinity, height: 46)
+            .frame(maxWidth: .infinity).frame(height: 46)
             .background(Color.white, in: Capsule())
             .padding(16)
         }

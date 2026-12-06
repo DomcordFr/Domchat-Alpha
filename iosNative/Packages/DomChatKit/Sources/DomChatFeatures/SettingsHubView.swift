@@ -818,7 +818,7 @@ private struct PersonaTwoStepDialogSheet: View {
 
             HStack(spacing: 12) {
                 Button("Cancel", action: onCancel)
-                    .frame(maxWidth: .infinity, height: 46)
+                    .frame(maxWidth: .infinity).frame(height: 46)
                     .background(Color.white.opacity(0.10), in: Capsule())
                     .foregroundStyle(.white)
                     .buttonStyle(.plain)
@@ -827,7 +827,7 @@ private struct PersonaTwoStepDialogSheet: View {
                     if draft.name.trimmingCharacters(in: .whitespaces).isEmpty { draft.name = "User" }
                     onSave(draft)
                 }
-                .frame(maxWidth: .infinity, height: 46)
+                .frame(maxWidth: .infinity).frame(height: 46)
                 .background(Color.white, in: Capsule())
                 .foregroundStyle(.black)
                 .fontWeight(.bold)
@@ -1033,7 +1033,7 @@ private struct CharacterDetailEditorView: View {
                     }
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, height: 46)
+                    .frame(maxWidth: .infinity).frame(height: 46)
                     .background(Color(rgbHex: 0xE53935), in: Capsule())
                     .padding(.horizontal, 16)
                 }
@@ -1549,7 +1549,7 @@ private struct AssistantAdvancedSubPage: View {
                     }
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, height: 42)
+                    .frame(maxWidth: .infinity).frame(height: 42)
                 }
             }
             .padding(.horizontal, 16)

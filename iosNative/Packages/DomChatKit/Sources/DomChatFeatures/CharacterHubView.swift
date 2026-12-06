@@ -276,7 +276,7 @@ public struct CharacterHubView: View {
                         Text("Load More")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity, height: 44)
+                            .frame(maxWidth: .infinity).frame(height: 44)
                             .background(Color.black, in: Capsule())
                             .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                     }
@@ -934,7 +934,7 @@ private struct JanitorCharacterInspectorSheet: View {
                                 Text(isImporting ? "Importing..." : "Import to Character Hub")
                                     .font(.subheadline.weight(.bold))
                                     .foregroundStyle(.black)
-                                    .frame(maxWidth: .infinity, height: 46)
+                                    .frame(maxWidth: .infinity).frame(height: 46)
                                     .background(Color.white, in: Capsule())
                             }
                             .buttonStyle(.plain)
@@ -994,7 +994,7 @@ private struct ImportConfigSheet: View {
             Button("Import", action: onConfirm)
                 .font(.subheadline.weight(.bold))
                 .foregroundStyle(.black)
-                .frame(maxWidth: .infinity, height: 46)
+                .frame(maxWidth: .infinity).frame(height: 46)
                 .background(Color.white, in: Capsule())
                 .padding(16)
         }

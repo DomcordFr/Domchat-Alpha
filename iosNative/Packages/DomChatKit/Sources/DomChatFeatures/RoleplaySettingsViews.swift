@@ -175,7 +175,7 @@ public struct ContextBudgetSettingsView: View {
                                 Text(preset.label)
                                     .font(.subheadline.weight(selected ? .bold : .medium))
                                     .foregroundStyle(selected ? .white : .white.opacity(0.65))
-                                    .frame(maxWidth: .infinity, height: 40)
+                                    .frame(maxWidth: .infinity).frame(height: 40)
                                     .background(Color.white.opacity(selected ? 0.14 : 0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -558,7 +558,7 @@ private struct RpStyleRuleDialogSheet: View {
                 Button("Cancel", action: onCancel)
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, height: 46)
+                    .frame(maxWidth: .infinity).frame(height: 46)
                     .background(Color.white.opacity(0.10), in: Capsule())
                     .buttonStyle(.plain)
 
@@ -571,7 +571,7 @@ private struct RpStyleRuleDialogSheet: View {
                 }
                 .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(.black)
-                .frame(maxWidth: .infinity, height: 46)
+                .frame(maxWidth: .infinity).frame(height: 46)
                 .background(Color.white, in: Capsule())
                 .buttonStyle(.plain)
             }
@@ -1027,7 +1027,7 @@ private struct TTSProviderDetailSheet: View {
                             }
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.black)
-                            .frame(maxWidth: .infinity, height: 46)
+                            .frame(maxWidth: .infinity).frame(height: 46)
                             .background(Color.white, in: Capsule())
                             .buttonStyle(.plain)
                         }
@@ -1117,12 +1117,12 @@ private struct VoiceEditorSheet: View {
 
             HStack(spacing: 12) {
                 Button("Cancel", action: onCancel)
-                    .frame(maxWidth: .infinity, height: 46)
+                    .frame(maxWidth: .infinity).frame(height: 46)
                     .background(Color.white.opacity(0.10), in: Capsule())
                     .foregroundStyle(.white)
                     .buttonStyle(.plain)
                 Button("Save") { onSave(draft) }
-                    .frame(maxWidth: .infinity, height: 46)
+                    .frame(maxWidth: .infinity).frame(height: 46)
                     .background(Color.white, in: Capsule())
                     .foregroundStyle(.black)
                     .fontWeight(.bold)
@@ -1209,7 +1209,7 @@ public struct AboutSettingsView: View {
                             Text(isCheckingUpdate ? "Checking..." : "Check for Updates")
                                 .font(.system(size: 15, weight: .bold))
                                 .foregroundStyle(.black)
-                                .frame(maxWidth: .infinity, height: 46)
+                                .frame(maxWidth: .infinity).frame(height: 46)
                                 .background(Color.white, in: Capsule())
                         }
                         .buttonStyle(.plain)

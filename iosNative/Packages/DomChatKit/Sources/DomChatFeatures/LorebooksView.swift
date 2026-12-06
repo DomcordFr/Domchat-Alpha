@@ -578,7 +578,7 @@ private struct LorebookEntryEditorSheet: View {
                 Button("Save", action: onClose)
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(.black)
-                    .frame(maxWidth: .infinity, height: 46)
+                    .frame(maxWidth: .infinity).frame(height: 46)
                     .background(Color.white, in: Capsule())
                     .buttonStyle(.plain)
             }

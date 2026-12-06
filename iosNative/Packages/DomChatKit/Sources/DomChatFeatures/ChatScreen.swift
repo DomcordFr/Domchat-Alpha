@@ -691,7 +691,7 @@ public struct ChatScreen: View {
                 Text(title).font(.caption.weight(.semibold)).lineLimit(1)
             }
             .foregroundStyle(.white)
-            .frame(maxWidth: .infinity, height: 42)
+            .frame(maxWidth: .infinity).frame(height: 42)
             .background(Color.black.opacity(0.75), in: Capsule())
             .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
         }
