@@ -18,8 +18,10 @@ public struct ThinkTagStreamExtractor: Sendable {
         guard !chunk.isEmpty else { return [] }
         buffer.append(chunk)
         var deltas: [StreamDelta] = []
+        var iterations = 0
 
-        while !buffer.isEmpty {
+        while !buffer.isEmpty && iterations < 10_000 {
+            iterations += 1
             switch mode {
             case .text:
                 if let match = findEarliestOpenTag(in: buffer) {
@@ -41,7 +43,7 @@ public struct ThinkTagStreamExtractor: Sendable {
                 }
 
             case .thinking(let closingTag):
-                if let closeRange = buffer.range(of: closingTag, options: .caseInsensitive) {
+                if let closeRange = findCloseTag(closingTag, in: buffer) {
                     let thought = String(buffer[..<closeRange.lowerBound])
                     if !thought.isEmpty {
                         deltas.append(.reasoning(thought))
@@ -76,29 +78,50 @@ public struct ThinkTagStreamExtractor: Sendable {
     }
 
     private func findEarliestOpenTag(in text: String) -> (range: Range<String.Index>, closingTag: String)? {
+        let lower = text.lowercased()
         let tags = [
             ("<think>", "</think>"),
             ("<thinking>", "</thinking>")
         ]
-        var earliest: (Range<String.Index>, String)?
+        var earliest: (Int, Int, String)?
         for (open, close) in tags {
-            if let r = text.range(of: open, options: .caseInsensitive) {
-                if earliest == nil || r.lowerBound < earliest!.0.lowerBound {
-                    earliest = (r, close)
+            if let r = lower.range(of: open) {
+                let startOff = lower.distance(from: lower.startIndex, to: r.lowerBound)
+                if earliest == nil || startOff < earliest!.0 {
+                    earliest = (startOff, open.count, close)
                 }
             }
         }
-        return earliest
+        guard let (startOff, len, close) = earliest,
+              let s = text.index(text.startIndex, offsetBy: startOff, limitedBy: text.endIndex),
+              let e = text.index(s, offsetBy: len, limitedBy: text.endIndex) else {
+            return nil
+        }
+        return (s..<e, close)
+    }
+
+    private func findCloseTag(_ closingTag: String, in text: String) -> Range<String.Index>? {
+        let lower = text.lowercased()
+        let target = closingTag.lowercased()
+        guard let r = lower.range(of: target) else { return nil }
+        let startOff = lower.distance(from: lower.startIndex, to: r.lowerBound)
+        guard let s = text.index(text.startIndex, offsetBy: startOff, limitedBy: text.endIndex),
+              let e = text.index(s, offsetBy: target.count, limitedBy: text.endIndex) else {
+            return nil
+        }
+        return s..<e
     }
 
     private func safeEmitCount(in text: String, candidates: [String]) -> Int {
         let maxLen = candidates.map(\.count).max() ?? 10
-        let tailLen = min(text.count, maxLen - 1)
-        let suffixStart = text.index(text.endIndex, offsetBy: -tailLen)
-        // If suffix contains `<`, hold from `<` onward in case a partial tag just started
+        let count = text.count
+        guard count > 0 else { return 0 }
+        let tailLen = min(count, max(1, maxLen - 1))
+        let dropPrefixCount = count - tailLen
+        let suffixStart = text.index(text.startIndex, offsetBy: dropPrefixCount)
         if let ltIndex = text[suffixStart...].firstIndex(of: "<") {
             return text.distance(from: text.startIndex, to: ltIndex)
         }
-        return text.count
+        return count
     }
 }

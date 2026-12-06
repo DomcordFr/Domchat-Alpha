@@ -137,13 +137,23 @@ final class DomChatCoreTests: XCTestCase {
             ChatMessage(role: .user, parts: [.text(id: UUID(), text: "M1")]),
             ChatMessage(role: .assistant, parts: [.text(id: UUID(), text: "M2")]),
         ]
-        let compiled = RoleplayPromptAssembler.compilePresetMessages(
+        let compiledSemiStrict = RoleplayPromptAssembler.compilePresetMessages(
             input: .init(preset: preset, historyMessages: history),
             ctx: ctx
         )
-        // semi-strict demotes non-leading system block inserted at depth 1 into user message
-        XCTAssertEqual(compiled.messages.count, 3)
-        XCTAssertEqual(compiled.messages[1].plainText, "Stay atmospheric")
+        // Default semi-strict demotes middle system injection to user and merges consecutive user messages
+        XCTAssertEqual(compiledSemiStrict.messages.count, 2)
+        XCTAssertTrue(compiledSemiStrict.messages[0].plainText.contains("Stay atmospheric"))
+        XCTAssertEqual(compiledSemiStrict.messages[1].plainText, "M2")
+
+        var rawPreset = preset
+        rawPreset.formatting.postProcessing = .none
+        let compiledRaw = RoleplayPromptAssembler.compilePresetMessages(
+            input: .init(preset: rawPreset, historyMessages: history),
+            ctx: ctx
+        )
+        XCTAssertEqual(compiledRaw.messages.count, 3)
+        XCTAssertEqual(compiledRaw.messages[1].plainText, "Stay atmospheric")
     }
 
     // MARK: - GRDB Database, Display Regexes & ChatService Integration
