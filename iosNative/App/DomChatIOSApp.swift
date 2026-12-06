@@ -125,8 +125,10 @@ struct DomChatIOSApp: App {
     @State private var container = LiveAppContainer()
 
     init() {
-        LiveAppContainer.registerBackgroundTasks()
-        LiveAppContainer.scheduleNextBackgroundRefreshes()
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+            LiveAppContainer.registerBackgroundTasks()
+            LiveAppContainer.scheduleNextBackgroundRefreshes()
+        }
     }
 
     var body: some Scene {

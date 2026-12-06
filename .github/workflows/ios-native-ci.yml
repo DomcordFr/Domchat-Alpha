@@ -50,23 +50,34 @@ jobs:
 
       - name: Run Unit Tests on iOS Simulator
         run: |
-          SIM_DEST=$(xcrun simctl list devices available 'iPhone' -j | python3 -c '
+          SIM_ID=$(xcrun simctl list devices available 'iPhone' -j | python3 -c '
           import json, sys
           data = json.load(sys.stdin)
           for runtime, devs in sorted(data.get("devices", {}).items(), reverse=True):
               if "iOS" in runtime:
                   for d in devs:
                       if d.get("isAvailable") and "iPhone" in d.get("name", ""):
-                          print("platform=iOS Simulator,id=" + d["udid"])
+                          print(d["udid"])
                           sys.exit(0)
-          print("generic/platform=iOS Simulator")
           ')
+          if [ -n "$SIM_ID" ]; then
+            SIM_DEST="platform=iOS Simulator,id=$SIM_ID"
+            echo "Booting simulator $SIM_ID..."
+            xcrun simctl boot "$SIM_ID" >/dev/null 2>&1 || true
+            xcrun simctl bootstatus "$SIM_ID" -b
+          else
+            SIM_DEST="generic/platform=iOS Simulator"
+          fi
           echo "Using destination: $SIM_DEST"
-          xcodebuild test \
+          NSUnbufferedIO=YES xcodebuild test \
             -project iosNative/DomChatIOS.xcodeproj \
             -scheme DomChatIOS \
             -destination "$SIM_DEST" \
             -derivedDataPath iosNative/DerivedData \
+            -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 30 \
+            -maximum-test-execution-time-allowance 60 \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO
