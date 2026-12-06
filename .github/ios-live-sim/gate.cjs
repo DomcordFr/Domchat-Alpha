@@ -9,6 +9,7 @@ const querystring = require('querystring');
 const GATE_PORT = parseInt(process.env.GATE_PORT || '3201', 10);
 const UPSTREAM_PORT = parseInt(process.env.UPSTREAM_PORT || '3200', 10);
 const PASSCODE = (process.env.SIM_PASSCODE || '').trim();
+const UPSTREAM_AUTH_TOKEN = (process.env.SERVE_SIM_AUTH_TOKEN || '').trim();
 
 if (!PASSCODE) {
   console.error('FATAL: SIM_PASSCODE environment variable is required.');
@@ -231,10 +232,35 @@ function handleLoginPost(req, res) {
   });
 }
 
+const STRIPPED_PROXY_HEADERS = new Set([
+  'cf-connecting-ip',
+  'cf-ipcountry',
+  'cf-ray',
+  'cf-visitor',
+  'cdn-loop',
+  'x-forwarded-for',
+  'x-forwarded-host',
+  'x-forwarded-proto',
+  'forwarded',
+  'true-client-ip',
+]);
+
 function proxyHttp(req, res) {
-  const headers = { ...req.headers };
+  const headers = {};
+  for (const [k, v] of Object.entries(req.headers)) {
+    if (STRIPPED_PROXY_HEADERS.has(k.toLowerCase())) continue;
+    headers[k] = v;
+  }
   headers.host = `127.0.0.1:${UPSTREAM_PORT}`;
-  delete headers['cf-connecting-ip'];
+  if (headers.origin) {
+    headers.origin = `http://127.0.0.1:${UPSTREAM_PORT}`;
+  }
+  if (headers.referer) {
+    headers.referer = `http://127.0.0.1:${UPSTREAM_PORT}/`;
+  }
+  if (UPSTREAM_AUTH_TOKEN) {
+    headers.authorization = `Bearer ${UPSTREAM_AUTH_TOKEN}`;
+  }
 
   const proxyReq = http.request(
     {
@@ -296,12 +322,25 @@ server.on('upgrade', (req, clientSocket, head) => {
     clientSocket.setNoDelay(true);
 
     let raw = `${req.method} ${req.url} HTTP/${req.httpVersion}\r\n`;
+    let hasAuth = false;
     for (let i = 0; i < req.rawHeaders.length; i += 2) {
       const key = req.rawHeaders[i];
-      const val = key.toLowerCase() === 'host'
-        ? `127.0.0.1:${UPSTREAM_PORT}`
-        : req.rawHeaders[i + 1];
+      const lower = key.toLowerCase();
+      if (STRIPPED_PROXY_HEADERS.has(lower)) continue;
+      if (lower === 'authorization') {
+        hasAuth = true;
+        if (UPSTREAM_AUTH_TOKEN) {
+          raw += `Authorization: Bearer ${UPSTREAM_AUTH_TOKEN}\r\n`;
+          continue;
+        }
+      }
+      let val = req.rawHeaders[i + 1];
+      if (lower === 'host') val = `127.0.0.1:${UPSTREAM_PORT}`;
+      if (lower === 'origin') val = `http://127.0.0.1:${UPSTREAM_PORT}`;
       raw += `${key}: ${val}\r\n`;
+    }
+    if (!hasAuth && UPSTREAM_AUTH_TOKEN) {
+      raw += `Authorization: Bearer ${UPSTREAM_AUTH_TOKEN}\r\n`;
     }
     raw += '\r\n';
     upstreamSocket.write(raw);

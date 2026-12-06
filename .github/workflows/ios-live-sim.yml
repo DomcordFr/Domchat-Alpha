@@ -142,12 +142,15 @@ jobs:
           print(max(5, min(45, v)))
           ')
 
-          # Start serve-sim on localhost:3200
-          npx -y serve-sim --port 3200 > /tmp/serve-sim.log 2>&1 &
+          # Internal bearer token shared strictly between serve-sim and local gate.cjs
+          export SERVE_SIM_AUTH_TOKEN="$(openssl rand -hex 24)"
+
+          # Start serve-sim on localhost:3200 with remote auth token enabled
+          npx -y serve-sim --port 3200 --auth-token "$SERVE_SIM_AUTH_TOKEN" > /tmp/serve-sim.log 2>&1 &
           SERVE_PID=$!
 
           for i in $(seq 1 45); do
-            if curl -fsS http://127.0.0.1:3200 >/dev/null 2>&1; then
+            if curl -fsS -H "Authorization: Bearer $SERVE_SIM_AUTH_TOKEN" http://127.0.0.1:3200 >/dev/null 2>&1; then
               break
             fi
             sleep 1
@@ -162,7 +165,7 @@ jobs:
           fi
 
           # Start passcode auth gate on localhost:3201 -> localhost:3200
-          GATE_PORT=3201 UPSTREAM_PORT=3200 node .github/ios-live-sim/gate.cjs > /tmp/gate.log 2>&1 &
+          GATE_PORT=3201 UPSTREAM_PORT=3200 SERVE_SIM_AUTH_TOKEN="$SERVE_SIM_AUTH_TOKEN" node .github/ios-live-sim/gate.cjs > /tmp/gate.log 2>&1 &
           GATE_PID=$!
 
           for i in $(seq 1 20); do
