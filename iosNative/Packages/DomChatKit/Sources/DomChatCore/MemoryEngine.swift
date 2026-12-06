@@ -61,7 +61,7 @@ public final class MemoryEngine: MemoryManaging, Sendable {
 
             // Cosine similarity when embeddings exist
             if let qVec = queryEmbedding, let mVec = memory.embedding, !qVec.isEmpty, qVec.count == mVec.count {
-                score += max(0.0, cosineSimilarity(qVec, mVec)) * 0.75
+                score += max(0.0, Self.cosineSimilarity(qVec, mVec)) * 0.75
             }
 
             // Keyword Jaccard + substring boost
