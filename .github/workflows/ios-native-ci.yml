@@ -1,0 +1,100 @@
+name: iOS Native Build & Test
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - ios-native
+      - 'ios/**'
+    paths:
+      - 'iosNative/**'
+      - '.github/workflows/ios-native-ci.yml'
+  pull_request:
+    branches:
+      - ios-native
+      - main
+    paths:
+      - 'iosNative/**'
+      - '.github/workflows/ios-native-ci.yml'
+
+jobs:
+  build-and-test:
+    runs-on: macos-26
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Inspect Xcode and Simulators
+        run: |
+          xcodebuild -version
+          xcrun simctl list devices available | head -n 40
+
+      - name: Cache Swift Package Manager dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/org.swift.swiftpm
+            ~/Library/Developer/Xcode/DerivedData/SourcePackages
+          key: spm-${{ hashFiles('iosNative/project.yml', 'iosNative/Packages/DomChatKit/Package.swift') }}
+          restore-keys: |
+            spm-
+
+      - name: Install XcodeGen and generate Xcode project
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          cd iosNative
+          xcodegen generate
+
+      - name: Run Unit Tests on iOS Simulator
+        run: |
+          SIM_DEST=$(xcrun simctl list devices available 'iPhone' -j | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          for runtime, devs in sorted(data.get("devices", {}).items(), reverse=True):
+              if "iOS" in runtime:
+                  for d in devs:
+                      if d.get("isAvailable") and "iPhone" in d.get("name", ""):
+                          print("platform=iOS Simulator,id=" + d["udid"])
+                          sys.exit(0)
+          print("generic/platform=iOS Simulator")
+          ')
+          echo "Using destination: $SIM_DEST"
+          xcodebuild test \
+            -project iosNative/DomChatIOS.xcodeproj \
+            -scheme DomChatIOS \
+            -destination "$SIM_DEST" \
+            -derivedDataPath iosNative/DerivedData \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Build Unsigned iOS Device App (.ipa)
+        run: |
+          xcodebuild build \
+            -project iosNative/DomChatIOS.xcodeproj \
+            -scheme DomChatIOS \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath iosNative/DerivedData \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+          APP_PATH=$(find iosNative/DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "Error: DomChatIOS.app not found"
+            exit 1
+          fi
+          echo "Packaged app: $APP_PATH"
+          mkdir -p iosNative/out/Payload
+          cp -R "$APP_PATH" iosNative/out/Payload/
+          (cd iosNative/out && zip -qry DomChatIOS-Unsigned.ipa Payload)
+
+      - name: Upload Unsigned .ipa Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DomChatIOS-Unsigned-IPA
+          path: iosNative/out/DomChatIOS-Unsigned.ipa

@@ -1,0 +1,144 @@
+import Foundation
+import Observation
+
+@MainActor
+public final class NoopHaptics: HapticPerforming {
+    public init() {}
+    public func perform(_ pattern: HapticPattern, enabled: Bool) {}
+}
+
+public final class InMemoryKeychainStore: KeychainStoring, @unchecked Sendable {
+    private var storage: [String: String] = [:]
+    private let lock = NSLock()
+
+    public init() {}
+
+    public func saveSecret(_ value: String, forKey key: String) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        storage[key] = value
+    }
+
+    public func loadSecret(forKey key: String) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage[key]
+    }
+
+    public func deleteSecret(forKey key: String) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        storage.removeValue(forKey: key)
+    }
+}
+
+@MainActor
+@Observable
+public final class MockSettingsStore: SettingsStoring {
+    public var displaySetting = DisplaySetting()
+    public var providers: [AIProviderConfig]
+    public var selectedChatModelId: UUID?
+    public var assistants: [AssistantProfile]
+    public var selectedAssistantId: UUID = DomChatDefaults.defaultAssistantID
+    public var personas: [UserPersona] = [UserPersona(name: "Alex", pronouns: "they/them", isDefault: true)]
+    public var chatPresets: [ChatPreset] = []
+    public var globalRegexes: [PresetRegexRule] = []
+    public var createNewConversationOnStart: Bool = true
+
+    public init() {
+        let model = AIModel(
+            modelId: "gpt-4o-mini",
+            displayName: "GPT-4o Mini",
+            contextWindowTokens: 128_000,
+            supportsVision: true,
+            supportsTools: true,
+            supportsReasoning: false
+        )
+        let provider = AIProviderConfig(
+            kind: .openai,
+            name: "OpenAI",
+            baseURL: "https://api.openai.com/v1",
+            models: [model]
+        )
+        self.providers = [provider]
+        self.selectedChatModelId = model.id
+        self.assistants = [DomChatDefaults.makeGenericalAssistant()]
+    }
+
+    public func activeAssistant(for conversation: Conversation?) -> AssistantProfile {
+        let id = conversation?.assistantId ?? selectedAssistantId
+        return assistants.first(where: { $0.id == id }) ?? assistants.first ?? DomChatDefaults.makeGenericalAssistant()
+    }
+
+    public func activeModel() -> (provider: AIProviderConfig, model: AIModel)? {
+        if let targetId = selectedChatModelId {
+            for p in providers where p.enabled {
+                if let m = p.models.first(where: { $0.id == targetId }) {
+                    return (p, m)
+                }
+            }
+        }
+        for p in providers where p.enabled {
+            if let m = p.models.first {
+                return (p, m)
+            }
+        }
+        return nil
+    }
+
+    public func primeColdStartDefaultAssistant() {
+        selectedAssistantId = DomChatDefaults.defaultAssistantID
+    }
+
+    public func updateDisplaySetting(_ transform: (inout DisplaySetting) -> Void) {
+        transform(&displaySetting)
+    }
+
+    public func save() {}
+}
+
+@MainActor
+@Observable
+public final class MockChatService: ChatServiceProtocol {
+    public var conversations: [ConversationSummary] = []
+    public var activeConversation = Conversation(assistantId: DomChatDefaults.defaultAssistantID)
+    public var isGenerating: Bool = false
+    public var currentContextBreakdown = ContextUsageBreakdown(totalCapacityTokens: 128_000)
+
+    public init() {}
+
+    public func loadInitialConversation(createNewOnStart: Bool) async {
+        activeConversation = Conversation(assistantId: DomChatDefaults.defaultAssistantID)
+    }
+
+    public func createNewConversation(assistantId: UUID) async -> Conversation {
+        let conv = Conversation(assistantId: assistantId)
+        activeConversation = conv
+        return conv
+    }
+
+    public func selectConversation(id: UUID) async {}
+    public func togglePin(id: UUID) async {}
+    public func renameConversation(id: UUID, title: String) async {}
+    public func deleteConversation(id: UUID) async {}
+
+    public func forkConversation(upToMessageId: UUID) async -> Conversation {
+        activeConversation
+    }
+
+    public func sendUserMessage(_ text: String, attachments: [ChatMessagePart]) async {
+        let userMsg = ChatMessage(role: .user, parts: [.text(id: UUID(), text: text)] + attachments)
+        let replyMsg = ChatMessage(role: .assistant, parts: [.text(id: UUID(), text: "Mock reply to: \(text)")])
+        activeConversation.messageNodes.append(MessageNode(messages: [userMsg]))
+        activeConversation.messageNodes.append(MessageNode(messages: [replyMsg]))
+    }
+
+    public func stopGeneration() {
+        isGenerating = false
+    }
+
+    public func regenerateLastResponse() async {}
+    public func switchVersion(nodeId: UUID, delta: Int) async {}
+    public func deleteMessage(nodeId: UUID) async {}
+    public func editMessage(nodeId: UUID, newText: String) async {}
+}

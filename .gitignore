@@ -32,3 +32,9 @@ temp_aar/
 .commandcode/taste/workflow/taste.md
 Screenshots/
 Screenshot_*.jpg
+iosNative/DomChatIOS.xcodeproj/
+iosNative/DerivedData/
+iosNative/out/
+iosNative/.swiftpm/
+*.ipa
+*.xcarchive
