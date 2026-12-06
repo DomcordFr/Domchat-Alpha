@@ -127,10 +127,15 @@ public struct DisplaySettingsView: View {
                                 .background(
                                     RoundedRectangle(cornerRadius: 12)
                                         .fill(itemPalette.surfaceContainer)
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 12)
-                                                .strokeBorder(selected ? palette.primary : DomChatTokens.specularBorderSubtle, lineWidth: selected ? 1.5 : 0.5)
-                                        )
+                                        .overlay {
+                                            if selected {
+                                                RoundedRectangle(cornerRadius: 12)
+                                                    .strokeBorder(palette.primary, lineWidth: 1.5)
+                                            } else {
+                                                RoundedRectangle(cornerRadius: 12)
+                                                    .strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5)
+                                            }
+                                        }
                                 )
                             }
                         }

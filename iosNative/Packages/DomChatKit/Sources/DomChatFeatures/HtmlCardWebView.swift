@@ -150,7 +150,7 @@ public struct HtmlCardWebView: UIViewRepresentable {
             if navigationAction.navigationType == .linkActivated,
                let url = navigationAction.request.url,
                (url.scheme == "http" || url.scheme == "https") {
-                UIApplication.shared.open(url)
+                _ = await UIApplication.shared.open(url)
                 return .cancel
             }
             return .allow
