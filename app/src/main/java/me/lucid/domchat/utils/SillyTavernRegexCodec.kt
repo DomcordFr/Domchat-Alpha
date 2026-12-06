@@ -15,7 +15,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import me.lucid.domchat.data.ai.RoleplayPromptAssembler
 import me.lucid.domchat.data.model.PresetRegexRule
+import java.io.ByteArrayInputStream
 import java.util.UUID
+import java.util.zip.ZipInputStream
 
 enum class RegexApplyStage {
     /** Permanent transform applied on message creation/edit (`!markdownOnly && !promptOnly`). */
@@ -29,6 +31,12 @@ enum class RegexApplyStage {
 data class ParsedJsRegex(
     val regex: Regex,
     val isGlobal: Boolean,
+)
+
+data class RegexMergeResult(
+    val merged: List<PresetRegexRule>,
+    val addedCount: Int,
+    val updatedCount: Int,
 )
 
 /**
@@ -63,7 +71,8 @@ object SillyTavernRegexCodec {
         rawJson: String,
         fileName: String? = null,
     ): Result<List<PresetRegexRule>> = runCatching {
-        val elem = codecJson.parseToJsonElement(rawJson)
+        val cleaned = rawJson.removePrefix("\uFEFF")
+        val elem = codecJson.parseToJsonElement(cleaned)
         val rawObjects = extractRawRegexObjects(elem)
         if (rawObjects.isEmpty()) {
             error("No SillyTavern regex scripts found in JSON.")
@@ -79,6 +88,222 @@ object SillyTavernRegexCodec {
                 if (rawObjects.size == 1) it else "$it #${idx + 1}"
             } ?: "Regex Script #${idx + 1}")
         }
+    }
+
+    /**
+     * Detects ZIP archives by PK magic bytes (supports Tavo regex packs and bundled preset zips
+     * even when SAF display names omit the `.zip` extension).
+     */
+    fun isZipPayload(bytes: ByteArray, fileName: String? = null): Boolean {
+        val hasPkHeader = bytes.size >= 4 &&
+            bytes[0] == 0x50.toByte() &&
+            bytes[1] == 0x4B.toByte() &&
+            (bytes[2] == 0x03.toByte() || bytes[2] == 0x05.toByte() || bytes[2] == 0x07.toByte()) &&
+            (bytes[3] == 0x04.toByte() || bytes[3] == 0x06.toByte() || bytes[3] == 0x08.toByte())
+        if (hasPkHeader) return true
+        return fileName?.endsWith(".zip", ignoreCase = true) == true &&
+            bytes.size >= 2 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte()
+    }
+
+    /**
+     * Natural numeric-aware filename comparator so `0001.json`..`0143.json` and `1.json`..`10.json`
+     * always import in exact intended execution order.
+     */
+    val naturalFileNameComparator: Comparator<String> = Comparator { a, b ->
+        var i = 0
+        var j = 0
+        val lenA = a.length
+        val lenB = b.length
+        while (i < lenA && j < lenB) {
+            val ca = a[i]
+            val cb = b[j]
+            if (ca.isDigit() && cb.isDigit()) {
+                val startA = i
+                while (i < lenA && a[i].isDigit()) i++
+                val startB = j
+                while (j < lenB && b[j].isDigit()) j++
+                val numA = a.substring(startA, i).trimStart('0')
+                val numB = b.substring(startB, j).trimStart('0')
+                val lenCmp = numA.length.compareTo(numB.length)
+                if (lenCmp != 0) return@Comparator lenCmp
+                val strCmp = numA.compareTo(numB)
+                if (strCmp != 0) return@Comparator strCmp
+                // Tie-break equal numeric values by digit count (e.g. "01" before "1")
+                val rawLenCmp = (i - startA).compareTo(j - startB)
+                if (rawLenCmp != 0) return@Comparator rawLenCmp
+            } else {
+                val cmp = ca.lowercaseChar().compareTo(cb.lowercaseChar())
+                if (cmp != 0) return@Comparator cmp
+                i++
+                j++
+            }
+        }
+        lenA.compareTo(lenB)
+    }
+
+    /**
+     * Extracts all valid UTF-8 `.json` entries from a `.zip` archive in natural filename order,
+     * skipping macOS `__MACOSX/` and AppleDouble `._*` metadata entries.
+     */
+    fun extractJsonEntriesFromZip(zipBytes: ByteArray): List<Pair<String, String>> {
+        val entries = mutableListOf<Pair<String, String>>()
+        var totalBytesRead = 0L
+        val maxTotalBytes = 25L * 1024L * 1024L
+        val maxEntries = 500
+        ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
+            while (entries.size < maxEntries) {
+                val entry = zis.nextEntry ?: break
+                val name = entry.name
+                val baseName = name.substringAfterLast('/')
+                val isJunk = entry.isDirectory ||
+                    name.startsWith("__MACOSX/", ignoreCase = true) ||
+                    name.contains("/__MACOSX/", ignoreCase = true) ||
+                    baseName.startsWith("._")
+                if (!isJunk && baseName.endsWith(".json", ignoreCase = true)) {
+                    val buf = java.io.ByteArrayOutputStream()
+                    val chunk = ByteArray(8192)
+                    while (true) {
+                        val read = zis.read(chunk)
+                        if (read <= 0) break
+                        totalBytesRead += read
+                        if (totalBytesRead > maxTotalBytes) {
+                            error("ZIP archive exceeds 25 MB uncompressed limit.")
+                        }
+                        buf.write(chunk, 0, read)
+                    }
+                    val text = buf.toString(Charsets.UTF_8.name()).removePrefix("\uFEFF")
+                    entries += name to text
+                }
+                zis.closeEntry()
+            }
+        }
+        return entries.sortedWith(compareBy(naturalFileNameComparator) { it.first })
+    }
+
+    /**
+     * Parses a `.zip` regex pack (such as Tavo's `Tavo-Fix.Vexa.v1.0.zip` containing `0001.json`..`0143.json`)
+     * into an ordered list of [PresetRegexRule]s.
+     */
+    fun parseSillyTavernRegexesFromZip(
+        zipBytes: ByteArray,
+        archiveName: String? = null,
+    ): Result<List<PresetRegexRule>> = runCatching {
+        val entries = extractJsonEntriesFromZip(zipBytes)
+        if (entries.isEmpty()) {
+            error("No .json files found inside ${archiveName ?: "ZIP archive"}.")
+        }
+        val parsed = mutableListOf<PresetRegexRule>()
+        var lastErr: Throwable? = null
+        for ((entryName, raw) in entries) {
+            val res = parseSillyTavernRegexes(raw, entryName)
+            res.onSuccess { parsed += it }
+                .onFailure { lastErr = it }
+        }
+        if (parsed.isEmpty()) {
+            throw lastErr ?: IllegalArgumentException("No SillyTavern or Tavo regex scripts found in ZIP archive.")
+        }
+        parsed
+    }
+
+    /**
+     * Merges [incoming] regex rules into [existing] by deduplicating/upserting on `id` first,
+     * then on case-insensitive trimmed `scriptName` so re-importing a pack (or applying a Tavo-Fix
+     * pack on top of a preset with bundled regexes) updates rules in place instead of creating duplicates
+     * or crashing LazyColumn keys.
+     */
+    fun mergeRegexRules(
+        existing: List<PresetRegexRule>,
+        incoming: List<PresetRegexRule>,
+    ): RegexMergeResult {
+        val result = ArrayList<PresetRegexRule>(existing.size + incoming.size)
+        val indexById = HashMap<String, Int>()
+        val indexByName = HashMap<String, Int>()
+
+        fun normName(name: String): String = name.trim().lowercase()
+
+        for (rule in existing) {
+            val idx = indexById[rule.id]
+            if (idx != null) {
+                result[idx] = rule
+            } else {
+                val newIdx = result.size
+                result.add(rule)
+                indexById[rule.id] = newIdx
+                val key = normName(rule.scriptName)
+                if (key.isNotEmpty() && !indexByName.containsKey(key)) {
+                    indexByName[key] = newIdx
+                }
+            }
+        }
+
+        val initialCount = result.size
+        val updatedIndices = HashSet<Int>()
+
+        for (rule in incoming) {
+            val key = normName(rule.scriptName)
+            val matchIdx = indexById[rule.id] ?: if (key.isNotEmpty()) indexByName[key] else null
+            if (matchIdx != null) {
+                val previous = result[matchIdx]
+                // Preserve existing stable ID if matched by name with a regenerated UUID
+                val replacement = if (previous.id != rule.id && !indexById.containsKey(rule.id)) {
+                    rule.copy(id = previous.id)
+                } else {
+                    rule
+                }
+                result[matchIdx] = replacement
+                indexById[replacement.id] = matchIdx
+                if (key.isNotEmpty()) indexByName[key] = matchIdx
+                if (matchIdx < initialCount) {
+                    updatedIndices.add(matchIdx)
+                }
+            } else {
+                val newIdx = result.size
+                result.add(rule)
+                indexById[rule.id] = newIdx
+                if (key.isNotEmpty()) indexByName[key] = newIdx
+            }
+        }
+
+        return RegexMergeResult(
+            merged = result,
+            addedCount = result.size - initialCount,
+            updatedCount = updatedIndices.size,
+        )
+    }
+
+    /**
+     * Parses one or more selected files (any mix of `.json` and `.zip` archives) in natural
+     * filename order, returning deduplicated [PresetRegexRule]s ready to merge.
+     */
+    fun parseRegexesFromFiles(
+        files: List<Pair<String?, ByteArray>>,
+    ): Result<List<PresetRegexRule>> = runCatching {
+        if (files.isEmpty()) error("No files selected.")
+        val sorted = files.sortedWith(compareBy(naturalFileNameComparator) { it.first.orEmpty() })
+        val collected = mutableListOf<PresetRegexRule>()
+        var lastError: Throwable? = null
+        for ((name, bytes) in sorted) {
+            val res = if (isZipPayload(bytes, name)) {
+                parseSillyTavernRegexesFromZip(bytes, name)
+            } else {
+                parseSillyTavernRegexes(bytes.toString(Charsets.UTF_8), name)
+            }
+            res.onSuccess { collected += it }
+                .onFailure { lastError = it }
+        }
+        if (collected.isEmpty()) {
+            throw lastError ?: IllegalArgumentException("No SillyTavern or Tavo regex scripts found in selected file(s).")
+        }
+        mergeRegexRules(emptyList(), collected).merged
+    }
+
+    fun formatMergeToast(scopeLabel: String, merge: RegexMergeResult): String = when {
+        merge.addedCount > 0 && merge.updatedCount > 0 ->
+            "Added ${merge.addedCount} and updated ${merge.updatedCount} $scopeLabel regex script(s)"
+        merge.updatedCount > 0 ->
+            "Updated ${merge.updatedCount} existing $scopeLabel regex script(s)"
+        else ->
+            "Imported ${merge.addedCount} $scopeLabel regex script(s)"
     }
 
     fun extractEmbeddedRegexes(root: JsonObject): List<PresetRegexRule> {

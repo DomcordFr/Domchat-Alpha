@@ -319,30 +319,83 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
         toaster.show("Deleted \"${target.name}\"", type = ToastType.Info)
     }
 
-    // SAF Import launcher (auto-detects BOTH SillyTavern Preset .json and standalone Regex .json)
+    // SAF Import launcher (supports single or multiple .json files and Tavo/ST .zip packs;
+    // auto-detects presets, standalone regex scripts, or a preset + regex pack selected together)
     val importLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val fileName = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                        val nameIdx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                        if (nameIdx >= 0 && cursor.moveToFirst()) cursor.getString(nameIdx) else null
-                    } ?: uri.lastPathSegment
-                    val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                        ?: error("Could not read selected file.")
-                    val presetAttempt = SillyTavernPresetCodec.parseSillyTavernPreset(raw, fileName)
-                    if (presetAttempt.isSuccess) {
-                        Pair<PresetImportPreview?, Pair<String?, List<PresetRegexRule>>?>(presetAttempt.getOrThrow(), null)
-                    } else {
-                        val regexAttempt = SillyTavernRegexCodec.parseSillyTavernRegexes(raw, fileName)
-                        if (regexAttempt.isSuccess) {
-                            Pair(null, fileName to regexAttempt.getOrThrow())
+                    val rawFiles = uris.map { uri ->
+                        val fileName = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                            val nameIdx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                            if (nameIdx >= 0 && cursor.moveToFirst()) cursor.getString(nameIdx) else null
+                        } ?: uri.lastPathSegment
+                        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                            ?: error("Could not read ${fileName ?: "selected file"}.")
+                        fileName to bytes
+                    }.sortedWith(compareBy(SillyTavernRegexCodec.naturalFileNameComparator) { it.first.orEmpty() })
+
+                    val jsonEntries = mutableListOf<Pair<String?, String>>()
+                    for ((fileName, bytes) in rawFiles) {
+                        if (SillyTavernRegexCodec.isZipPayload(bytes, fileName)) {
+                            val extracted = SillyTavernRegexCodec.extractJsonEntriesFromZip(bytes)
+                            if (extracted.isEmpty()) {
+                                error("No .json files found inside ${fileName ?: "ZIP archive"}.")
+                            }
+                            extracted.forEach { (entryName, text) ->
+                                jsonEntries += entryName to text
+                            }
                         } else {
-                            throw presetAttempt.exceptionOrNull()!!
+                            jsonEntries += fileName to bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF")
                         }
+                    }
+
+                    var foundPreset: PresetImportPreview? = null
+                    val collectedRegexes = mutableListOf<PresetRegexRule>()
+                    var lastError: Throwable? = null
+
+                    for ((entryName, raw) in jsonEntries) {
+                        if (foundPreset == null) {
+                            val presetAttempt = SillyTavernPresetCodec.parseSillyTavernPreset(raw, entryName)
+                            if (presetAttempt.isSuccess) {
+                                foundPreset = presetAttempt.getOrThrow()
+                                continue
+                            } else {
+                                lastError = presetAttempt.exceptionOrNull()
+                            }
+                        }
+                        val regexAttempt = SillyTavernRegexCodec.parseSillyTavernRegexes(raw, entryName)
+                        if (regexAttempt.isSuccess) {
+                            collectedRegexes += regexAttempt.getOrThrow()
+                        } else if (lastError == null) {
+                            lastError = regexAttempt.exceptionOrNull()
+                        }
+                    }
+
+                    if (foundPreset != null) {
+                        val combinedPreset = if (collectedRegexes.isNotEmpty()) {
+                            val mergedRules = SillyTavernRegexCodec.mergeRegexRules(
+                                existing = foundPreset.preset.regexes,
+                                incoming = collectedRegexes,
+                            ).merged
+                            foundPreset.copy(preset = foundPreset.preset.copy(regexes = mergedRules))
+                        } else {
+                            foundPreset
+                        }
+                        Pair<PresetImportPreview?, Pair<String?, List<PresetRegexRule>>?>(combinedPreset, null)
+                    } else if (collectedRegexes.isNotEmpty()) {
+                        val deduped = SillyTavernRegexCodec.mergeRegexRules(emptyList(), collectedRegexes).merged
+                        val sourceLabel = if (rawFiles.size == 1) {
+                            rawFiles.first().first
+                        } else {
+                            "${rawFiles.size} files (${deduped.size} scripts)"
+                        }
+                        Pair(null, sourceLabel to deduped)
+                    } else {
+                        throw lastError ?: IllegalArgumentException("No SillyTavern/Tavo preset or regex scripts found.")
                     }
                 }
             }
@@ -353,16 +406,20 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                 } else if (regexImport != null) {
                     val (_, rules) = regexImport
                     if (draftPreset == null) {
-                        persistGlobalRegexes(globalRegexes + rules)
+                        val merge = SillyTavernRegexCodec.mergeRegexRules(globalRegexes, rules)
+                        persistGlobalRegexes(merge.merged)
                         haptics.perform(HapticPattern.Success)
-                        toaster.show("Imported ${rules.size} regex script(s) as Global Regexes", type = ToastType.Success)
+                        toaster.show(
+                            SillyTavernRegexCodec.formatMergeToast("global", merge),
+                            type = ToastType.Success,
+                        )
                     } else {
                         haptics.perform(HapticPattern.Pop)
                         pendingSmartRegexImport = regexImport
                     }
                 }
             }.onFailure { err ->
-                toaster.show(err.message ?: "Failed to parse JSON file", type = ToastType.Error)
+                toaster.show(err.message ?: "Failed to parse selected file(s)", type = ToastType.Error)
             }
         }
     }
@@ -390,36 +447,47 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
         }
     }
 
-    // SAF Import launcher (SillyTavern Regex .json)
+    // SAF Import launcher (SillyTavern Regex .json, Tavo .zip packs, or multiple .json files)
     val importRegexLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val fileName = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                        val nameIdx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                        if (nameIdx >= 0 && cursor.moveToFirst()) cursor.getString(nameIdx) else null
-                    } ?: uri.lastPathSegment
-                    val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                        ?: error("Could not read selected file.")
-                    SillyTavernRegexCodec.parseSillyTavernRegexes(raw, fileName).getOrThrow()
+                    val files = uris.map { uri ->
+                        val fileName = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                            val nameIdx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                            if (nameIdx >= 0 && cursor.moveToFirst()) cursor.getString(nameIdx) else null
+                        } ?: uri.lastPathSegment
+                        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                            ?: error("Could not read ${fileName ?: "selected file"}.")
+                        fileName to bytes
+                    }
+                    SillyTavernRegexCodec.parseRegexesFromFiles(files).getOrThrow()
                 }
             }
             result.onSuccess { imported ->
                 val targetDraft = draftPreset
                 if (regexImportTarget == "preset" && targetDraft != null) {
-                    persistPresetRegexes(targetDraft.id, targetDraft.regexes + imported)
+                    val merge = SillyTavernRegexCodec.mergeRegexRules(targetDraft.regexes, imported)
+                    persistPresetRegexes(targetDraft.id, merge.merged)
                     haptics.perform(HapticPattern.Success)
-                    toaster.show("Added ${imported.size} regex script(s) to preset", type = ToastType.Success)
+                    toaster.show(
+                        SillyTavernRegexCodec.formatMergeToast("preset", merge),
+                        type = ToastType.Success,
+                    )
                 } else {
-                    persistGlobalRegexes(globalRegexes + imported)
+                    val merge = SillyTavernRegexCodec.mergeRegexRules(globalRegexes, imported)
+                    persistGlobalRegexes(merge.merged)
                     haptics.perform(HapticPattern.Success)
-                    toaster.show("Imported ${imported.size} global regex script(s)", type = ToastType.Success)
+                    toaster.show(
+                        SillyTavernRegexCodec.formatMergeToast("global", merge),
+                        type = ToastType.Success,
+                    )
                 }
             }.onFailure { err ->
-                toaster.show(err.message ?: "Failed to parse regex JSON", type = ToastType.Error)
+                toaster.show(err.message ?: "Failed to parse regex file(s)", type = ToastType.Error)
             }
         }
     }
@@ -744,7 +812,7 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                             color = Color.White,
                         )
                         Text(
-                            text = "Import ST .json or create",
+                            text = "Import .json, .zip, or create",
                             fontSize = 11.5.sp,
                             lineHeight = 14.sp,
                             color = Color.White.copy(alpha = 0.56f),
@@ -889,7 +957,7 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                                             color = Color.White,
                                         )
                                         Text(
-                                            text = "Import any SillyTavern preset .json (including Vexa or Sola with bundled regexes) or standalone regex .json in one tap.",
+                                            text = "Import any SillyTavern or Tavo preset .json (bundled regexes auto-import) or a regex .json / .zip pack in one tap.",
                                             fontSize = 12.5.sp,
                                             lineHeight = 16.5.sp,
                                             color = Color.White.copy(alpha = 0.62f),
@@ -912,8 +980,8 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                                             },
                                         )
                                         PresetStarterCard(
-                                            title = "Import ST .json",
-                                            subtitle = "SillyTavern format",
+                                            title = "Import .json / .zip",
+                                            subtitle = "ST & Tavo formats",
                                             icon = Icons.Rounded.FileDownload,
                                             highlighted = false,
                                             modifier = Modifier.weight(1f),
@@ -955,7 +1023,7 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                         if (globalRegexes.isEmpty()) {
                             item(key = "default_global_regex_empty") {
                                 Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                                    RegexEmptyCard("Import SillyTavern regex scripts (Vexa, Sola V5, FF) to style dialogue, hide thoughts, or render pop-down cards across all chats.")
+                                    RegexEmptyCard("Import SillyTavern .json, Tavo .zip packs, or multiple .json regex files (Vexa, Sola V5, FF) to style dialogue, hide thoughts, or render cards across all chats.")
                                 }
                             }
                         } else {
@@ -1176,7 +1244,7 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
 
                                     if (currentDraft.regexes.isEmpty()) {
                                         item(key = "preset_regex_empty") {
-                                            RegexEmptyCard("No regex scripts attached to this preset. Import a SillyTavern Regex .json or tap Add.")
+                                            RegexEmptyCard("No regex scripts attached to this preset. Import a .json, Tavo .zip pack, or multiple .json files, or tap Add.")
                                         }
                                     } else {
                                         items(
@@ -1387,11 +1455,15 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                     text = "Global Regexes",
                     primary = activeTarget == null,
                     onClick = {
-                        persistGlobalRegexes(globalRegexes + rules)
+                        val merge = SillyTavernRegexCodec.mergeRegexRules(globalRegexes, rules)
+                        persistGlobalRegexes(merge.merged)
                         selectedTab = 1
                         pendingSmartRegexImport = null
                         haptics.perform(HapticPattern.Success)
-                        toaster.show("Imported ${rules.size} global regex script(s)", type = ToastType.Success)
+                        toaster.show(
+                            SillyTavernRegexCodec.formatMergeToast("global", merge),
+                            type = ToastType.Success,
+                        )
                     },
                 )
                 if (activeTarget != null) {
@@ -1399,11 +1471,15 @@ fun SettingPresetsPage(vm: SettingVM = koinViewModel()) {
                         text = "Add to Preset",
                         primary = true,
                         onClick = {
-                            persistPresetRegexes(activeTarget.id, activeTarget.regexes + rules)
+                            val merge = SillyTavernRegexCodec.mergeRegexRules(activeTarget.regexes, rules)
+                            persistPresetRegexes(activeTarget.id, merge.merged)
                             selectedTab = 1
                             pendingSmartRegexImport = null
                             haptics.perform(HapticPattern.Success)
-                            toaster.show("Added ${rules.size} regex script(s) to \"${activeTarget.name}\"", type = ToastType.Success)
+                            toaster.show(
+                                SillyTavernRegexCodec.formatMergeToast("preset", merge),
+                                type = ToastType.Success,
+                            )
                         },
                     )
                 }
@@ -3656,7 +3732,7 @@ private fun RegexSectionHeaderRow(
                     }
                 }
             }
-            SettingActionButton(text = "Import ST", primary = false, onClick = onImport)
+            SettingActionButton(text = "Import", primary = false, onClick = onImport)
             SettingActionButton(text = "Add", icon = Icons.Rounded.Add, primary = true, onClick = onAdd)
         }
     }
