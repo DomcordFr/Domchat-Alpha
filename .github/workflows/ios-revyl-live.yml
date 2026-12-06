@@ -77,7 +77,7 @@ jobs:
           echo "app_path=$APP_PATH" >> "$GITHUB_OUTPUT"
           echo "app_zip=$GITHUB_WORKSPACE/iosNative/out/DomChatIOS.app.zip" >> "$GITHUB_OUTPUT"
 
-      - name: Start Revyl Cloud iOS Simulator, Install App, and Publish Link
+      - name: Upload Build, Start Revyl Cloud iOS Simulator, and Publish Link
         env:
           REVYL_API_KEY: ${{ secrets.REVYL_API_KEY }}
           GH_TOKEN: ${{ github.token }}
@@ -91,8 +91,91 @@ jobs:
           echo "Revyl CLI version:"
           revyl --version || true
 
-          # Start cloud iOS simulator session
-          START_OUT=$(revyl device start --platform ios --timeout "$TIMEOUT_SECS" --json 2>&1 || revyl device start --platform ios --json 2>&1)
+          # 1. Reuse or create the DomChatIOS iOS app in Revyl
+          APP_LIST_JSON=$(revyl app list --platform ios --search DomChatIOS --json 2>/dev/null || echo "{}")
+          APP_ID=$(python3 -c '
+          import json, sys
+          raw = sys.stdin.read()
+          idx = raw.find("{")
+          if idx < 0:
+              idx = raw.find("[")
+          if idx >= 0:
+              try:
+                  data = json.loads(raw[idx:])
+                  items = data if isinstance(data, list) else (data.get("apps") or data.get("items") or data.get("data") or [])
+                  for item in items:
+                      if isinstance(item, dict) and item.get("name") == "DomChatIOS":
+                          print(item.get("id") or item.get("app_id") or "")
+                          sys.exit(0)
+                  for item in items:
+                      if isinstance(item, dict) and (item.get("id") or item.get("app_id")):
+                          print(item.get("id") or item.get("app_id") or "")
+                          sys.exit(0)
+              except Exception:
+                  pass
+          ' <<< "$APP_LIST_JSON")
+
+          if [ -z "$APP_ID" ]; then
+            echo "Creating Revyl iOS app DomChatIOS..."
+            APP_CREATE_OUT=$(revyl app create --name DomChatIOS --platform ios --json 2>&1)
+            echo "$APP_CREATE_OUT"
+            APP_ID=$(python3 -c '
+            import json, sys
+            raw = sys.stdin.read()
+            idx = raw.find("{")
+            if idx >= 0:
+                data = json.loads(raw[idx:])
+                print(data.get("id") or data.get("app_id") or (data.get("app") or {}).get("id") or "")
+            ' <<< "$APP_CREATE_OUT")
+          fi
+
+          if [ -z "$APP_ID" ]; then
+            echo "::error::Failed to resolve or create Revyl iOS app ID."
+            exit 1
+          fi
+          echo "Using Revyl App ID: $APP_ID"
+
+          # 2. Upload the freshly built DomChatIOS.app.zip
+          echo "Uploading $APP_ZIP to Revyl..."
+          UPLOAD_OUT=$(revyl build upload --file "$APP_ZIP" --app "$APP_ID" --platform ios --yes --json 2>&1)
+          echo "$UPLOAD_OUT"
+
+          BUILD_VERSION_ID=$(python3 -c '
+          import json, re, sys
+          raw = sys.stdin.read()
+          vid = ""
+          idx = raw.find("{")
+          if idx >= 0:
+              try:
+                  data = json.loads(raw[idx:])
+                  for k in ("version_id", "build_version_id", "build_id", "id"):
+                      if isinstance(data.get(k), str) and data[k]:
+                          vid = data[k]
+                          break
+                  if not vid and isinstance(data.get("builds"), list) and data["builds"]:
+                      b = data["builds"][0]
+                      for k in ("version_id", "build_version_id", "build_id", "id"):
+                          if isinstance(b.get(k), str) and b[k]:
+                              vid = b[k]
+                              break
+              except Exception:
+                  pass
+          if not vid:
+              m = re.search(r"Build ID:\s*([0-9a-fA-F-]+)", raw)
+              if m:
+                  vid = m.group(1)
+          print(vid)
+          ' <<< "$UPLOAD_OUT")
+
+          if [ -z "$BUILD_VERSION_ID" ]; then
+            echo "::error::Failed to parse build_version_id from revyl build upload output."
+            exit 1
+          fi
+          echo "Uploaded Build Version ID: $BUILD_VERSION_ID"
+
+          # 3. Start cloud iOS simulator with the uploaded build pre-installed
+          echo "Starting Revyl iOS Simulator with build $BUILD_VERSION_ID..."
+          START_OUT=$(revyl device start --platform ios --build-version-id "$BUILD_VERSION_ID" --timeout "$TIMEOUT_SECS" --json 2>&1)
           echo "$START_OUT"
 
           VIEWER_URL=$(python3 -c '
@@ -121,10 +204,8 @@ jobs:
           print(url)
           ' <<< "$START_OUT")
 
-          # Install and launch DomChatIOS on the active Revyl simulator session
-          echo "Installing $APP_PATH onto Revyl iOS Simulator..."
-          revyl device install --app "$APP_PATH" || revyl device install --app "$APP_ZIP" || revyl device install "$APP_PATH" || revyl device install "$APP_ZIP"
-          revyl device launch com.domchat.app.ios || revyl device launch --bundle-id com.domchat.app.ios || true
+          # Ensure app is launched in foreground
+          revyl device launch com.domchat.app.ios || revyl device launch || true
 
           if [ -z "$VIEWER_URL" ]; then
             echo "::warning::Could not parse viewer_url from revyl device start output."
@@ -140,6 +221,8 @@ jobs:
               echo "## Revyl iOS Simulator Ready"
               echo ""
               echo "- **Live Viewer URL:** $VIEWER_URL"
+              echo "- **App ID:** \`$APP_ID\`"
+              echo "- **Build Version ID:** \`$BUILD_VERSION_ID\`"
               echo "- **Bundle ID:** \`com.domchat.app.ios\`"
               echo "- **Timeout:** ${TIMEOUT_SECS}s"
             } >> "$GITHUB_STEP_SUMMARY"
