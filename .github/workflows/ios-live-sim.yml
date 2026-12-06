@@ -1,0 +1,235 @@
+name: iOS Live Simulator
+
+on:
+  workflow_dispatch:
+    inputs:
+      duration_minutes:
+        description: 'Session duration in minutes (5 to 45)'
+        required: true
+        default: '20'
+        type: string
+      device_family:
+        description: 'Simulator device family'
+        required: true
+        default: 'iPhone'
+        type: choice
+        options:
+          - iPhone
+          - iPad
+      skip_onboarding:
+        description: 'Launch straight into Chat (skip onboarding)'
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+  statuses: write
+
+jobs:
+  live-simulator:
+    runs-on: macos-26
+    timeout-minutes: 60
+
+    steps:
+      - name: Verify SIM_PASSCODE secret is configured
+        env:
+          SIM_PASSCODE: ${{ secrets.SIM_PASSCODE }}
+        run: |
+          if [ -z "$SIM_PASSCODE" ]; then
+            echo "::error::Missing required repository secret SIM_PASSCODE."
+            echo "Go to GitHub Repo Settings -> Secrets and variables -> Actions -> New repository secret -> Name: SIM_PASSCODE."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Cache Swift Package Manager dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/org.swift.swiftpm
+            ~/Library/Developer/Xcode/DerivedData/SourcePackages
+          key: spm-${{ hashFiles('iosNative/project.yml', 'iosNative/Packages/DomChatKit/Package.swift') }}
+          restore-keys: |
+            spm-
+
+      - name: Install XcodeGen, cloudflared, and generate Xcode project
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          if ! command -v cloudflared >/dev/null 2>&1; then
+            brew install cloudflared
+          fi
+          cd iosNative
+          xcodegen generate
+
+      - name: Select Simulator and Build Debug App
+        id: build_sim
+        env:
+          DEVICE_FAMILY: ${{ inputs.device_family }}
+        run: |
+          SIM_ID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, os, sys
+          family = os.environ.get("DEVICE_FAMILY", "iPhone")
+          data = json.load(sys.stdin)
+          for runtime, devs in sorted(data.get("devices", {}).items(), reverse=True):
+              if "iOS" in runtime:
+                  for d in devs:
+                      name = d.get("name", "")
+                      if d.get("isAvailable") and family in name:
+                          print(d["udid"])
+                          sys.exit(0)
+          ')
+          if [ -z "$SIM_ID" ]; then
+            echo "::error::No available iOS Simulator found for family $DEVICE_FAMILY"
+            exit 1
+          fi
+          echo "sim_id=$SIM_ID" >> "$GITHUB_OUTPUT"
+          echo "Selected Simulator UDID: $SIM_ID ($DEVICE_FAMILY)"
+
+          xcrun simctl boot "$SIM_ID" >/dev/null 2>&1 || true
+          xcrun simctl bootstatus "$SIM_ID" -b
+
+          xcodebuild build \
+            -project iosNative/DomChatIOS.xcodeproj \
+            -scheme DomChatIOS \
+            -sdk iphonesimulator \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIM_ID" \
+            -derivedDataPath iosNative/DerivedData \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+          APP_PATH=$(find iosNative/DerivedData/Build/Products/Debug-iphonesimulator -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "::error::Built Debug DomChatIOS.app not found"
+            exit 1
+          fi
+          echo "app_path=$APP_PATH" >> "$GITHUB_OUTPUT"
+          xcrun simctl install "$SIM_ID" "$APP_PATH"
+
+          if [ "${{ inputs.skip_onboarding }}" = "true" ]; then
+            xcrun simctl launch "$SIM_ID" com.domchat.app.ios --skip-onboarding
+          else
+            xcrun simctl launch "$SIM_ID" com.domchat.app.ios
+          fi
+
+      - name: Start serve-sim, Auth Gate, and Cloudflare Tunnel
+        id: stream
+        env:
+          SIM_ID: ${{ steps.build_sim.outputs.sim_id }}
+          SIM_PASSCODE: ${{ secrets.SIM_PASSCODE }}
+          GH_TOKEN: ${{ github.token }}
+          RAW_DURATION: ${{ inputs.duration_minutes }}
+        run: |
+          set -euo pipefail
+
+          DURATION=$(python3 -c '
+          import os
+          try:
+              v = int(os.environ.get("RAW_DURATION", "20"))
+          except Exception:
+              v = 20
+          print(max(5, min(45, v)))
+          ')
+
+          # Start serve-sim on localhost:3200
+          npx -y serve-sim --port 3200 > /tmp/serve-sim.log 2>&1 &
+          SERVE_PID=$!
+
+          for i in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:3200 >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+
+          # Ensure HID touch/keyboard channel is active on Xcode 26 simulators
+          npx -y serve-sim repair-input -d "$SIM_ID" >/dev/null 2>&1 || true
+          if [ "${{ inputs.skip_onboarding }}" = "true" ]; then
+            xcrun simctl launch "$SIM_ID" com.domchat.app.ios --skip-onboarding >/dev/null 2>&1 || true
+          else
+            xcrun simctl launch "$SIM_ID" com.domchat.app.ios >/dev/null 2>&1 || true
+          fi
+
+          # Start passcode auth gate on localhost:3201 -> localhost:3200
+          GATE_PORT=3201 UPSTREAM_PORT=3200 node .github/ios-live-sim/gate.cjs > /tmp/gate.log 2>&1 &
+          GATE_PID=$!
+
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:3201/__domchat_health >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+
+          # Start Cloudflare quick tunnel pointing strictly at the auth gate (port 3201)
+          cloudflared tunnel --no-autoupdate --url http://127.0.0.1:3201 > /tmp/cloudflared.log 2>&1 &
+          TUNNEL_PID=$!
+
+          TUNNEL_URL=""
+          for i in $(seq 1 45); do
+            TUNNEL_URL=$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/cloudflared.log | head -n 1 || true)
+            if [ -n "$TUNNEL_URL" ]; then
+              break
+            fi
+            sleep 1
+          done
+
+          if [ -z "$TUNNEL_URL" ]; then
+            echo "::error::Failed to obtain trycloudflare.com tunnel URL"
+            cat /tmp/cloudflared.log || true
+            kill "$SERVE_PID" "$GATE_PID" "$TUNNEL_PID" >/dev/null 2>&1 || true
+            exit 1
+          fi
+
+          # Publish live URL immediately via GitHub Commit Status (no passcode in URL)
+          curl -fsS -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
+            -d "$(python3 -c 'import json, sys; print(json.dumps({"state":"pending","context":"iOS Live Simulator","target_url":sys.argv[1],"description":f"Live for {sys.argv[2]}m (passcode protected)"}))' "$TUNNEL_URL" "$DURATION")" \
+            >/dev/null
+
+          {
+            echo "## iOS Live Simulator Ready"
+            echo ""
+            echo "- **Live URL:** $TUNNEL_URL"
+            echo "- **Device:** ${{ inputs.device_family }} (\`$SIM_ID\`)"
+            echo "- **Duration:** ${DURATION} minutes"
+            echo "- **Auth:** Protected by your \`SIM_PASSCODE\` secret"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "Live simulator session started for ${DURATION} minutes."
+
+          END_TIME=$(( $(date +%s) + DURATION * 60 ))
+          while [ "$(date +%s)" -lt "$END_TIME" ]; do
+            if ! kill -0 "$SERVE_PID" 2>/dev/null || ! kill -0 "$GATE_PID" 2>/dev/null || ! kill -0 "$TUNNEL_PID" 2>/dev/null; then
+              echo "A streaming process exited early; ending session."
+              break
+            fi
+            sleep 15
+          done
+
+          kill "$TUNNEL_PID" "$GATE_PID" "$SERVE_PID" >/dev/null 2>&1 || true
+
+      - name: Mark Live Simulator Commit Status Ended
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsS -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
+            -d '{"state":"success","context":"iOS Live Simulator","description":"Live simulator session ended"}' \
+            >/dev/null || true
