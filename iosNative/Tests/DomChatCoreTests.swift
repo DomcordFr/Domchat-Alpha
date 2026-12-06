@@ -365,7 +365,7 @@ final class DomChatCoreTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: tempURL) }
         let store = SettingsStore(settingsURL: tempURL, defaults: defaults)
         store.globalRegexes = [
-            RegexScript(scriptName: "Wrap", findRegex: "<card>(.*?)</card>", replaceString: "<div>$1</div>", placement: [2], markdownOnly: true)
+            PresetRegexRule(scriptName: "Wrap", findRegex: #"/<card>(.*?)<\/card>/g"#, replaceString: "<div>$1</div>", placement: [2], markdownOnly: true)
         ]
         let service = ChatService(
             database: db,
@@ -375,12 +375,13 @@ final class DomChatCoreTests: XCTestCase {
             haptics: NoopHaptics(),
             regexCodec: SillyTavernRegexCodec()
         )
-        let msg = ChatMessage(role: .assistant, parts: [.text(id: UUID(), content: "A <card>One</card>")])
+        let msg = ChatMessage(role: .assistant, parts: [.text(id: UUID(), text: "A <card>One</card>")])
         XCTAssertEqual(service.displayText(for: msg, messageIndexFromEnd: 0), "A <div>One</div>")
         store.globalRegexes[0].replaceString = "<span>$1</span>"
         XCTAssertEqual(service.displayText(for: msg, messageIndexFromEnd: 0), "A <span>One</span>")
     }
 
+    @MainActor
     func testAndroidNodeTimestampPreservedWhenImporting() throws {
         let convId = UUID().uuidString
         let aid = DomChatDefaults.defaultAssistantID.uuidString
@@ -401,14 +402,14 @@ final class DomChatCoreTests: XCTestCase {
             title: "Older",
             messageNodes: [
                 MessageNode(messages: [
-                    ChatMessage(role: .user, parts: [.text(id: UUID(), content: "Hi")], createdAt: threeDaysAgo)
+                    ChatMessage(role: .user, parts: [.text(id: UUID(), text: "Hi")], createdAt: threeDaysAgo)
                 ])
             ],
             createdAt: threeDaysAgo,
             updatedAt: threeDaysAgo
         )
         try db.saveConversation(conv)
-        let stats = try StatsEngine(database: db).computeStats(windowDays: 7)
+        let stats = try StatsEngine(database: db).computeStats()
         XCTAssertEqual(stats.activeStreakDays, 0)
     }
 }
