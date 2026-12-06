@@ -164,6 +164,37 @@ public struct CatalogProviderPreset: Codable, Equatable, Sendable, Identifiable 
     }
 }
 
+public struct CatalogModelVersion: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let aliases: [String]
+    public let matchPatterns: [String]
+    public let type: String?
+    public let inputModalities: [String]?
+    public let outputModalities: [String]?
+    public let abilities: [String]?
+    public let contextWindow: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case id, aliases, type, abilities
+        case matchPatterns = "match_patterns"
+        case inputModalities = "input_modalities"
+        case outputModalities = "output_modalities"
+        case contextWindow = "context_window"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        aliases = try c.decodeIfPresent([String].self, forKey: .aliases) ?? []
+        matchPatterns = try c.decodeIfPresent([String].self, forKey: .matchPatterns) ?? []
+        type = try c.decodeIfPresent(String.self, forKey: .type)
+        inputModalities = try c.decodeIfPresent([String].self, forKey: .inputModalities)
+        outputModalities = try c.decodeIfPresent([String].self, forKey: .outputModalities)
+        abilities = try c.decodeIfPresent([String].self, forKey: .abilities)
+        contextWindow = try c.decodeIfPresent(Int.self, forKey: .contextWindow)
+    }
+}
+
 public struct CatalogModelFamily: Codable, Equatable, Sendable, Identifiable {
     public let id: String
     public let aliases: [String]
@@ -175,9 +206,10 @@ public struct CatalogModelFamily: Codable, Equatable, Sendable, Identifiable {
     public let abilities: [String]
     public let providerSlug: String?
     public let contextWindow: Int?
+    public let versions: [CatalogModelVersion]
 
     enum CodingKeys: String, CodingKey {
-        case id, aliases, icon, type, abilities
+        case id, aliases, icon, type, abilities, versions
         case matchPatterns = "match_patterns"
         case inputModalities = "input_modalities"
         case outputModalities = "output_modalities"
@@ -197,6 +229,7 @@ public struct CatalogModelFamily: Codable, Equatable, Sendable, Identifiable {
         abilities = try c.decodeIfPresent([String].self, forKey: .abilities) ?? []
         providerSlug = try c.decodeIfPresent(String.self, forKey: .providerSlug)
         contextWindow = try c.decodeIfPresent(Int.self, forKey: .contextWindow)
+        versions = try c.decodeIfPresent([CatalogModelVersion].self, forKey: .versions) ?? []
     }
 }
 
@@ -354,28 +387,57 @@ public final class DomChatCatalog: Sendable {
 
     public func resolveModelMetadata(modelId: String, displayName: String? = nil) -> AIModel {
         let lower = modelId.lowercased()
-        for family in modelFamilies {
-            for pat in family.matchPatterns {
-                if let regex = try? NSRegularExpression(pattern: pat, options: [.caseInsensitive]) {
-                    let range = NSRange(location: 0, length: (modelId as NSString).length)
-                    if regex.firstMatch(in: modelId, range: range) != nil {
-                        let mType: ModelType = ModelType(rawValue: family.type.uppercased()) ?? .chat
-                        let iconSlug = family.icon.map { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent } ?? family.providerSlug
-                        return AIModel(
-                            modelId: modelId,
-                            displayName: displayName ?? modelId,
-                            type: mType,
-                            contextWindowTokens: family.contextWindow ?? 131_072,
-                            supportsVision: family.inputModalities.contains("IMAGE"),
-                            supportsTools: family.abilities.contains("TOOL"),
-                            supportsReasoning: family.abilities.contains("REASONING"),
-                            inputModalities: family.inputModalities,
-                            outputModalities: family.outputModalities,
-                            customIconSlug: iconSlug
-                        )
-                    }
+        let fullRange = NSRange(location: 0, length: (modelId as NSString).length)
+        func matches(_ patterns: [String]) -> Bool {
+            for pat in patterns {
+                if let regex = try? NSRegularExpression(pattern: pat, options: [.caseInsensitive]),
+                   regex.firstMatch(in: modelId, range: fullRange) != nil {
+                    return true
                 }
             }
+            return false
+        }
+
+        // First check specific family versions across all families, then fall back to broad family match
+        for family in modelFamilies {
+            for version in family.versions where matches(version.matchPatterns) {
+                let effectiveType = (version.type ?? family.type).uppercased()
+                let effectiveInput = version.inputModalities ?? family.inputModalities
+                let effectiveOutput = version.outputModalities ?? family.outputModalities
+                let effectiveAbilities = version.abilities ?? family.abilities
+                let effectiveCtx = version.contextWindow ?? family.contextWindow ?? 131_072
+                let mType: ModelType = ModelType(rawValue: effectiveType) ?? .chat
+                let iconSlug = family.icon.map { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent } ?? family.providerSlug
+                return AIModel(
+                    modelId: modelId,
+                    displayName: displayName ?? modelId,
+                    type: mType,
+                    contextWindowTokens: effectiveCtx,
+                    supportsVision: effectiveInput.contains("IMAGE"),
+                    supportsTools: effectiveAbilities.contains("TOOL"),
+                    supportsReasoning: effectiveAbilities.contains("REASONING"),
+                    inputModalities: effectiveInput,
+                    outputModalities: effectiveOutput,
+                    customIconSlug: iconSlug
+                )
+            }
+        }
+
+        for family in modelFamilies where matches(family.matchPatterns) {
+            let mType: ModelType = ModelType(rawValue: family.type.uppercased()) ?? .chat
+            let iconSlug = family.icon.map { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent } ?? family.providerSlug
+            return AIModel(
+                modelId: modelId,
+                displayName: displayName ?? modelId,
+                type: mType,
+                contextWindowTokens: family.contextWindow ?? 131_072,
+                supportsVision: family.inputModalities.contains("IMAGE"),
+                supportsTools: family.abilities.contains("TOOL"),
+                supportsReasoning: family.abilities.contains("REASONING"),
+                inputModalities: family.inputModalities,
+                outputModalities: family.outputModalities,
+                customIconSlug: iconSlug
+            )
         }
         let isEmbedding = lower.contains("embed") || lower.contains("bge-") || lower.contains("e5-")
         let isImage = lower.contains("dall-e") || lower.contains("imagen") || lower.contains("flux") || lower.contains("stable-diffusion")
