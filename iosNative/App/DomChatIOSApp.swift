@@ -55,6 +55,9 @@ final class LiveAppContainer: AppContainerProtocol {
         if settings.createNewConversationOnStart {
             settings.primeColdStartDefaultAssistant()
         }
+        if ProcessInfo.processInfo.arguments.contains("--skip-onboarding") {
+            settings.hasCompletedOnboarding = true
+        }
 
         self.keychain = kc
         self.settingsStore = settings

@@ -61,6 +61,21 @@ targets:
         CODE_SIGNING_ALLOWED: NO
         CODE_SIGNING_REQUIRED: NO
         CODE_SIGN_IDENTITY: ""
+  DomChatIOSUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: DomChatIOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.domchat.app.ios.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: DomChatIOS
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
 schemes:
   DomChatIOS:
     build:
@@ -71,3 +86,12 @@ schemes:
       targets:
         - name: DomChatIOSTests
           parallelizable: true
+  DomChatIOSUITests:
+    build:
+      targets:
+        DomChatIOS: all
+        DomChatIOSUITests: [test]
+    test:
+      targets:
+        - name: DomChatIOSUITests
+          parallelizable: false

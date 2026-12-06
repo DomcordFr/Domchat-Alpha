@@ -1,0 +1,91 @@
+name: iOS Automated Screenshots
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - ios-native
+      - 'ios/**'
+    paths:
+      - 'iosNative/**'
+      - '.github/workflows/ios-screenshots.yml'
+
+jobs:
+  screenshots:
+    runs-on: macos-26
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache Swift Package Manager dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/org.swift.swiftpm
+            ~/Library/Developer/Xcode/DerivedData/SourcePackages
+          key: spm-${{ hashFiles('iosNative/project.yml', 'iosNative/Packages/DomChatKit/Package.swift') }}
+          restore-keys: |
+            spm-
+
+      - name: Install XcodeGen and generate Xcode project
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          cd iosNative
+          xcodegen generate
+
+      - name: Run XCUITest Screenshot Suite
+        run: |
+          SIM_ID=$(xcrun simctl list devices available 'iPhone' -j | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          for runtime, devs in sorted(data.get("devices", {}).items(), reverse=True):
+              if "iOS" in runtime:
+                  for d in devs:
+                      if d.get("isAvailable") and "iPhone" in d.get("name", ""):
+                          print(d["udid"])
+                          sys.exit(0)
+          ')
+          if [ -z "$SIM_ID" ]; then
+            echo "::error::No available iPhone Simulator found"
+            exit 1
+          fi
+          xcrun simctl boot "$SIM_ID" >/dev/null 2>&1 || true
+          xcrun simctl bootstatus "$SIM_ID" -b
+
+          rm -rf iosNative/UITestResults.xcresult iosNative/out/screenshots
+          mkdir -p iosNative/out/screenshots
+
+          NSUnbufferedIO=YES xcodebuild test \
+            -project iosNative/DomChatIOS.xcodeproj \
+            -scheme DomChatIOSUITests \
+            -destination "platform=iOS Simulator,id=$SIM_ID" \
+            -derivedDataPath iosNative/DerivedData \
+            -resultBundlePath iosNative/UITestResults.xcresult \
+            -parallel-testing-enabled NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Export PNG Screenshots from XCResult
+        if: always()
+        run: |
+          mkdir -p iosNative/out/screenshots_raw iosNative/out/screenshots
+          if [ -d iosNative/UITestResults.xcresult ]; then
+            xcrun xcresulttool export attachments \
+              --path iosNative/UITestResults.xcresult \
+              --output-path iosNative/out/screenshots_raw || true
+            find iosNative/out/screenshots_raw -type f -iname "*.png" -exec cp {} iosNative/out/screenshots/ \;
+          fi
+          ls -la iosNative/out/screenshots
+
+      - name: Upload Screenshots Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DomChatIOS-Screenshots
+          path: iosNative/out/screenshots
+          if-no-files-found: warn

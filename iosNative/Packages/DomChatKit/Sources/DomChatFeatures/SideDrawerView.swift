@@ -344,6 +344,7 @@ public struct SideDrawerView: View {
                         .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.6))
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("domchat_settings_button")
             }
         }
         .padding(.horizontal, 12)

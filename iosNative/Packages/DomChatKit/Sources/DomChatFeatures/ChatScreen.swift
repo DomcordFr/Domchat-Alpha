@@ -515,6 +515,7 @@ public struct ChatScreen: View {
                         .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("domchat_drawer_button")
 
                 // Center Title -> Opens CharacterInspectorSheet (NEVER AssistantPicker!)
                 Button {
