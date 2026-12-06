@@ -9,7 +9,7 @@ public struct LorebooksView: View {
     private let haptics: any HapticPerforming
 
     @State private var showImporter = false
-    @State private var selectedLorebookIndex: Int? = nil
+    @State private var selectedLorebookId: UUID? = nil
     @State private var statusMessage: String? = nil
     @State private var errorMessage: String? = nil
 
@@ -66,10 +66,10 @@ public struct LorebooksView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
-                    ForEach(Array(settingsStore.lorebooks.enumerated()), id: \.element.id) { idx, book in
+                    ForEach(settingsStore.lorebooks) { book in
                         HStack {
                             Button {
-                                selectedLorebookIndex = idx
+                                selectedLorebookId = book.id
                             } label: {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(book.name)
@@ -82,8 +82,12 @@ public struct LorebooksView: View {
                             }
                             Spacer()
                             Toggle("", isOn: Binding(
-                                get: { settingsStore.lorebooks[idx].enabled },
-                                set: { settingsStore.lorebooks[idx].enabled = $0 }
+                                get: { settingsStore.lorebooks.first(where: { $0.id == book.id })?.enabled ?? book.enabled },
+                                set: { val in
+                                    if let i = settingsStore.lorebooks.firstIndex(where: { $0.id == book.id }) {
+                                        settingsStore.lorebooks[i].enabled = val
+                                    }
+                                }
                             ))
                             .labelsHidden()
                         }
@@ -122,14 +126,19 @@ public struct LorebooksView: View {
             }
         }
         .sheet(isPresented: Binding(
-            get: { selectedLorebookIndex != nil },
-            set: { if !$0 { selectedLorebookIndex = nil } }
+            get: { selectedLorebookId != nil },
+            set: { if !$0 { selectedLorebookId = nil } }
         )) {
-            if let idx = selectedLorebookIndex, idx < settingsStore.lorebooks.count {
+            if let bid = selectedLorebookId,
+               let fallback = settingsStore.lorebooks.first(where: { $0.id == bid }) {
                 LorebookDetailSheet(
                     lorebook: Binding(
-                        get: { settingsStore.lorebooks[idx] },
-                        set: { settingsStore.lorebooks[idx] = $0 }
+                        get: { settingsStore.lorebooks.first(where: { $0.id == bid }) ?? fallback },
+                        set: { updated in
+                            if let i = settingsStore.lorebooks.firstIndex(where: { $0.id == bid }) {
+                                settingsStore.lorebooks[i] = updated
+                            }
+                        }
                     ),
                     lorebookCodec: lorebookCodec
                 )
@@ -149,23 +158,45 @@ private struct LorebookDetailSheet: View {
                 Section("Info") {
                     TextField("Name", text: $lorebook.name)
                     TextField("Description", text: $lorebook.description, axis: .vertical)
+                    Stepper("Token Budget: \(lorebook.tokenBudget)", value: $lorebook.tokenBudget, in: 256...16384, step: 256)
                 }
                 Section("Entries (\(lorebook.entries.count))") {
-                    ForEach(Array(lorebook.entries.enumerated()), id: \.element.id) { idx, entry in
-                        Toggle(isOn: Binding(
-                            get: { lorebook.entries[idx].enabled },
-                            set: { lorebook.entries[idx].enabled = $0 }
-                        )) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(entry.name)
-                                    .font(.subheadline.weight(.medium))
-                                Text(entry.activationType == .always ? "Always Active" : entry.keywords.joined(separator: ", "))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
+                    ForEach(lorebook.entries) { entry in
+                        HStack(spacing: 10) {
+                            NavigationLink {
+                                LorebookEntryEditorView(entry: Binding(
+                                    get: { lorebook.entries.first(where: { $0.id == entry.id }) ?? entry },
+                                    set: { updated in
+                                        if let i = lorebook.entries.firstIndex(where: { $0.id == entry.id }) {
+                                            lorebook.entries[i] = updated
+                                        }
+                                    }
+                                ))
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(entry.name.isEmpty ? "Entry" : entry.name)
+                                        .font(.subheadline.weight(.medium))
+                                    Text(entry.activationType == .always ? "Always Active" : entry.keywords.joined(separator: ", "))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
                             }
+                            Toggle("", isOn: Binding(
+                                get: { lorebook.entries.first(where: { $0.id == entry.id })?.enabled ?? entry.enabled },
+                                set: { val in
+                                    if let i = lorebook.entries.firstIndex(where: { $0.id == entry.id }) {
+                                        lorebook.entries[i].enabled = val
+                                    }
+                                }
+                            ))
+                            .labelsHidden()
                         }
                     }
+                    .onDelete { offsets in
+                        lorebook.entries.remove(atOffsets: offsets)
+                    }
+
                     Button {
                         lorebook.entries.append(
                             LorebookEntry(name: "New Entry", prompt: "", activationType: .keywords, keywords: ["keyword"])
@@ -190,5 +221,76 @@ private struct LorebookDetailSheet: View {
                 }
             }
         }
+    }
+}
+
+private struct LorebookEntryEditorView: View {
+    @Binding var entry: LorebookEntry
+
+    private var primaryKeysText: Binding<String> {
+        Binding(
+            get: { entry.keywords.joined(separator: ", ") },
+            set: { raw in
+                entry.keywords = raw.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            }
+        )
+    }
+
+    private var secondaryKeysText: Binding<String> {
+        Binding(
+            get: { entry.secondaryKeywords.joined(separator: ", ") },
+            set: { raw in
+                entry.secondaryKeywords = raw.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            }
+        )
+    }
+
+    var body: some View {
+        Form {
+            Section("Entry Info") {
+                TextField("Title / Comment", text: $entry.name)
+                Toggle("Enabled", isOn: $entry.enabled)
+                Picker("Activation", selection: $entry.activationType) {
+                    Text("Keywords").tag(LorebookActivationType.keywords)
+                    Text("Always Active").tag(LorebookActivationType.always)
+                    Text("RAG").tag(LorebookActivationType.rag)
+                }
+            }
+
+            if entry.activationType != .always {
+                Section("Trigger Logic") {
+                    TextField("Primary Keywords (comma-separated)", text: primaryKeysText)
+                    TextField("Secondary Keywords (comma-separated)", text: secondaryKeysText)
+                    Picker("Selective Logic", selection: $entry.selectiveLogic) {
+                        ForEach(LorebookSelectiveLogic.allCases, id: \.self) { logic in
+                            Text(logic.displayName).tag(logic)
+                        }
+                    }
+                    Toggle("Case Sensitive", isOn: $entry.caseSensitive)
+                    Toggle("Match Whole Words", isOn: $entry.matchWholeWords)
+                    Toggle("Use Regex", isOn: $entry.useRegex)
+                }
+            }
+
+            Section("Placement & Priority") {
+                Picker("Position", selection: $entry.injectionPosition) {
+                    Text("Before System").tag(LorebookInjectionPosition.beforeSystem)
+                    Text("After System").tag(LorebookInjectionPosition.afterSystem)
+                    Text("In-Chat @ Depth").tag(LorebookInjectionPosition.atDepth)
+                }
+                if entry.injectionPosition == .atDepth {
+                    Stepper("Depth: \(entry.depth)", value: $entry.depth, in: 0...25)
+                }
+                Stepper("Scan Depth: \(entry.scanDepth)", value: $entry.scanDepth, in: 1...50)
+                Stepper("Insertion Order: \(entry.insertionOrder)", value: $entry.insertionOrder, in: 0...1000, step: 10)
+                Stepper("Probability: \(entry.probability)%", value: $entry.probability, in: 0...100, step: 5)
+            }
+
+            Section("Prompt Text") {
+                TextField("Lorebook Content", text: $entry.prompt, axis: .vertical)
+                    .lineLimit(5...15)
+            }
+        }
+        .navigationTitle(entry.name.isEmpty ? "Lorebook Entry" : entry.name)
     }
 }

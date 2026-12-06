@@ -2,12 +2,15 @@ import SwiftUI
 import UIKit
 import PhotosUI
 import UniformTypeIdentifiers
+import NukeUI
 import DomChatContracts
 import DomChatDesignSystem
 
 public struct ChatScreen: View {
     private let settingsStore: any SettingsStoring
     private let chatService: any ChatServiceProtocol
+    private let speechSynthesizer: (any SpeechSynthesizing)?
+    private let keychain: (any KeychainStoring)?
     private let haptics: any HapticPerforming
     private let palette: DomChatThemePalette
     private let onOpenDrawer: () -> Void
@@ -24,10 +27,19 @@ public struct ChatScreen: View {
     @State private var activeStyleMode: TextStyleQuickMode = .plain
     @State private var editingNode: MessageNode? = nil
     @State private var editDraftText: String = ""
+    @State private var selectiveCopyText: String? = nil
+    @State private var zoomImagePath: String? = nil
+    @State private var contextSourcesMessage: ChatMessage? = nil
+    @State private var showExportSheet: Bool = false
+    @State private var isImpersonating: Bool = false
+    @State private var speakingMessageId: UUID? = nil
+    @State private var dismissedError: String? = nil
 
     public init(
         settingsStore: any SettingsStoring,
         chatService: any ChatServiceProtocol,
+        speechSynthesizer: (any SpeechSynthesizing)? = nil,
+        keychain: (any KeychainStoring)? = nil,
         haptics: any HapticPerforming,
         palette: DomChatThemePalette,
         onOpenDrawer: @escaping () -> Void,
@@ -36,6 +48,8 @@ public struct ChatScreen: View {
     ) {
         self.settingsStore = settingsStore
         self.chatService = chatService
+        self.speechSynthesizer = speechSynthesizer
+        self.keychain = keychain
         self.haptics = haptics
         self.palette = palette
         self.onOpenDrawer = onOpenDrawer
@@ -47,6 +61,16 @@ public struct ChatScreen: View {
     private var activeAssistant: AssistantProfile {
         settingsStore.activeAssistant(for: chatService.activeConversation)
     }
+    private var effectivePalette: DomChatThemePalette {
+        if let overrideTheme = activeAssistant.overrideThemeId {
+            return DomChatThemePalette.resolve(
+                id: overrideTheme,
+                dark: display.colorScheme != .light,
+                isOled: display.uiSurfaceTier == .oled
+            )
+        }
+        return palette
+    }
     private var contextBreakdown: ContextUsageBreakdown {
         chatService.currentContextBreakdown
     }
@@ -54,7 +78,7 @@ public struct ChatScreen: View {
     public var body: some View {
         ZStack(alignment: .top) {
             // 1. Background Wallpaper or OLED/Theme Surface
-            palette.background.ignoresSafeArea()
+            chatBackdrop
 
             // 2. Chat Messages Stream or Empty State
             VStack(spacing: 0) {
@@ -64,6 +88,29 @@ public struct ChatScreen: View {
                     emptyChatState
                 } else {
                     messageScrollList
+                }
+
+                if let err = chatService.lastError, err != dismissedError {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.red)
+                        Text(err)
+                            .font(.caption)
+                            .foregroundStyle(effectivePalette.onSurface)
+                            .lineLimit(2)
+                        Spacer()
+                        Button {
+                            dismissedError = err
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(effectivePalette.onSurfaceVariant)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .adaptiveGlassSurface(in: RoundedRectangle(cornerRadius: 12), display: display)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 4)
                 }
 
                 // Composer sits safely below messages
@@ -78,15 +125,44 @@ public struct ChatScreen: View {
                 breakdown: contextBreakdown,
                 modelName: settingsStore.activeModel()?.model.displayName ?? "No Model Selected",
                 display: display,
-                palette: palette
+                palette: effectivePalette
             )
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showPlusMenu) {
             composerPlusSheet
-                .presentationDetents([.medium])
+                .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: Binding(
+            get: { selectiveCopyText != nil },
+            set: { if !$0 { selectiveCopyText = nil } }
+        )) {
+            if let text = selectiveCopyText {
+                SelectiveCopySheet(text: text)
+            }
+        }
+        .sheet(isPresented: Binding(
+            get: { zoomImagePath != nil },
+            set: { if !$0 { zoomImagePath = nil } }
+        )) {
+            if let path = zoomImagePath {
+                ZoomableImageSheet(path: path)
+            }
+        }
+        .sheet(isPresented: Binding(
+            get: { contextSourcesMessage != nil },
+            set: { if !$0 { contextSourcesMessage = nil } }
+        )) {
+            if let msg = contextSourcesMessage {
+                UsedContextSourcesSheet(message: msg)
+                    .presentationDetents([.medium])
+            }
+        }
+        .sheet(isPresented: $showExportSheet) {
+            ChatExportSheet(conversation: chatService.activeConversation, chatService: chatService)
+                .presentationDetents([.medium])
         }
         .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhotoItems, matching: .images)
         .onChange(of: selectedPhotoItems) { _, items in
@@ -136,6 +212,22 @@ public struct ChatScreen: View {
         }
     }
 
+    @ViewBuilder
+    private var chatBackdrop: some View {
+        let wpPath = activeAssistant.overrideWallpaperPath ?? display.globalBackgroundPath
+        ZStack {
+            effectivePalette.background.ignoresSafeArea()
+            if let wpPath, let uiImg = UIImage(contentsOfFile: wpPath) {
+                Image(uiImage: uiImg)
+                    .resizable()
+                    .scaledToFill()
+                    .ignoresSafeArea()
+                    .blur(radius: display.globalBackgroundBlur)
+                    .overlay(Color.black.opacity(display.globalBackgroundDim).ignoresSafeArea())
+            }
+        }
+    }
+
     // MARK: - Top Toolbar
 
     private var topToolbar: some View {
@@ -147,7 +239,7 @@ public struct ChatScreen: View {
                 } label: {
                     Image(systemName: "line.3.horizontal")
                         .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(palette.onSurface)
+                        .foregroundStyle(effectivePalette.onSurface)
                         .frame(width: 44, height: 44)
                         .adaptiveGlassSurface(in: Circle(), display: display, interactive: true)
                 }
@@ -157,21 +249,19 @@ public struct ChatScreen: View {
                     onOpenAssistantPicker()
                 } label: {
                     HStack(spacing: 8) {
-                        Circle()
-                            .fill(palette.primary.opacity(0.22))
-                            .frame(width: 24, height: 24)
-                            .overlay {
-                                Text(String(activeAssistant.effectiveChatName.prefix(1)).uppercased())
-                                    .font(.caption2.bold())
-                                    .foregroundStyle(palette.onSurface)
-                            }
+                        DomChatAvatarView(
+                            source: activeAssistant.avatar,
+                            fallbackName: activeAssistant.effectiveChatName,
+                            size: 24,
+                            tint: effectivePalette.primary
+                        )
                         Text(activeAssistant.effectiveChatName)
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(palette.onSurface)
+                            .foregroundStyle(effectivePalette.onSurface)
                             .lineLimit(1)
                         Image(systemName: "chevron.down")
                             .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(palette.onSurfaceVariant)
+                            .foregroundStyle(effectivePalette.onSurfaceVariant)
                     }
                     .padding(.horizontal, 12)
                     .frame(height: 40)
@@ -187,7 +277,7 @@ public struct ChatScreen: View {
                 } label: {
                     ZStack {
                         Circle()
-                            .stroke(palette.onSurface.opacity(0.15), lineWidth: 3)
+                            .stroke(effectivePalette.onSurface.opacity(0.15), lineWidth: 3)
                         Circle()
                             .trim(from: 0, to: CGFloat(contextBreakdown.utilizationFraction))
                             .stroke(
@@ -197,14 +287,14 @@ public struct ChatScreen: View {
                             .rotationEffect(.degrees(-90))
                         Text("\(Int(contextBreakdown.utilizationFraction * 100))")
                             .font(.system(size: 10, weight: .bold, design: .rounded))
-                            .foregroundStyle(palette.onSurface)
+                            .foregroundStyle(effectivePalette.onSurface)
                     }
                     .frame(width: 38, height: 38)
                     .padding(3)
                     .adaptiveGlassSurface(in: Circle(), display: display, interactive: true)
                 }
 
-                // New Chat Button
+                // New Chat Button (always binds fresh chat cleanly)
                 Button {
                     haptics.perform(.pop, enabled: display.enableUIHaptics)
                     Task {
@@ -213,7 +303,7 @@ public struct ChatScreen: View {
                 } label: {
                     Image(systemName: "square.and.pencil")
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(palette.onSurface)
+                        .foregroundStyle(effectivePalette.onSurface)
                         .frame(width: 44, height: 44)
                         .adaptiveGlassSurface(in: Circle(), display: display, interactive: true)
                 }
@@ -231,25 +321,22 @@ public struct ChatScreen: View {
                 Spacer(minLength: 48)
 
                 VStack(spacing: 12) {
-                    Circle()
-                        .fill(palette.primary.opacity(0.20))
-                        .frame(width: 72, height: 72)
-                        .overlay {
-                            Text(String(activeAssistant.effectiveChatName.prefix(1)).uppercased())
-                                .font(.title.bold())
-                                .foregroundStyle(palette.onSurface)
-                        }
-                        .overlay(Circle().strokeBorder(DomChatTokens.specularBorderGradient, lineWidth: 0.75))
+                    DomChatAvatarView(
+                        source: activeAssistant.avatar,
+                        fallbackName: activeAssistant.effectiveChatName,
+                        size: 76,
+                        tint: effectivePalette.primary
+                    )
 
                     Text(activeAssistant.effectiveChatName)
                         .font(.title2.weight(.bold))
-                        .foregroundStyle(palette.onSurface)
+                        .foregroundStyle(effectivePalette.onSurface)
 
                     Text(activeAssistant.isDefault
-                         ? "Ready to help — ask anything, brainstorm, or switch characters anytime."
+                         ? "Ready to help - ask anything, brainstorm, or switch characters anytime."
                          : (activeAssistant.scenario?.isEmpty == false ? activeAssistant.scenario! : "Tap below to begin your story."))
                         .font(.subheadline)
-                        .foregroundStyle(palette.onSurfaceVariant)
+                        .foregroundStyle(effectivePalette.onSurfaceVariant)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 24)
                 }
@@ -280,7 +367,7 @@ public struct ChatScreen: View {
         } label: {
             Label(title, systemImage: icon)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(palette.onSurface)
+                .foregroundStyle(effectivePalette.onSurface)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
                 .adaptiveGlassSurface(in: Capsule(), display: display, interactive: true)
@@ -293,12 +380,19 @@ public struct ChatScreen: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 14) {
-                    ForEach(chatService.activeConversation.messageNodes) { node in
+                    let nodes = chatService.activeConversation.messageNodes
+                    ForEach(Array(nodes.enumerated()), id: \.element.id) { idx, node in
+                        let depthFromEnd = max(0, nodes.count - 1 - idx)
+                        let renderedText = chatService.displayText(for: node.currentMessage, messageIndexFromEnd: depthFromEnd)
+                        let isStreamingLast = (idx == nodes.count - 1) && chatService.isGenerating
                         MessageNodeBubbleView(
                             node: node,
+                            renderedText: renderedText,
                             assistantName: activeAssistant.effectiveChatName,
                             display: display,
-                            palette: palette,
+                            palette: effectivePalette,
+                            isSpeakingThisMessage: (speechSynthesizer?.isSpeaking == true) && speakingMessageId == node.currentMessage.id,
+                            isStreamingLast: isStreamingLast,
                             onRegenerate: {
                                 Task { await chatService.regenerateLastResponse() }
                             },
@@ -318,6 +412,32 @@ public struct ChatScreen: View {
                             onCopy: {
                                 UIPasteboard.general.string = node.currentMessage.plainText
                                 haptics.perform(.pop, enabled: display.enableUIHaptics)
+                            },
+                            onSelectiveCopy: {
+                                selectiveCopyText = node.currentMessage.plainText
+                            },
+                            onSpeak: {
+                                if speechSynthesizer?.isSpeaking == true && speakingMessageId == node.currentMessage.id {
+                                    speechSynthesizer?.stop()
+                                    speakingMessageId = nil
+                                } else {
+                                    speakingMessageId = node.currentMessage.id
+                                    let ttsProv = settingsStore.activeTTSProvider()
+                                    let ttsKey = ttsProv.flatMap { keychain?.loadSecret(forKey: "tts.\($0.id.uuidString)") }
+                                    speechSynthesizer?.speak(
+                                        node.currentMessage.plainText,
+                                        provider: ttsProv,
+                                        apiKey: ttsKey,
+                                        rate: display.ttsSpeechRate,
+                                        pitch: display.ttsPitch
+                                    )
+                                }
+                            },
+                            onTapImage: { path in
+                                zoomImagePath = path
+                            },
+                            onInspectSources: {
+                                contextSourcesMessage = node.currentMessage
                             }
                         )
                         .id(node.id)
@@ -346,22 +466,30 @@ public struct ChatScreen: View {
                         ForEach(pendingAttachments) { part in
                             ZStack(alignment: .topTrailing) {
                                 RoundedRectangle(cornerRadius: 12)
-                                    .fill(palette.surfaceContainer)
+                                    .fill(effectivePalette.surfaceContainer)
                                     .frame(width: 58, height: 58)
                                     .overlay {
                                         switch part {
-                                        case .image:
-                                            Image(systemName: "photo")
-                                                .foregroundStyle(palette.onSurface)
+                                        case .image(_, let path, _):
+                                            if let img = UIImage(contentsOfFile: path) {
+                                                Image(uiImage: img)
+                                                    .resizable()
+                                                    .scaledToFill()
+                                                    .frame(width: 58, height: 58)
+                                                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                                            } else {
+                                                Image(systemName: "photo")
+                                                    .foregroundStyle(effectivePalette.onSurface)
+                                            }
                                         case .document(_, _, let name, _):
                                             Text(name)
                                                 .font(.system(size: 9))
                                                 .lineLimit(2)
                                                 .padding(4)
-                                                .foregroundStyle(palette.onSurface)
+                                                .foregroundStyle(effectivePalette.onSurface)
                                         default:
                                             Image(systemName: "paperclip")
-                                                .foregroundStyle(palette.onSurface)
+                                                .foregroundStyle(effectivePalette.onSurface)
                                         }
                                     }
                                     .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
@@ -383,20 +511,20 @@ public struct ChatScreen: View {
 
             AdaptiveGlassContainer(spacing: 8) {
                 HStack(alignment: .bottom, spacing: 8) {
-                    // Left + Icon: Liquid Glass border in Liquid Glass, subtle Settings border in OLED
+                    // Left + Icon: keeps Liquid Glass border in Liquid Glass, subtle Settings border in OLED
                     Button {
                         haptics.perform(.pop, enabled: display.enableUIHaptics)
                         showPlusMenu = true
                     } label: {
                         Image(systemName: "plus")
                             .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(palette.onSurface)
+                            .foregroundStyle(effectivePalette.onSurface)
                             .frame(width: 44, height: 44)
                             .adaptiveGlassSurface(
                                 in: Circle(),
                                 display: display,
                                 interactive: true,
-                                subtleBorder: display.uiSurfaceTier == .oled
+                                subtleBorder: true
                             )
                     }
 
@@ -404,8 +532,8 @@ public struct ChatScreen: View {
                     HStack(alignment: .bottom, spacing: 8) {
                         TextField("Message \(activeAssistant.effectiveChatName)...", text: $inputText, axis: .vertical)
                             .font(.body)
-                            .foregroundStyle(palette.onSurface)
-                            .tint(palette.primary)
+                            .foregroundStyle(effectivePalette.onSurface)
+                            .tint(effectivePalette.primary)
                             .lineLimit(1...5)
                             .padding(.leading, 14)
                             .padding(.vertical, 10)
@@ -425,10 +553,10 @@ public struct ChatScreen: View {
                         } label: {
                             Image(systemName: chatService.isGenerating ? "stop.fill" : "arrow.up")
                                 .font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(chatService.isGenerating ? .white : palette.onPrimary)
+                                .foregroundStyle(chatService.isGenerating ? .white : effectivePalette.onPrimary)
                                 .frame(width: 34, height: 34)
                                 .background(
-                                    Circle().fill(chatService.isGenerating ? Color.red : palette.primary)
+                                    Circle().fill(chatService.isGenerating ? Color.red : effectivePalette.primary)
                                 )
                         }
                         .disabled(!chatService.isGenerating && inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pendingAttachments.isEmpty)
@@ -442,7 +570,7 @@ public struct ChatScreen: View {
         }
     }
 
-    // MARK: - Composer + Menu Sheet (incl. Plain Text Styling Option)
+    // MARK: - Composer + Menu Sheet
 
     private var composerPlusSheet: some View {
         NavigationStack {
@@ -460,6 +588,38 @@ public struct ChatScreen: View {
                     } label: {
                         Label("Documents & Files", systemImage: "doc")
                     }
+                }
+
+                Section("Roleplay Actions") {
+                    Button {
+                        showPlusMenu = false
+                        Task { await chatService.continueLastMessage() }
+                    } label: {
+                        Label("Continue Last Response", systemImage: "forward.frame")
+                    }
+                    .disabled(chatService.isGenerating || chatService.activeConversation.messageNodes.isEmpty)
+
+                    Button {
+                        showPlusMenu = false
+                        isImpersonating = true
+                        Task {
+                            if let draft = await chatService.impersonateUserDraft() {
+                                inputText = draft
+                            }
+                            isImpersonating = false
+                        }
+                    } label: {
+                        Label(isImpersonating ? "Writing User Draft..." : "Impersonate User Turn", systemImage: "person.wave.2")
+                    }
+                    .disabled(chatService.isGenerating || isImpersonating)
+
+                    Button {
+                        showPlusMenu = false
+                        showExportSheet = true
+                    } label: {
+                        Label("Export Conversation", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(chatService.activeConversation.messageNodes.isEmpty)
                 }
 
                 Section("Text Styling") {
@@ -497,7 +657,7 @@ public struct ChatScreen: View {
     private func contextRingColor(for fraction: Double) -> Color {
         if fraction >= 0.85 { return .red }
         if fraction >= 0.65 { return .orange }
-        return palette.primary
+        return effectivePalette.primary
     }
 
     private func saveAttachmentTempFile(data: Data, ext: String) -> String? {
@@ -517,15 +677,22 @@ public struct ChatScreen: View {
 
 private struct MessageNodeBubbleView: View {
     let node: MessageNode
+    let renderedText: String
     let assistantName: String
     let display: DisplaySetting
     let palette: DomChatThemePalette
+    let isSpeakingThisMessage: Bool
+    let isStreamingLast: Bool
     let onRegenerate: () -> Void
     let onSwitchBranch: (Int) -> Void
     let onFork: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
     let onCopy: () -> Void
+    let onSelectiveCopy: () -> Void
+    let onSpeak: () -> Void
+    let onTapImage: (String) -> Void
+    let onInspectSources: () -> Void
 
     @State private var showReasoning = false
     @State private var webViewHeight: CGFloat = 120
@@ -545,6 +712,19 @@ private struct MessageNodeBubbleView: View {
                             .font(.caption2)
                             .foregroundStyle(palette.onSurfaceVariant.opacity(0.75))
                     }
+                    if display.showContextStacks && (!message.usedLorebookNames.isEmpty || message.usedMemoryCount > 0) {
+                        Button(action: onInspectSources) {
+                            Label(
+                                "\(message.usedLorebookNames.count)L · \(message.usedMemoryCount)M",
+                                systemImage: "book.closed"
+                            )
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(palette.primary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(palette.primary.opacity(0.14), in: Capsule())
+                        }
+                    }
                 }
                 .padding(.horizontal, 4)
             }
@@ -561,6 +741,15 @@ private struct MessageNodeBubbleView: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(palette.primary)
                 }
+                .onChange(of: isStreamingLast) { _, streaming in
+                    if streaming {
+                        if !showReasoning { showReasoning = true }
+                    } else if display.autoCloseThinking && showReasoning {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            showReasoning = false
+                        }
+                    }
+                }
                 .padding(10)
                 .adaptiveGlassSurface(
                     in: RoundedRectangle(cornerRadius: 14),
@@ -569,15 +758,61 @@ private struct MessageNodeBubbleView: View {
                 )
             }
 
-            let text = message.plainText
-            if !text.isEmpty {
+            // Image & Document Attachments inside message bubble
+            let mediaParts = message.parts.filter {
+                if case .image = $0 { return true }
+                if case .document = $0 { return true }
+                return false
+            }
+            if !mediaParts.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(mediaParts) { part in
+                        switch part {
+                        case .image(_, let pathOrURL, _):
+                            if pathOrURL.hasPrefix("http://") || pathOrURL.hasPrefix("https://"), let url = URL(string: pathOrURL) {
+                                Button { onTapImage(pathOrURL) } label: {
+                                    LazyImage(url: url) { state in
+                                        if let img = state.image { img.resizable().scaledToFill() }
+                                        else { Color.secondary.opacity(0.2) }
+                                    }
+                                    .frame(width: 140, height: 140)
+                                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                                }
+                            } else if let uiImg = UIImage(contentsOfFile: pathOrURL) {
+                                Button { onTapImage(pathOrURL) } label: {
+                                    Image(uiImage: uiImg)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: 140, height: 140)
+                                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                                }
+                            }
+                        case .document(_, _, let name, _):
+                            Label(name, systemImage: "doc.fill")
+                                .font(.caption)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .adaptiveGlassSurface(in: Capsule(), kind: .chatBubble, display: display)
+                        default:
+                            EmptyView()
+                        }
+                    }
+                }
+            }
+
+            if !renderedText.isEmpty {
                 let useBubble = isUser || display.showAssistantBubbles
                 Group {
-                    if !isUser && HtmlBlockDetector.containsRenderableHtml(text) {
-                        HtmlCardWebView(htmlContent: text, measuredHeight: $webViewHeight)
-                            .frame(height: webViewHeight)
+                    if !isUser && HtmlBlockDetector.containsRenderableHtml(renderedText) {
+                        HtmlCardWebView(
+                            htmlContent: renderedText,
+                            isDark: display.colorScheme != .light,
+                            fontScale: display.fontSizeRatio,
+                            measuredHeight: $webViewHeight
+                        )
+                        .frame(height: webViewHeight)
                     } else {
-                        RoleplayRichTextView(text: text, display: display, palette: palette, isUser: isUser)
+                        RoleplayRichTextView(text: renderedText, display: display, palette: palette, isUser: isUser)
                     }
                 }
                 .padding(.horizontal, useBubble ? 14 : 2)
@@ -585,7 +820,7 @@ private struct MessageNodeBubbleView: View {
                 .modifier(ConditionalBubbleSurface(enabled: useBubble, display: display))
             }
 
-            // Action Strip (Branch Switcher + Copy + Edit + Delete + Fork + Regenerate)
+            // Action Strip
             HStack(spacing: 12) {
                 if node.messages.count > 1 {
                     HStack(spacing: 6) {
@@ -604,6 +839,17 @@ private struct MessageNodeBubbleView: View {
                 Button(action: onCopy) {
                     Image(systemName: "doc.on.doc").font(.caption)
                 }
+                .contextMenu {
+                    Button("Copy Full Message", action: onCopy)
+                    Button("Selective Copy Sheet", action: onSelectiveCopy)
+                }
+
+                if !isUser {
+                    Button(action: onSpeak) {
+                        Image(systemName: isSpeakingThisMessage ? "stop.circle" : "speaker.wave.2").font(.caption)
+                    }
+                }
+
                 Button(action: onEdit) {
                     Image(systemName: "pencil").font(.caption)
                 }
@@ -648,7 +894,7 @@ private struct ConditionalBubbleSurface: ViewModifier {
     }
 }
 
-// MARK: - Context Circle Popover Details Sheet
+// MARK: - Context Popover, Selective Copy, Image Zoom & Export Sheets
 
 private struct ContextDetailsSheet: View {
     let breakdown: ContextUsageBreakdown
@@ -690,6 +936,155 @@ private struct ContextDetailsSheet: View {
             }
             .navigationTitle("Context Breakdown")
             .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}
+
+private struct SelectiveCopySheet: View {
+    let text: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var selectedLines: Set<Int> = []
+
+    private var paragraphs: [String] {
+        text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List(Array(paragraphs.enumerated()), id: \.offset) { idx, line in
+                Button {
+                    if selectedLines.contains(idx) {
+                        selectedLines.remove(idx)
+                    } else {
+                        selectedLines.insert(idx)
+                    }
+                } label: {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: selectedLines.contains(idx) ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(selectedLines.contains(idx) ? Color.accentColor : Color.secondary)
+                        Text(line)
+                            .foregroundStyle(.primary)
+                            .font(.subheadline)
+                    }
+                }
+            }
+            .navigationTitle("Selective Copy")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Copy Selected") {
+                        let picked = paragraphs.enumerated()
+                            .filter { selectedLines.contains($0.offset) }
+                            .map(\.element)
+                            .joined(separator: "\n\n")
+                        UIPasteboard.general.string = picked.isEmpty ? text : picked
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct ZoomableImageSheet: View {
+    let path: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var scale: CGFloat = 1.0
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Color.black.ignoresSafeArea()
+                Group {
+                    if path.hasPrefix("http://") || path.hasPrefix("https://"), let url = URL(string: path) {
+                        LazyImage(url: url) { state in
+                            if let img = state.image { img.resizable().scaledToFit() }
+                            else { ProgressView().tint(.white) }
+                        }
+                    } else if let uiImg = UIImage(contentsOfFile: path) {
+                        Image(uiImage: uiImg)
+                            .resizable()
+                            .scaledToFit()
+                    }
+                }
+                .scaleEffect(scale)
+                .gesture(
+                    MagnificationGesture()
+                        .onChanged { val in scale = max(1, min(4, val)) }
+                )
+                .onTapGesture(count: 2) {
+                    withAnimation { scale = scale > 1.2 ? 1.0 : 2.0 }
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+private struct UsedContextSourcesSheet: View {
+    let message: ChatMessage
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Triggered Lorebooks (\(message.usedLorebookNames.count))") {
+                    if message.usedLorebookNames.isEmpty {
+                        Text("None triggered on this turn").foregroundStyle(.secondary)
+                    } else {
+                        ForEach(message.usedLorebookNames, id: \.self) { name in
+                            Label(name, systemImage: "book.closed.fill")
+                        }
+                    }
+                }
+                Section("Injected Memories") {
+                    LabeledContent("Recalled Entries", value: "\(message.usedMemoryCount)")
+                }
+            }
+            .navigationTitle("Context Sources")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+private struct ChatExportSheet: View {
+    let conversation: Conversation
+    let chatService: any ChatServiceProtocol
+    @State private var format: ChatExportFormat = .markdown
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Picker("Export Format", selection: $format) {
+                    ForEach(ChatExportFormat.allCases) { f in
+                        Text(f.displayName).tag(f)
+                    }
+                }
+                let payload = chatService.exportConversation(conversation, format: format)
+                ShareLink(item: payload, preview: SharePreview("domchat_export.\(format == .json ? "json" : (format == .markdown ? "md" : "txt"))")) {
+                    Label("Share Exported Chat", systemImage: "square.and.arrow.up")
+                }
+            }
+            .navigationTitle("Export Chat")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
+            }
         }
     }
 }

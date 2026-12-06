@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import DomChatContracts
 
-/// Live chat state & branching message service backed by GRDB SQLite + UnifiedAIClient.
+/// Live chat state, roleplay prompt assembly, display-regex rendering, and branching service backed by GRDB SQLite + UnifiedAIClient.
 @MainActor
 @Observable
 public final class ChatService: ChatServiceProtocol {
@@ -10,6 +10,7 @@ public final class ChatService: ChatServiceProtocol {
     public var activeConversation: Conversation = Conversation(assistantId: DomChatDefaults.defaultAssistantID)
     public var isGenerating: Bool = false
     public var lastError: String? = nil
+    public var deletedHistory: [Conversation] = []
 
     public var currentContextBreakdown: ContextUsageBreakdown {
         let (_, model) = settingsStore.activeModel() ?? (
@@ -17,10 +18,7 @@ public final class ChatService: ChatServiceProtocol {
             AIModel(modelId: "default")
         )
         let assistant = settingsStore.activeAssistant(for: activeConversation)
-        let presetId = activeConversation.activeChatPresetId ?? settingsStore.displaySetting.activeChatPresetId
-        let activePreset = presetId.flatMap { id in
-            settingsStore.chatPresets.first(where: { $0.id == id })
-        }
+        let activePreset = resolveActivePreset(for: activeConversation)
         return ContextBudgetCalculator.calculate(
             model: model,
             conversation: activeConversation,
@@ -38,6 +36,10 @@ public final class ChatService: ChatServiceProtocol {
     private let regexCodec: (any RegexCodecProtocol)?
     private let memoryManager: (any MemoryManaging)?
     private var generationTask: Task<Void, Never>?
+    private var activeGenerationId: UUID?
+    private var autoTitledConversationIds: Set<UUID> = []
+    private var initialPrefixTitleByConv: [UUID: String] = [:]
+    private var displayCache: [String: String] = [:]
 
     public init(
         database: AppDatabase,
@@ -56,6 +58,8 @@ public final class ChatService: ChatServiceProtocol {
         self.regexCodec = regexCodec
         self.memoryManager = memoryManager
     }
+
+    // MARK: - Conversation Lifecycle
 
     public func loadInitialConversation(createNewOnStart: Bool) async {
         refreshSummaries()
@@ -76,11 +80,11 @@ public final class ChatService: ChatServiceProtocol {
         let assistant = settingsStore.assistants.first(where: { $0.id == assistantId })
         var nodes: [MessageNode] = []
         if let greeting = assistant?.firstMessage.trimmingCharacters(in: .whitespacesAndNewlines),
-           !greeting.isEmpty {
-            let expanded = expandMacros(greeting, assistant: assistant!)
+           !greeting.isEmpty, let assistant {
+            let expanded = expandSimpleMacros(greeting, assistant: assistant)
             var greetingVersions = [ChatMessage(role: .assistant, parts: [.text(id: UUID(), text: expanded)], versionTag: "v0")]
-            for (idx, alt) in (assistant?.alternateGreetings ?? []).enumerated() where !alt.isEmpty {
-                greetingVersions.append(ChatMessage(role: .assistant, parts: [.text(id: UUID(), text: expandMacros(alt, assistant: assistant!))], versionTag: "v\(idx + 1)"))
+            for (idx, alt) in assistant.alternateGreetings.enumerated() where !alt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                greetingVersions.append(ChatMessage(role: .assistant, parts: [.text(id: UUID(), text: expandSimpleMacros(alt, assistant: assistant))], versionTag: "v\(idx + 1)"))
             }
             nodes.append(MessageNode(messages: greetingVersions, selectIndex: 0))
         }
@@ -90,6 +94,7 @@ public final class ChatService: ChatServiceProtocol {
             messageNodes: nodes
         )
         activeConversation = conv
+        displayCache.removeAll()
         if !nodes.isEmpty {
             persistActiveConversation()
         }
@@ -100,6 +105,7 @@ public final class ChatService: ChatServiceProtocol {
         stopGeneration()
         if let loaded = try? database.fetchConversation(id: id) {
             activeConversation = loaded
+            displayCache.removeAll()
             settingsStore.selectedAssistantId = loaded.assistantId
         }
     }
@@ -133,6 +139,10 @@ public final class ChatService: ChatServiceProtocol {
         if activeConversation.id == id {
             stopGeneration()
         }
+        if let existing = try? database.fetchConversation(id: id) {
+            deletedHistory.insert(existing, at: 0)
+            if deletedHistory.count > 10 { deletedHistory.removeLast() }
+        }
         try? database.deleteConversation(id: id)
         refreshSummaries()
         if activeConversation.id == id {
@@ -142,6 +152,14 @@ public final class ChatService: ChatServiceProtocol {
                 _ = await createNewConversation(assistantId: DomChatDefaults.defaultAssistantID)
             }
         }
+    }
+
+    public func restoreDeletedConversation(id: UUID) async {
+        guard let idx = deletedHistory.firstIndex(where: { $0.id == id }) else { return }
+        let restored = deletedHistory.remove(at: idx)
+        try? database.saveConversation(restored)
+        refreshSummaries()
+        activeConversation = restored
     }
 
     public func forkConversation(upToMessageId: UUID) async -> Conversation {
@@ -169,30 +187,89 @@ public final class ChatService: ChatServiceProtocol {
             isFork: true
         )
         activeConversation = forked
+        displayCache.removeAll()
         persistActiveConversation()
         return forked
     }
+
+    // MARK: - Messaging & Roleplay Controls
 
     public func sendUserMessage(_ text: String, attachments: [ChatMessagePart]) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !attachments.isEmpty else { return }
         stopGeneration()
 
+        let finalUserText: String
+        let assistant = settingsStore.activeAssistant(for: activeConversation)
+        if let codec = regexCodec {
+            let rules = activeRegexRules(for: activeConversation)
+            finalUserText = codec.applyRegexRules(
+                text: trimmed,
+                rules: rules,
+                placement: 1,
+                stage: .persist,
+                depth: 0,
+                charName: assistant.effectiveChatName,
+                userName: activePersona().name
+            )
+        } else {
+            finalUserText = trimmed
+        }
+
         var parts: [ChatMessagePart] = []
-        if !trimmed.isEmpty {
-            parts.append(.text(id: UUID(), text: trimmed))
+        if !finalUserText.isEmpty {
+            parts.append(.text(id: UUID(), text: finalUserText))
         }
         parts.append(contentsOf: attachments)
 
         let userMsg = ChatMessage(role: .user, parts: parts, createdAt: Date())
         activeConversation.messageNodes.append(MessageNode(messages: [userMsg], selectIndex: 0))
         if activeConversation.title.isEmpty && !trimmed.isEmpty {
-            activeConversation.title = String(trimmed.prefix(48))
+            let initialTitle = String(trimmed.prefix(48))
+            activeConversation.title = initialTitle
+            initialPrefixTitleByConv[activeConversation.id] = initialTitle
         }
         activeConversation.updatedAt = Date()
         persistActiveConversation()
 
-        await runAssistantGeneration(replacingNodeIndex: nil)
+        await runAssistantGeneration(replacingNodeIndex: nil, extraDirective: nil)
+    }
+
+    public func continueLastMessage() async {
+        guard !isGenerating else { return }
+        let assistant = settingsStore.activeAssistant(for: activeConversation)
+        let prompt = settingsStore.displaySetting.rpContinuePrompt
+        let msg = ChatMessage(role: .user, parts: [.text(id: UUID(), text: expandSimpleMacros(prompt, assistant: assistant))])
+        await runAssistantGeneration(replacingNodeIndex: nil, extraDirective: msg)
+    }
+
+    public func impersonateUserDraft() async -> String? {
+        guard let (provider, model) = settingsStore.activeModel() else { return nil }
+        let keys = resolveApiKeys(for: provider)
+        let assistant = settingsStore.activeAssistant(for: activeConversation)
+        let directive = expandSimpleMacros(settingsStore.displaySetting.rpImpersonatePrompt, assistant: assistant)
+        let messages = activeConversation.currentMessages + [ChatMessage(role: .user, parts: [.text(id: UUID(), text: directive)])]
+        do {
+            var draft = ""
+            let stream = aiClient.streamCompletion(
+                provider: provider,
+                model: model,
+                apiKey: keys.first ?? "",
+                messages: messages,
+                systemPrompt: "Write only the user's next in-character response with no meta commentary.",
+                temperature: assistant.temperature ?? 0.85,
+                topP: assistant.topP,
+                maxTokens: 320,
+                samplers: nil
+            )
+            for try await delta in stream {
+                if case .text(let chunk) = delta { draft.append(chunk) }
+            }
+            return draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        } catch {
+            lastError = error.localizedDescription
+            return nil
+        }
     }
 
     public func stopGeneration() {
@@ -204,9 +281,9 @@ public final class ChatService: ChatServiceProtocol {
     public func regenerateLastResponse() async {
         guard let lastNodeIndex = activeConversation.messageNodes.indices.last else { return }
         if activeConversation.messageNodes[lastNodeIndex].role == .assistant {
-            await runAssistantGeneration(replacingNodeIndex: lastNodeIndex)
+            await runAssistantGeneration(replacingNodeIndex: lastNodeIndex, extraDirective: nil)
         } else {
-            await runAssistantGeneration(replacingNodeIndex: nil)
+            await runAssistantGeneration(replacingNodeIndex: nil, extraDirective: nil)
         }
     }
 
@@ -217,6 +294,7 @@ public final class ChatService: ChatServiceProtocol {
         let next = (activeConversation.messageNodes[idx].selectIndex + delta + count) % count
         activeConversation.messageNodes[idx].selectIndex = next
         activeConversation.updatedAt = Date()
+        displayCache.removeAll()
         persistActiveConversation()
         haptics.perform(.tick, enabled: settingsStore.displaySetting.enableUIHaptics)
     }
@@ -224,6 +302,7 @@ public final class ChatService: ChatServiceProtocol {
     public func deleteMessage(nodeId: UUID) async {
         activeConversation.messageNodes.removeAll { $0.id == nodeId }
         activeConversation.updatedAt = Date()
+        displayCache.removeAll()
         persistActiveConversation()
         haptics.perform(.pop, enabled: settingsStore.displaySetting.enableUIHaptics)
     }
@@ -233,20 +312,110 @@ public final class ChatService: ChatServiceProtocol {
         let sel = activeConversation.messageNodes[idx].selectIndex
         guard sel < activeConversation.messageNodes[idx].messages.count else { return }
         var msg = activeConversation.messageNodes[idx].messages[sel]
+        var updatedText = newText
+        if let codec = regexCodec {
+            let assistant = settingsStore.activeAssistant(for: activeConversation)
+            let editRules = activeRegexRules(for: activeConversation).filter(\.runOnEdit)
+            if !editRules.isEmpty {
+                updatedText = codec.applyRegexRules(
+                    text: newText,
+                    rules: editRules,
+                    placement: msg.role == .user ? 1 : 2,
+                    stage: .persist,
+                    depth: 0,
+                    charName: assistant.effectiveChatName,
+                    userName: activePersona().name
+                )
+            }
+        }
         var otherParts = msg.parts.filter {
             if case .text = $0 { return false }
             return true
         }
-        otherParts.insert(.text(id: UUID(), text: newText), at: 0)
+        let existingTextId = msg.parts.first(where: { if case .text = $0 { return true }; return false })?.id ?? UUID()
+        otherParts.insert(.text(id: existingTextId, text: updatedText), at: 0)
         msg.parts = otherParts
         activeConversation.messageNodes[idx].messages[sel] = msg
         activeConversation.updatedAt = Date()
+        displayCache.removeAll()
         persistActiveConversation()
+    }
+
+    // MARK: - Display Regex Rendering (Vexa/Sola Flightdeck HTML)
+
+    public func displayText(for message: ChatMessage, messageIndexFromEnd: Int) -> String {
+        let raw = message.plainText
+        guard !raw.isEmpty, let codec = regexCodec else { return raw }
+        let rules = activeRegexRules(for: activeConversation)
+        guard !rules.isEmpty else { return raw }
+
+        let placement = message.role == .user ? 1 : 2
+        let digest = Self.rulesDigest(rules)
+        let cacheKey = "\(message.id.uuidString)|\(raw.hashValue)|\(digest)|\(messageIndexFromEnd)|\(placement)"
+        if let cached = displayCache[cacheKey] {
+            return cached
+        }
+        let assistant = settingsStore.activeAssistant(for: activeConversation)
+        let transformed = codec.applyRegexRules(
+            text: raw,
+            rules: rules,
+            placement: placement,
+            stage: .display,
+            depth: messageIndexFromEnd,
+            charName: assistant.effectiveChatName,
+            userName: activePersona().name
+        )
+        if displayCache.count > 250 { displayCache.removeAll() }
+        displayCache[cacheKey] = transformed
+        return transformed
+    }
+
+    // MARK: - Export & Spontaneous Follow-Ups
+
+    public func exportConversation(_ conversation: Conversation, format: ChatExportFormat) -> String {
+        let assistant = settingsStore.activeAssistant(for: conversation)
+        let personaName = activePersona().name
+        switch format {
+        case .markdown:
+            var out = ["# \(conversation.title.isEmpty ? assistant.effectiveDisplayName : conversation.title)\n"]
+            for msg in conversation.currentMessages {
+                let speaker = msg.role == .user ? personaName : assistant.effectiveChatName
+                out.append("### \(speaker)\n\(msg.plainText)\n")
+            }
+            return out.joined(separator: "\n")
+        case .plainText:
+            return conversation.currentMessages.map { msg in
+                let speaker = msg.role == .user ? personaName : assistant.effectiveChatName
+                return "\(speaker): \(msg.plainText)"
+            }.joined(separator: "\n\n")
+        case .json:
+            let enc = JSONEncoder()
+            enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+            enc.dateEncodingStrategy = .iso8601
+            guard let data = try? enc.encode(conversation),
+                  let str = String(data: data, encoding: .utf8) else { return "{}" }
+            return str
+        }
+    }
+
+    public func checkSpontaneousMessages() async {
+        let assistant = settingsStore.activeAssistant(for: activeConversation)
+        guard assistant.enableSpontaneousMessages, !isGenerating else { return }
+        let lastSent = activeConversation.lastSpontaneousAt ?? activeConversation.updatedAt
+        let elapsedMins = Date().timeIntervalSince(lastSent) / 60.0
+        guard elapsedMins >= Double(max(5, assistant.spontaneousIntervalMinutes)),
+              !activeConversation.messageNodes.isEmpty else { return }
+        activeConversation.lastSpontaneousAt = Date()
+        let nudge = ChatMessage(
+            role: .user,
+            parts: [.text(id: UUID(), text: "(A moment has passed. Send a natural in-character check-in message to \(activePersona().name).)")]
+        )
+        await runAssistantGeneration(replacingNodeIndex: nil, extraDirective: nudge)
     }
 
     // MARK: - Streaming Execution
 
-    private func runAssistantGeneration(replacingNodeIndex: Int?) async {
+    private func runAssistantGeneration(replacingNodeIndex: Int?, extraDirective: ChatMessage?) async {
         lastError = nil
         guard let (provider, model) = settingsStore.activeModel() else {
             lastError = "No active AI model configured. Open Settings → Providers to add one."
@@ -254,13 +423,14 @@ public final class ChatService: ChatServiceProtocol {
             return
         }
 
-        let apiKey = resolveApiKey(for: provider)
+        let keysToTry = resolveApiKeys(for: provider)
         let assistant = settingsStore.activeAssistant(for: activeConversation)
-
         let targetNodeIndex: Int
         let versionIndex: Int
         let versionTag: String
         let assistantMsgId = UUID()
+        let stableTextPartId = UUID()
+        let stableReasoningPartId = UUID()
 
         if let replaceIdx = replacingNodeIndex, replaceIdx < activeConversation.messageNodes.count {
             targetNodeIndex = replaceIdx
@@ -293,9 +463,37 @@ public final class ChatService: ChatServiceProtocol {
             targetNodeIndex = activeConversation.messageNodes.count - 1
         }
 
-        let contextMessages = Array(activeConversation.currentMessages.dropLast())
-        let systemPrompt = buildSystemPrompt(assistant: assistant, model: model)
+        var rawHistory = Array(activeConversation.currentMessages.dropLast())
+        if let extraDirective { rawHistory.append(extraDirective) }
+
+        // Respect truncateIndex, defaultTruncateWindow & autoPruneOverflow budget
+        let budget = activeConversation.perChatContextBudget ?? settingsStore.displaySetting.contextBudgetConfig
+        let effectiveTruncate = activeConversation.truncateIndex >= 0
+            ? activeConversation.truncateIndex
+            : (settingsStore.displaySetting.defaultTruncateWindow > 0 ? max(0, rawHistory.count - settingsStore.displaySetting.defaultTruncateWindow) : -1)
+        if effectiveTruncate >= 0 && effectiveTruncate < rawHistory.count {
+            rawHistory = Array(rawHistory[effectiveTruncate...])
+        }
+        if budget.autoPruneOverflow {
+            let maxHistTok = max(512, budget.chatHistoryTokenBudget)
+            var tok = 0
+            var kept: [ChatMessage] = []
+            for msg in rawHistory.reversed() {
+                let cost = max(8, ContextBudgetCalculator.estimateTokens(msg.plainText))
+                if tok + cost > maxHistTok && !kept.isEmpty { break }
+                tok += cost
+                kept.append(msg)
+            }
+            rawHistory = kept.reversed()
+        }
+
+        let targetConvId = activeConversation.id
+        let queryEmbedding = await resolveQueryEmbeddingIfConfigured(for: rawHistory.last?.plainText ?? "")
+        let assembled = assemblePrompt(history: rawHistory, assistant: assistant, model: model, queryEmbedding: queryEmbedding)
+        let activePreset = resolveActivePreset(for: activeConversation)
         let startTime = Date()
+        let runId = UUID()
+        activeGenerationId = runId
         isGenerating = true
 
         generationTask = Task { [weak self] in
@@ -303,46 +501,97 @@ public final class ChatService: ChatServiceProtocol {
             var accText = ""
             var accReasoning = ""
             var accUsage: TokenUsage? = nil
+            var lastUIEmit = Date.distantPast
+            var succeeded = false
+            var lastStreamError: Error?
 
-            do {
-                let stream = aiClient.streamCompletion(
-                    provider: provider,
-                    model: model,
-                    apiKey: apiKey,
-                    messages: contextMessages,
-                    systemPrompt: systemPrompt,
-                    temperature: assistant.temperature,
-                    topP: assistant.topP,
-                    maxTokens: assistant.maxTokens
-                )
-                for try await delta in stream {
-                    try Task.checkCancellation()
-                    switch delta {
-                    case .text(let chunk):
-                        accText.append(chunk)
-                    case .reasoning(let chunk):
-                        accReasoning.append(chunk)
-                    case .usage(let usage):
-                        accUsage = usage
-                    case .finished:
-                        break
-                    }
-                    updateStreamingMessage(
-                        nodeIndex: targetNodeIndex,
-                        messageIndex: versionIndex,
-                        text: accText,
-                        reasoning: accReasoning,
-                        usage: accUsage,
-                        finished: false,
-                        durationMs: nil
+            let candidates = keysToTry.isEmpty ? [""] : keysToTry
+            for apiKey in candidates {
+                accText = ""
+                accReasoning = ""
+                do {
+                    let stream = aiClient.streamCompletion(
+                        provider: provider,
+                        model: model,
+                        apiKey: apiKey,
+                        messages: assembled.messages,
+                        systemPrompt: assembled.systemPrompt,
+                        temperature: assistant.temperature,
+                        topP: assistant.topP,
+                        maxTokens: assistant.maxTokens,
+                        samplers: activePreset?.samplers
                     )
+                    for try await delta in stream {
+                        try Task.checkCancellation()
+                        switch delta {
+                        case .text(let chunk):
+                            accText.append(chunk)
+                        case .reasoning(let chunk):
+                            accReasoning.append(chunk)
+                        case .usage(let usage):
+                            accUsage = usage
+                        case .finished:
+                            break
+                        }
+                        let now = Date()
+                        if now.timeIntervalSince(lastUIEmit) >= 0.033 {
+                            lastUIEmit = now
+                            updateStreamingMessage(
+                                nodeIndex: targetNodeIndex,
+                                messageIndex: versionIndex,
+                                textPartId: stableTextPartId,
+                                reasoningPartId: stableReasoningPartId,
+                                text: accText,
+                                reasoning: accReasoning,
+                                usage: accUsage,
+                                finished: false,
+                                durationMs: nil,
+                                usedLorebooks: assembled.lorebookNames,
+                                usedMemories: assembled.memoryCount
+                            )
+                        }
+                    }
+                    succeeded = true
+                    break
+                } catch is CancellationError {
+                    guard activeGenerationId == runId else { return }
+                    if !accText.isEmpty || !accReasoning.isEmpty {
+                        updateStreamingMessage(
+                            nodeIndex: targetNodeIndex,
+                            messageIndex: versionIndex,
+                            textPartId: stableTextPartId,
+                            reasoningPartId: stableReasoningPartId,
+                            text: accText,
+                            reasoning: accReasoning,
+                            usage: accUsage,
+                            finished: true,
+                            durationMs: Int64(Date().timeIntervalSince(startTime) * 1000.0),
+                            usedLorebooks: assembled.lorebookNames,
+                            usedMemories: assembled.memoryCount
+                        )
+                    }
+                    isGenerating = false
+                    persistActiveConversation()
+                    return
+                } catch let err as AIProviderError {
+                    lastStreamError = err
+                    if case .httpError(let code, _) = err, (code == 401 || code == 429), accText.isEmpty {
+                        continue // Rotate to next key in keyPool
+                    }
+                    break
+                } catch {
+                    lastStreamError = error
+                    break
                 }
+            }
 
+            guard activeGenerationId == runId else { return }
+
+            if succeeded {
                 let elapsedMs = Int64(Date().timeIntervalSince(startTime) * 1000.0)
                 let finalRules = activeRegexRules(for: activeConversation)
                 let finalText: String
                 if let codec = regexCodec, !finalRules.isEmpty {
-                    let persona = activePersonaName()
                     finalText = codec.applyRegexRules(
                         text: accText,
                         rules: finalRules,
@@ -350,7 +599,7 @@ public final class ChatService: ChatServiceProtocol {
                         stage: .persist,
                         depth: 0,
                         charName: assistant.effectiveChatName,
-                        userName: persona
+                        userName: activePersona().name
                     )
                 } else {
                     finalText = accText
@@ -359,11 +608,15 @@ public final class ChatService: ChatServiceProtocol {
                 updateStreamingMessage(
                     nodeIndex: targetNodeIndex,
                     messageIndex: versionIndex,
+                    textPartId: stableTextPartId,
+                    reasoningPartId: stableReasoningPartId,
                     text: finalText,
                     reasoning: accReasoning,
                     usage: accUsage,
                     finished: true,
-                    durationMs: elapsedMs
+                    durationMs: elapsedMs,
+                    usedLorebooks: assembled.lorebookNames,
+                    usedMemories: assembled.memoryCount
                 )
                 activeConversation.updatedAt = Date()
                 persistActiveConversation()
@@ -371,22 +624,48 @@ public final class ChatService: ChatServiceProtocol {
                 if settingsStore.displaySetting.enableMessageGenerationHapticEffect {
                     haptics.perform(.success, enabled: settingsStore.displaySetting.enableUIHaptics)
                 }
-            } catch is CancellationError {
+
+                // Adaptive memory extraction + Auto-title in background
+                if assistant.enableMemory && assistant.memoryMode == .adaptive,
+                   let mm = memoryManager,
+                   let lastUser = rawHistory.last(where: { $0.role == .user })?.plainText {
+                    _ = try? mm.extractAdaptiveClaims(assistantId: assistant.id, userText: lastUser, assistantText: finalText)
+                }
+                if settingsStore.displaySetting.autoGenerateChatTitles,
+                   !autoTitledConversationIds.contains(targetConvId),
+                   activeConversation.messageNodes.count <= 4 {
+                    await autoGenerateTitleIfNeeded(
+                        conversationId: targetConvId,
+                        provider: provider,
+                        fallbackModel: model,
+                        apiKey: keysToTry.first ?? ""
+                    )
+                }
+            } else {
                 isGenerating = false
-                persistActiveConversation()
-            } catch {
-                isGenerating = false
-                lastError = error.localizedDescription
+                let msg = lastStreamError?.localizedDescription ?? "Generation failed"
+                lastError = msg
                 haptics.perform(.error, enabled: settingsStore.displaySetting.enableUIHaptics)
-                if accText.isEmpty && accReasoning.isEmpty {
-                    // Remove empty failed placeholder or leave error visible in message
-                    if targetNodeIndex < activeConversation.messageNodes.count {
-                        var node = activeConversation.messageNodes[targetNodeIndex]
-                        if versionIndex < node.messages.count {
-                            node.messages[versionIndex].parts = [.text(id: UUID(), text: "Error: \(error.localizedDescription)")]
-                            activeConversation.messageNodes[targetNodeIndex] = node
-                        }
+                if accText.isEmpty && accReasoning.isEmpty, targetNodeIndex < activeConversation.messageNodes.count {
+                    var node = activeConversation.messageNodes[targetNodeIndex]
+                    if versionIndex < node.messages.count {
+                        node.messages[versionIndex].parts = [.text(id: stableTextPartId, text: "Error: \(msg)")]
+                        activeConversation.messageNodes[targetNodeIndex] = node
                     }
+                } else if !accText.isEmpty || !accReasoning.isEmpty {
+                    updateStreamingMessage(
+                        nodeIndex: targetNodeIndex,
+                        messageIndex: versionIndex,
+                        textPartId: stableTextPartId,
+                        reasoningPartId: stableReasoningPartId,
+                        text: accText,
+                        reasoning: accReasoning,
+                        usage: accUsage,
+                        finished: true,
+                        durationMs: Int64(Date().timeIntervalSince(startTime) * 1000.0),
+                        usedLorebooks: assembled.lorebookNames,
+                        usedMemories: assembled.memoryCount
+                    )
                 }
                 persistActiveConversation()
             }
@@ -397,11 +676,15 @@ public final class ChatService: ChatServiceProtocol {
     private func updateStreamingMessage(
         nodeIndex: Int,
         messageIndex: Int,
+        textPartId: UUID,
+        reasoningPartId: UUID,
         text: String,
         reasoning: String,
         usage: TokenUsage?,
         finished: Bool,
-        durationMs: Int64?
+        durationMs: Int64?,
+        usedLorebooks: [String],
+        usedMemories: Int
     ) {
         guard nodeIndex < activeConversation.messageNodes.count else { return }
         var node = activeConversation.messageNodes[nodeIndex]
@@ -410,119 +693,260 @@ public final class ChatService: ChatServiceProtocol {
 
         var parts: [ChatMessagePart] = []
         if !reasoning.isEmpty {
-            parts.append(.reasoning(id: UUID(), text: reasoning, title: "Reasoning", finished: finished))
+            parts.append(.reasoning(id: reasoningPartId, text: reasoning, title: "Reasoning", finished: finished))
         }
         if !text.isEmpty {
-            parts.append(.text(id: UUID(), text: text))
+            parts.append(.text(id: textPartId, text: text))
         }
         msg.parts = parts
+        msg.usedLorebookNames = usedLorebooks
+        msg.usedMemoryCount = usedMemories
         if let usage { msg.usage = usage }
         if let durationMs { msg.generationDurationMs = durationMs }
         node.messages[messageIndex] = msg
         activeConversation.messageNodes[nodeIndex] = node
     }
 
-    private func resolveApiKey(for provider: AIProviderConfig) -> String {
-        for keyId in provider.keyPool {
-            if let secret = keychain.loadSecret(forKey: keyId), !secret.isEmpty {
-                return secret
+    // MARK: - Full Roleplay Prompt Assembly
+
+    private func resolveQueryEmbeddingIfConfigured(for text: String) async -> [Double]? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let embModelId = settingsStore.embeddingModelId else { return nil }
+        for prov in settingsStore.providers where prov.enabled {
+            if let model = prov.models.first(where: { $0.id == embModelId }) {
+                let key = resolveApiKeys(for: prov).first ?? ""
+                return try? await aiClient.generateEmbedding(text: trimmed, provider: prov, model: model, apiKey: key)
             }
         }
-        return keychain.loadSecret(forKey: "provider.\(provider.id.uuidString)") ?? ""
+        return nil
     }
 
-    private func activePersonaName() -> String {
-        let activeId = settingsStore.displaySetting.activePersonaId
-        return settingsStore.personas.first(where: { $0.id == activeId })?.name
-            ?? settingsStore.personas.first?.name
-            ?? "User"
-    }
-
-    private func buildSystemPrompt(assistant: AssistantProfile, model: AIModel) -> String? {
-        let activePresetId = activeConversation.activeChatPresetId ?? settingsStore.displaySetting.activeChatPresetId
-        let preset = activePresetId.flatMap { id in settingsStore.chatPresets.first(where: { $0.id == id }) }
-
-        // Gather active Lorebooks (conversation override or assistant default + persona)
+    private func assemblePrompt(
+        history: [ChatMessage],
+        assistant: AssistantProfile,
+        model: AIModel,
+        queryEmbedding: [Double]? = nil
+    ) -> (systemPrompt: String?, messages: [ChatMessage], lorebookNames: [String], memoryCount: Int) {
+        let persona = activePersona()
         let activeLoreIds = activeConversation.enabledLorebookIds ?? assistant.enabledLorebookIds
         let activeLorebooks = settingsStore.lorebooks.filter { $0.enabled && activeLoreIds.contains($0.id) }
         let triggeredLore = LorebookEngine.selectTriggeredEntries(
             lorebooks: activeLorebooks,
-            messages: activeConversation.currentMessages,
+            messages: history,
             tokenBudget: settingsStore.displaySetting.contextBudgetConfig.memoryLorebookTokenBudget
         )
         let loreBefore = triggeredLore.filter { $0.injectionPosition == .beforeSystem }.map(\.prompt).joined(separator: "\n\n")
         let loreAfter = triggeredLore.filter { $0.injectionPosition != .beforeSystem }.map(\.prompt).joined(separator: "\n\n")
+        let lorebookNames = Array(Set(triggeredLore.map(\.name))).sorted()
 
-        // Gather Memories if enabled on assistant
+        var retrievedMemories: [AssistantMemory] = []
         let memoryPrompt: String
-        if assistant.enableMemory, let mm = memoryManager {
-            let query = activeConversation.currentMessages.last?.plainText ?? ""
-            let retrieved = (try? mm.searchRelevantMemories(assistantId: assistant.id, query: query, limit: 10)) ?? []
-            memoryPrompt = MemoryEngine.renderMemoryPrompt(memories: retrieved)
+        if assistant.enableMemory && assistant.memoryMode != .off, let mm = memoryManager {
+            let query = history.last?.plainText ?? ""
+            retrievedMemories = (try? mm.searchRelevantMemories(assistantId: assistant.id, query: query, queryEmbedding: queryEmbedding, limit: 10)) ?? []
+            memoryPrompt = MemoryEngine.renderMemoryPrompt(memories: retrievedMemories)
         } else {
             memoryPrompt = ""
         }
 
-        var blocks: [String] = []
-        if let preset {
-            for block in preset.prompts where block.enabled {
-                if block.marker {
-                    switch block.identifier {
-                    case "worldInfoBefore":
-                        if !loreBefore.isEmpty { blocks.append(loreBefore) }
-                    case "worldInfoAfter":
-                        if !loreAfter.isEmpty { blocks.append(loreAfter) }
-                    case "charDescription":
-                        if !assistant.systemPrompt.isEmpty { blocks.append(assistant.systemPrompt) }
-                    case "charPersonality":
-                        if let p = assistant.personality, !p.isEmpty { blocks.append(p) }
-                    case "scenario":
-                        if let s = assistant.scenario, !s.isEmpty { blocks.append(s) }
-                    case "dialogueExamples":
-                        if let d = assistant.exampleDialogue, !d.isEmpty { blocks.append(d) }
-                    case "personaDescription":
-                        let activeId = settingsStore.displaySetting.activePersonaId
-                        if let persona = settingsStore.personas.first(where: { $0.id == activeId }) ?? settingsStore.personas.first,
-                           !persona.description.isEmpty {
-                            blocks.append(persona.description)
-                        }
-                    default:
-                        break
-                    }
-                } else if block.role == .system && !block.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    blocks.append(block.content)
-                }
+        // Apply prompt-only regex rules to history before assembly
+        let rules = activeRegexRules(for: activeConversation)
+        let promptHistory: [ChatMessage] = history.enumerated().map { idx, msg in
+            guard let codec = regexCodec, !rules.isEmpty else { return msg }
+            let depth = history.count - 1 - idx
+            let placement = msg.role == .user ? 1 : 2
+            let replaced = codec.applyRegexRules(
+                text: msg.plainText,
+                rules: rules,
+                placement: placement,
+                stage: .prompt,
+                depth: depth,
+                charName: assistant.effectiveChatName,
+                userName: persona.name
+            )
+            var copy = msg
+            var nonText = msg.parts.filter { if case .text = $0 { return false }; return true }
+            if !replaced.isEmpty {
+                let textId = msg.parts.first(where: { if case .text = $0 { return true }; return false })?.id ?? UUID()
+                nonText.insert(.text(id: textId, text: replaced), at: 0)
             }
-            if !memoryPrompt.isEmpty { blocks.append(memoryPrompt) }
-        } else {
-            if !loreBefore.isEmpty { blocks.append(loreBefore) }
-            if !assistant.systemPrompt.isEmpty { blocks.append(assistant.systemPrompt) }
-            if let p = assistant.personality, !p.isEmpty { blocks.append(p) }
-            if let s = assistant.scenario, !s.isEmpty { blocks.append("<Scenario>\n\(s)\n</Scenario>") }
-            if !loreAfter.isEmpty { blocks.append(loreAfter) }
-            if !memoryPrompt.isEmpty { blocks.append(memoryPrompt) }
+            copy.parts = nonText
+            return copy
         }
 
-        let rawJoined = blocks.joined(separator: "\n\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !rawJoined.isEmpty else { return nil }
-        return expandMacros(rawJoined, assistant: assistant, modelName: model.displayName)
+        let macroCtx = RoleplayPromptAssembler.MacroContext(
+            charName: assistant.effectiveChatName,
+            userName: persona.name,
+            modelName: model.displayName,
+            lastMessage: history.last?.plainText ?? "",
+            lastUserMessage: history.last(where: { $0.role == .user })?.plainText ?? "",
+            lastCharMessage: history.last(where: { $0.role == .assistant })?.plainText ?? "",
+            userPronouns: persona.pronouns,
+            personaDescription: persona.description,
+            charDescription: assistant.systemPrompt,
+            charPersonality: assistant.personality ?? "",
+            scenario: assistant.scenario ?? ""
+        )
+
+        let combinedInjections = settingsStore.globalPromptInjections + assistant.promptInjections
+        let rpPrefill = settingsStore.displaySetting.rpPrefillEnabled ? settingsStore.displaySetting.rpPrefillText : ""
+
+        if let preset = resolveActivePreset(for: activeConversation) {
+            let compiled = RoleplayPromptAssembler.compilePresetMessages(
+                input: .init(
+                    preset: preset,
+                    worldInfoBefore: loreBefore,
+                    worldInfoAfter: loreAfter,
+                    personaBlock: persona.description,
+                    charDescriptionBlock: assistant.systemPrompt,
+                    charPersonalityBlock: assistant.personality ?? "",
+                    scenarioBlock: assistant.scenario ?? "",
+                    exampleDialogueBlock: assistant.exampleDialogue ?? "",
+                    extraSystemPreamble: "",
+                    extraSystemPostamble: memoryPrompt,
+                    promptInjections: combinedInjections,
+                    historyMessages: promptHistory,
+                    rpPrefill: rpPrefill
+                ),
+                ctx: macroCtx
+            )
+            return (compiled.systemPrompt, compiled.messages, lorebookNames, retrievedMemories.count)
+        }
+
+        // Default non-preset path still evaluates full macros, injections & RP prefill
+        var sysBlocks: [String] = []
+        if !loreBefore.isEmpty { sysBlocks.append(loreBefore) }
+        if !assistant.systemPrompt.isEmpty { sysBlocks.append(assistant.systemPrompt) }
+        if let p = assistant.personality, !p.isEmpty { sysBlocks.append(p) }
+        if let s = assistant.scenario, !s.isEmpty { sysBlocks.append("<Scenario>\n\(s)\n</Scenario>") }
+        if !loreAfter.isEmpty { sysBlocks.append(loreAfter) }
+        if !memoryPrompt.isEmpty { sysBlocks.append(memoryPrompt) }
+
+        let evaluatedSys = RoleplayPromptAssembler.evaluatePresetMacros(sysBlocks.joined(separator: "\n\n"), ctx: macroCtx)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        var msgs = promptHistory
+        if !combinedInjections.isEmpty {
+            let injBlocks = combinedInjections.enumerated().compactMap { idx, inj -> PresetPromptBlock? in
+                guard inj.enabled else { return nil }
+                return PresetPromptBlock(
+                    identifier: inj.id,
+                    name: inj.name,
+                    role: inj.role,
+                    content: inj.content,
+                    enabled: true,
+                    injectionPosition: .depth,
+                    injectionDepth: inj.depth,
+                    injectionOrder: idx
+                )
+            }
+            msgs = RoleplayPromptAssembler.injectDepthBlocks(history: msgs, depthBlocks: injBlocks, ctx: macroCtx)
+        }
+        if !rpPrefill.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let evaluatedPrefill = RoleplayPromptAssembler.evaluatePresetMacros(rpPrefill, ctx: macroCtx)
+            msgs.append(ChatMessage(role: .assistant, parts: [.text(id: UUID(), text: evaluatedPrefill)]))
+        }
+        return (evaluatedSys.isEmpty ? nil : evaluatedSys, msgs, lorebookNames, retrievedMemories.count)
     }
 
-    private func expandMacros(_ text: String, assistant: AssistantProfile, modelName: String = "") -> String {
-        let userName = activePersonaName()
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        let dateStr = formatter.string(from: Date())
-        return text
-            .replacingOccurrences(of: "{{char}}", with: assistant.effectiveChatName, options: .caseInsensitive)
-            .replacingOccurrences(of: "{{user}}", with: userName, options: .caseInsensitive)
-            .replacingOccurrences(of: "{{model_name}}", with: modelName, options: .caseInsensitive)
-            .replacingOccurrences(of: "{{cur_date}}", with: dateStr, options: .caseInsensitive)
+    private func autoGenerateTitleIfNeeded(conversationId: UUID, provider: AIProviderConfig, fallbackModel: AIModel, apiKey: String) async {
+        // Never overwrite a user-renamed title
+        guard activeConversation.id == conversationId else { return }
+        let expectedInitial = initialPrefixTitleByConv[conversationId] ?? ""
+        guard activeConversation.title.isEmpty || activeConversation.title == expectedInitial else { return }
+
+        let messages = activeConversation.currentMessages.prefix(4)
+        let convoSnippet = messages.map { "\($0.role.rawValue): \($0.plainText.prefix(240))" }.joined(separator: "\n")
+        guard !convoSnippet.isEmpty else { return }
+
+        let targetId = settingsStore.titleModelId
+        let chosen: (AIProviderConfig, AIModel) = targetId.flatMap { tid in
+            for p in settingsStore.providers where p.enabled {
+                if let m = p.models.first(where: { $0.id == tid }) { return (p, m) }
+            }
+            return nil
+        } ?? (provider, fallbackModel)
+
+        let titleKey = resolveApiKeys(for: chosen.0).first ?? apiKey
+        var generated = ""
+        do {
+            let stream = aiClient.streamCompletion(
+                provider: chosen.0,
+                model: chosen.1,
+                apiKey: titleKey,
+                messages: [ChatMessage(role: .user, parts: [.text(id: UUID(), text: "Summarize this conversation into a concise 3 to 5 word title without quotes:\n\n\(convoSnippet)")])],
+                systemPrompt: "Respond with only a short title.",
+                temperature: 0.3,
+                topP: nil,
+                maxTokens: 24,
+                samplers: nil
+            )
+            for try await delta in stream {
+                if case .text(let chunk) = delta { generated.append(chunk) }
+            }
+            let cleanTitle = generated.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'")))
+            guard !cleanTitle.isEmpty, activeConversation.id == conversationId else { return }
+            activeConversation.title = String(cleanTitle.prefix(60))
+            autoTitledConversationIds.insert(conversationId)
+            persistActiveConversation()
+        } catch {
+            // Keep initial prefix title if auto-title fails
+        }
+    }
+
+    private static func rulesDigest(_ rules: [PresetRegexRule]) -> Int {
+        var hasher = Hasher()
+        for r in rules {
+            hasher.combine(r.id)
+            hasher.combine(r.enabled)
+            hasher.combine(r.findRegex)
+            hasher.combine(r.replaceString)
+            hasher.combine(r.trimStrings)
+            hasher.combine(r.placement)
+            hasher.combine(r.markdownOnly)
+        }
+        return hasher.finalize()
+    }
+
+    private func resolveActivePreset(for conv: Conversation) -> ChatPreset? {
+        let presetId = conv.activeChatPresetId ?? settingsStore.displaySetting.activeChatPresetId
+        return presetId.flatMap { id in settingsStore.chatPresets.first(where: { $0.id == id }) }
+    }
+
+    private func resolveApiKeys(for provider: AIProviderConfig) -> [String] {
+        var keys: [String] = []
+        if let primary = keychain.loadSecret(forKey: "provider.\(provider.id.uuidString)"), !primary.isEmpty {
+            keys.append(primary)
+        }
+        for keyId in provider.keyPool {
+            if let secret = keychain.loadSecret(forKey: keyId), !secret.isEmpty, !keys.contains(secret) {
+                keys.append(secret)
+            }
+        }
+        return keys
+    }
+
+    private func activePersona() -> UserPersona {
+        let activeId = settingsStore.displaySetting.activePersonaId
+        return settingsStore.personas.first(where: { $0.id == activeId })
+            ?? settingsStore.personas.first
+            ?? UserPersona()
+    }
+
+    private func expandSimpleMacros(_ text: String, assistant: AssistantProfile) -> String {
+        let ctx = RoleplayPromptAssembler.MacroContext(
+            charName: assistant.effectiveChatName,
+            userName: activePersona().name,
+            userPronouns: activePersona().pronouns,
+            personaDescription: activePersona().description,
+            charDescription: assistant.systemPrompt,
+            charPersonality: assistant.personality ?? "",
+            scenario: assistant.scenario ?? ""
+        )
+        return RoleplayPromptAssembler.evaluatePresetMacros(text, ctx: ctx)
     }
 
     private func activeRegexRules(for conv: Conversation) -> [PresetRegexRule] {
-        let presetId = conv.activeChatPresetId ?? settingsStore.displaySetting.activeChatPresetId
-        let presetRules = presetId.flatMap { id in settingsStore.chatPresets.first(where: { $0.id == id })?.regexes } ?? []
+        let presetRules = resolveActivePreset(for: conv)?.regexes ?? []
         return settingsStore.globalRegexes + presetRules
     }
 

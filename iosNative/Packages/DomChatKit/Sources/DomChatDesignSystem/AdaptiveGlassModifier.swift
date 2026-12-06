@@ -126,13 +126,13 @@ public struct AdaptiveGlassModifier<S: InsettableShape>: ViewModifier {
                     .glassEffect(configuredGlass, in: shape)
                     .overlay {
                         if subtleBorderInLiquid && specularIntensity > 0 {
-                            shape.strokeBorder(DomChatTokens.specularBorderGradient, lineWidth: 0.5)
+                            shape.strokeBorder(DomChatTokens.specularBorderGradient.opacity(specularIntensity), lineWidth: 0.75)
                         }
                     }
             } else {
                 let border = subtleBorderInLiquid
-                    ? DomChatTokens.specularBorderSubtle
-                    : (colorScheme == .dark ? DomChatTokens.specularBorderGradient : DomChatTokens.lightSpecularBorder)
+                    ? DomChatTokens.specularBorderGradient.opacity(specularIntensity)
+                    : (colorScheme == .dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder)
                 content
                     .background {
                         shape
@@ -140,8 +140,8 @@ public struct AdaptiveGlassModifier<S: InsettableShape>: ViewModifier {
                             .overlay(shape.fill(effectiveTint))
                     }
                     .overlay {
-                        if specularIntensity > 0 {
-                            shape.strokeBorder(border, lineWidth: 0.5)
+                        if (subtleBorderInLiquid || colorScheme == .dark) && specularIntensity > 0 {
+                            shape.strokeBorder(border, lineWidth: subtleBorderInLiquid ? 0.75 : 0.5)
                         }
                     }
             }

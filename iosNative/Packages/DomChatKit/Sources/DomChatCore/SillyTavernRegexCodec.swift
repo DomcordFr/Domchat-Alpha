@@ -94,6 +94,18 @@ public final class SillyTavernRegexCodec: RegexCodecProtocol, @unchecked Sendabl
         return entries.sorted { naturalSortCompare($0.name, $1.name) }
     }
 
+    public static func createZipArchive(entries: [(path: String, data: Data)]) throws -> Data {
+        let archive = try Archive(accessMode: .create)
+        for (path, data) in entries {
+            try archive.addEntry(with: path, type: .file, uncompressedSize: Int64(data.count)) { pos, size in
+                let start = Int(pos)
+                let end = min(data.count, start + size)
+                return data.subdata(in: start..<end)
+            }
+        }
+        return archive.data ?? Data()
+    }
+
     public func parseRegexes(from files: [(name: String?, data: Data)]) throws -> [PresetRegexRule] {
         guard !files.isEmpty else {
             throw CodecError.invalidJSON("No files selected.")

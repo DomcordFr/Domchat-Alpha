@@ -1,4 +1,5 @@
 import Foundation
+import PDFKit
 import DomChatContracts
 
 public enum AIProviderError: LocalizedError, Sendable {
@@ -36,7 +37,8 @@ public final class UnifiedAIClient: AIStreamingClientProtocol, Sendable {
         systemPrompt: String?,
         temperature: Double?,
         topP: Double?,
-        maxTokens: Int?
+        maxTokens: Int?,
+        samplers: PresetSamplers? = nil
     ) -> AsyncThrowingStream<StreamDelta, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
@@ -46,6 +48,10 @@ public final class UnifiedAIClient: AIStreamingClientProtocol, Sendable {
                         throw AIProviderError.missingApiKey(providerName: provider.name)
                     }
 
+                    let effTemp = (samplers?.enabled == true ? samplers?.temperature : nil) ?? temperature
+                    let effTopP = (samplers?.enabled == true ? samplers?.topP : nil) ?? topP
+                    let effMaxTokens = (samplers?.enabled == true ? samplers?.maxResponseTokens : nil) ?? maxTokens
+
                     switch provider.kind {
                     case .openai:
                         try await streamOpenAI(
@@ -54,9 +60,10 @@ public final class UnifiedAIClient: AIStreamingClientProtocol, Sendable {
                             apiKey: trimmedKey,
                             messages: messages,
                             systemPrompt: systemPrompt,
-                            temperature: temperature,
-                            topP: topP,
-                            maxTokens: maxTokens,
+                            temperature: effTemp,
+                            topP: effTopP,
+                            maxTokens: effMaxTokens,
+                            samplers: samplers,
                             continuation: continuation
                         )
                     case .claude:
@@ -66,9 +73,10 @@ public final class UnifiedAIClient: AIStreamingClientProtocol, Sendable {
                             apiKey: trimmedKey,
                             messages: messages,
                             systemPrompt: systemPrompt,
-                            temperature: temperature,
-                            topP: topP,
-                            maxTokens: maxTokens,
+                            temperature: effTemp,
+                            topP: effTopP,
+                            maxTokens: effMaxTokens,
+                            samplers: samplers,
                             continuation: continuation
                         )
                     case .google:
@@ -78,9 +86,10 @@ public final class UnifiedAIClient: AIStreamingClientProtocol, Sendable {
                             apiKey: trimmedKey,
                             messages: messages,
                             systemPrompt: systemPrompt,
-                            temperature: temperature,
-                            topP: topP,
-                            maxTokens: maxTokens,
+                            temperature: effTemp,
+                            topP: effTopP,
+                            maxTokens: effMaxTokens,
+                            samplers: samplers,
                             continuation: continuation
                         )
                     }
@@ -95,6 +104,114 @@ public final class UnifiedAIClient: AIStreamingClientProtocol, Sendable {
             continuation.onTermination = { _ in
                 task.cancel()
             }
+        }
+    }
+
+    // MARK: - Model Catalog Auto-Fetch
+
+    public func fetchModels(provider: AIProviderConfig, apiKey: String) async throws -> [AIModel] {
+        let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let base = provider.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let urlString: String
+        switch provider.kind {
+        case .openai, .claude:
+            urlString = "\(base)/models"
+        case .google:
+            urlString = "\(base)/models"
+        }
+        guard let url = URL(string: urlString) else {
+            throw AIProviderError.invalidURL(urlString)
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        switch provider.kind {
+        case .openai:
+            if !trimmedKey.isEmpty { request.setValue("Bearer \(trimmedKey)", forHTTPHeaderField: "Authorization") }
+        case .claude:
+            if !trimmedKey.isEmpty { request.setValue(trimmedKey, forHTTPHeaderField: "x-api-key") }
+            request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        case .google:
+            if !trimmedKey.isEmpty { request.setValue(trimmedKey, forHTTPHeaderField: "x-goog-api-key") }
+        }
+        for (hKey, hVal) in provider.customHeaders {
+            request.setValue(hVal, forHTTPHeaderField: hKey)
+        }
+
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            let errText = String(data: data, encoding: .utf8) ?? "Failed to fetch models"
+            throw AIProviderError.httpError(statusCode: (response as? HTTPURLResponse)?.statusCode ?? 0, message: Self.extractErrorMessage(errText))
+        }
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return []
+        }
+
+        if let dataArr = root["data"] as? [[String: Any]] {
+            return dataArr.compactMap { item in
+                guard let id = item["id"] as? String, !id.isEmpty else { return nil }
+                let disp = (item["display_name"] as? String) ?? (item["name"] as? String) ?? id
+                let ctx = (item["context_length"] as? NSNumber)?.intValue ?? 131_072
+                return AIModel(modelId: id, displayName: disp, contextWindowTokens: ctx)
+            }
+        }
+        if let modelsArr = root["models"] as? [[String: Any]] {
+            return modelsArr.compactMap { item in
+                guard let rawName = item["name"] as? String, !rawName.isEmpty else { return nil }
+                let cleanId = rawName.hasPrefix("models/") ? String(rawName.dropFirst(7)) : rawName
+                let disp = (item["displayName"] as? String) ?? cleanId
+                let ctx = (item["inputTokenLimit"] as? NSNumber)?.intValue ?? 1_048_576
+                return AIModel(modelId: cleanId, displayName: disp, contextWindowTokens: ctx)
+            }
+        }
+        return []
+    }
+
+    // MARK: - Vector Embeddings (OpenAI / Gemini)
+
+    public func generateEmbedding(text: String, provider: AIProviderConfig, model: AIModel, apiKey: String) async throws -> [Double] {
+        let base = provider.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        switch provider.kind {
+        case .google:
+            let modelPath = model.modelId.hasPrefix("models/") ? model.modelId : "models/\(model.modelId)"
+            guard let url = URL(string: "\(base)/\(modelPath):embedContent") else {
+                throw AIProviderError.invalidURL("\(base)/\(modelPath):embedContent")
+            }
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+            request.httpBody = try JSONSerialization.data(withJSONObject: [
+                "content": ["parts": [["text": text]]]
+            ])
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let emb = obj["embedding"] as? [String: Any],
+                  let values = emb["values"] as? [NSNumber] else {
+                return []
+            }
+            return values.map(\.doubleValue)
+
+        case .openai, .claude:
+            guard let url = URL(string: "\(base)/embeddings") else {
+                throw AIProviderError.invalidURL("\(base)/embeddings")
+            }
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            if !apiKey.isEmpty { request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization") }
+            request.httpBody = try JSONSerialization.data(withJSONObject: [
+                "model": model.modelId,
+                "input": text,
+            ])
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let arr = obj["data"] as? [[String: Any]],
+                  let values = arr.first?["embedding"] as? [NSNumber] else {
+                return []
+            }
+            return values.map(\.doubleValue)
         }
     }
 
@@ -114,6 +231,7 @@ public final class UnifiedAIClient: AIStreamingClientProtocol, Sendable {
         temperature: Double?,
         topP: Double?,
         maxTokens: Int?,
+        samplers: PresetSamplers?,
         continuation: AsyncThrowingStream<StreamDelta, Error>.Continuation
     ) async throws {
         let base = provider.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -126,7 +244,7 @@ public final class UnifiedAIClient: AIStreamingClientProtocol, Sendable {
         if let sys = systemPrompt?.trimmingCharacters(in: .whitespacesAndNewlines), !sys.isEmpty {
             apiMessages.append(["role": "system", "content": sys])
         }
-        for msg in messages where msg.role != .system {
+        for msg in messages {
             let roleStr: String = switch msg.role {
             case .system: "system"
             case .user: "user"
@@ -144,7 +262,8 @@ public final class UnifiedAIClient: AIStreamingClientProtocol, Sendable {
                 }
                 return nil
             }
-            let textContent = msg.plainText
+            let docText = Self.extractDocumentContext(for: msg)
+            let textContent = [msg.plainText, docText].filter { !$0.isEmpty }.joined(separator: "\n\n")
             if imageParts.isEmpty {
                 if !textContent.isEmpty {
                     apiMessages.append(["role": roleStr, "content": textContent])
@@ -168,6 +287,11 @@ public final class UnifiedAIClient: AIStreamingClientProtocol, Sendable {
         if let temperature { body["temperature"] = temperature }
         if let topP { body["top_p"] = topP }
         if let maxTokens, maxTokens > 0 { body["max_tokens"] = maxTokens }
+        if samplers?.enabled == true {
+            if let fp = samplers?.frequencyPenalty, fp != 0 { body["frequency_penalty"] = fp }
+            if let pp = samplers?.presencePenalty, pp != 0 { body["presence_penalty"] = pp }
+            if let stops = samplers?.stopSequences, !stops.isEmpty { body["stop"] = stops }
+        }
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -175,6 +299,9 @@ public final class UnifiedAIClient: AIStreamingClientProtocol, Sendable {
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         if !apiKey.isEmpty {
             request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        }
+        for (k, v) in provider.customHeaders {
+            request.setValue(v, forHTTPHeaderField: k)
         }
         if base.contains("openrouter.ai") {
             request.setValue("https://domchat.app", forHTTPHeaderField: "HTTP-Referer")
@@ -243,6 +370,7 @@ public final class UnifiedAIClient: AIStreamingClientProtocol, Sendable {
         temperature: Double?,
         topP: Double?,
         maxTokens: Int?,
+        samplers: PresetSamplers?,
         continuation: AsyncThrowingStream<StreamDelta, Error>.Continuation
     ) async throws {
         let base = provider.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -250,12 +378,52 @@ public final class UnifiedAIClient: AIStreamingClientProtocol, Sendable {
             throw AIProviderError.invalidURL("\(base)/messages")
         }
 
+        var extraSystemLines: [String] = []
+        if let sys = systemPrompt?.trimmingCharacters(in: .whitespacesAndNewlines), !sys.isEmpty {
+            extraSystemLines.append(sys)
+        }
         var apiMessages: [[String: Any]] = []
-        for msg in messages where msg.role != .system {
+        for msg in messages {
+            if msg.role == .system {
+                let t = msg.plainText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !t.isEmpty { extraSystemLines.append(t) }
+                continue
+            }
             let roleStr = msg.role == .assistant ? "assistant" : "user"
-            let text = msg.plainText
-            if !text.isEmpty {
-                apiMessages.append(["role": roleStr, "content": text])
+            var contentBlocks: [[String: Any]] = []
+            for part in msg.parts {
+                if case .image(_, let pathOrURL, let mime) = part {
+                    if pathOrURL.hasPrefix("http://") || pathOrURL.hasPrefix("https://") {
+                        contentBlocks.append([
+                            "type": "image",
+                            "source": [
+                                "type": "url",
+                                "url": pathOrURL,
+                            ],
+                        ])
+                    } else if let data = try? Data(contentsOf: URL(fileURLWithPath: pathOrURL)) {
+                        contentBlocks.append([
+                            "type": "image",
+                            "source": [
+                                "type": "base64",
+                                "media_type": mime,
+                                "data": data.base64EncodedString(),
+                            ],
+                        ])
+                    }
+                }
+            }
+            let docText = Self.extractDocumentContext(for: msg)
+            let text = [msg.plainText, docText].filter { !$0.isEmpty }.joined(separator: "\n\n")
+            if contentBlocks.isEmpty {
+                if !text.isEmpty {
+                    apiMessages.append(["role": roleStr, "content": text])
+                }
+            } else {
+                if !text.isEmpty {
+                    contentBlocks.append(["type": "text", "text": text])
+                }
+                apiMessages.append(["role": roleStr, "content": contentBlocks])
             }
         }
 
@@ -265,11 +433,21 @@ public final class UnifiedAIClient: AIStreamingClientProtocol, Sendable {
             "max_tokens": maxTokens ?? 4096,
             "stream": true,
         ]
-        if let sys = systemPrompt?.trimmingCharacters(in: .whitespacesAndNewlines), !sys.isEmpty {
-            body["system"] = sys
+        if !extraSystemLines.isEmpty {
+            body["system"] = extraSystemLines.joined(separator: "\n\n")
         }
-        if let temperature { body["temperature"] = temperature }
-        if let topP { body["top_p"] = topP }
+        // Claude 4+ rejects sending both temperature and top_p together
+        if let temperature {
+            body["temperature"] = temperature
+        } else if let topP {
+            body["top_p"] = topP
+        }
+        if samplers?.enabled == true, let tk = samplers?.topK, tk > 0 {
+            body["top_k"] = tk
+        }
+        if samplers?.enabled == true, let stops = samplers?.stopSequences, !stops.isEmpty {
+            body["stop_sequences"] = stops
+        }
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -277,6 +455,9 @@ public final class UnifiedAIClient: AIStreamingClientProtocol, Sendable {
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
         request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        for (k, v) in provider.customHeaders {
+            request.setValue(v, forHTTPHeaderField: k)
+        }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (bytes, response) = try await session.bytes(for: request)
@@ -345,6 +526,7 @@ public final class UnifiedAIClient: AIStreamingClientProtocol, Sendable {
         temperature: Double?,
         topP: Double?,
         maxTokens: Int?,
+        samplers: PresetSamplers?,
         continuation: AsyncThrowingStream<StreamDelta, Error>.Continuation
     ) async throws {
         let base = provider.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -353,12 +535,36 @@ public final class UnifiedAIClient: AIStreamingClientProtocol, Sendable {
             throw AIProviderError.invalidURL("\(base)/\(modelPath)")
         }
 
+        var systemLines: [String] = []
+        if let sys = systemPrompt?.trimmingCharacters(in: .whitespacesAndNewlines), !sys.isEmpty {
+            systemLines.append(sys)
+        }
         var contents: [[String: Any]] = []
-        for msg in messages where msg.role != .system {
+        for msg in messages {
+            if msg.role == .system {
+                let t = msg.plainText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !t.isEmpty { systemLines.append(t) }
+                continue
+            }
             let role = msg.role == .assistant ? "model" : "user"
-            let text = msg.plainText
-            if !text.isEmpty {
-                contents.append(["role": role, "parts": [["text": text]]])
+            var parts: [[String: Any]] = []
+            let docText = Self.extractDocumentContext(for: msg)
+            let text = [msg.plainText, docText].filter { !$0.isEmpty }.joined(separator: "\n\n")
+            if !text.isEmpty { parts.append(["text": text]) }
+            for part in msg.parts {
+                if case .image(_, let pathOrURL, let mime) = part,
+                   !pathOrURL.hasPrefix("http://"), !pathOrURL.hasPrefix("https://"),
+                   let data = try? Data(contentsOf: URL(fileURLWithPath: pathOrURL)) {
+                    parts.append([
+                        "inlineData": [
+                            "mimeType": mime,
+                            "data": data.base64EncodedString(),
+                        ],
+                    ])
+                }
+            }
+            if !parts.isEmpty {
+                contents.append(["role": role, "parts": parts])
             }
         }
 
@@ -366,19 +572,26 @@ public final class UnifiedAIClient: AIStreamingClientProtocol, Sendable {
         if let temperature { genConfig["temperature"] = temperature }
         if let topP { genConfig["topP"] = topP }
         if let maxTokens, maxTokens > 0 { genConfig["maxOutputTokens"] = maxTokens }
+        if samplers?.enabled == true {
+            if let tk = samplers?.topK, tk > 0 { genConfig["topK"] = tk }
+            if let stops = samplers?.stopSequences, !stops.isEmpty { genConfig["stopSequences"] = stops }
+        }
 
         var body: [String: Any] = [
             "contents": contents,
             "generationConfig": genConfig,
         ]
-        if let sys = systemPrompt?.trimmingCharacters(in: .whitespacesAndNewlines), !sys.isEmpty {
-            body["systemInstruction"] = ["parts": [["text": sys]]]
+        if !systemLines.isEmpty {
+            body["systemInstruction"] = ["parts": [["text": systemLines.joined(separator: "\n\n")]]]
         }
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+        for (k, v) in provider.customHeaders {
+            request.setValue(v, forHTTPHeaderField: k)
+        }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (bytes, response) = try await session.bytes(for: request)
@@ -424,6 +637,26 @@ public final class UnifiedAIClient: AIStreamingClientProtocol, Sendable {
                 }
             }
         }
+    }
+
+    private static func extractDocumentContext(for message: ChatMessage) -> String {
+        var chunks: [String] = []
+        for part in message.parts {
+            if case .document(_, let localPath, let fileName, _) = part {
+                let url = URL(fileURLWithPath: localPath)
+                if url.pathExtension.lowercased() == "pdf",
+                   let pdf = PDFDocument(url: url),
+                   let extracted = pdf.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !extracted.isEmpty {
+                    chunks.append("[Attached PDF: \(fileName)]\n\(String(extracted.prefix(16_000)))")
+                } else if let data = try? Data(contentsOf: url),
+                          let txt = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                          !txt.isEmpty {
+                    chunks.append("[Attached File: \(fileName)]\n\(String(txt.prefix(16_000)))")
+                }
+            }
+        }
+        return chunks.joined(separator: "\n\n")
     }
 
     private func collectErrorBody(from bytes: URLSession.AsyncBytes) async throws -> String {

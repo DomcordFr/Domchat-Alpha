@@ -33,7 +33,7 @@ public final class StatsEngine: StatsProviding, Sendable {
             }
         }
 
-        // Build trailing 84-day (12-week) calendar series
+        // Build trailing 84-day (12-week) calendar series ending today
         let today = cal.startOfDay(for: Date())
         var daily: [StatsDailyActivity] = []
         for offset in stride(from: -83, through: 0, by: 1) {
@@ -42,11 +42,14 @@ public final class StatsEngine: StatsProviding, Sendable {
             }
         }
 
+        // Consecutive active days ending today (or yesterday if today hasn't had a message yet)
         var streak = 0
-        for item in daily.reversed() {
+        for (idxFromEnd, item) in daily.reversed().enumerated() {
             if item.count > 0 {
                 streak += 1
-            } else if streak > 0 {
+            } else if idxFromEnd == 0 {
+                continue
+            } else {
                 break
             }
         }
@@ -133,45 +136,285 @@ public final class ImageGenerationClient: ImageGenerating, Sendable {
     }
 }
 
-// MARK: - Native AVFoundation / AVSpeechSynthesizer Service
+// MARK: - Hybrid Apple System Voice + Cloud TTS Engine (OpenAI / Gemini / ElevenLabs / etc.)
 
 @MainActor
 @Observable
-public final class IOSSpeechSynthesizer: NSObject, SpeechSynthesizing, AVSpeechSynthesizerDelegate {
+public final class IOSSpeechSynthesizer: NSObject, SpeechSynthesizing, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     public var isSpeaking: Bool = false
+
     private let synthesizer = AVSpeechSynthesizer()
+    private var audioPlayer: AVAudioPlayer?
+    private var cloudTask: Task<Void, Never>?
 
     public override init() {
         super.init()
         synthesizer.delegate = self
     }
 
-    public func speak(_ text: String) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    public func speak(
+        _ text: String,
+        provider: TTSProviderConfig? = nil,
+        apiKey: String? = nil,
+        rate: Double = 0.5,
+        pitch: Double = 1.0
+    ) {
+        let trimmed = Self.sanitizeForSpeech(text)
         guard !trimmed.isEmpty else { return }
-        if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
+        stop()
+
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
         try? AVAudioSession.sharedInstance().setActive(true)
 
-        let utterance = AVSpeechUtterance(string: trimmed)
-        utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+        if let provider, provider.kind != .system,
+           let cleanKey = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !cleanKey.isEmpty {
+            isSpeaking = true
+            cloudTask = Task { @MainActor [weak self] in
+                guard let self else { return }
+                do {
+                    let audioData = try await Self.fetchCloudAudio(text: trimmed, provider: provider, apiKey: cleanKey)
+                    guard !Task.isCancelled else { return }
+                    let player = try AVAudioPlayer(data: audioData)
+                    player.delegate = self
+                    player.prepareToPlay()
+                    self.audioPlayer = player
+                    player.play()
+                } catch {
+                    if !Task.isCancelled {
+                        self.speakWithSystemVoice(trimmed, voiceId: provider.voiceId, rate: rate, pitch: pitch)
+                    }
+                }
+            }
+            return
+        }
+
+        speakWithSystemVoice(trimmed, voiceId: provider?.voiceId, rate: rate, pitch: pitch)
+    }
+
+    public func stop() {
+        cloudTask?.cancel()
+        cloudTask = nil
+        audioPlayer?.stop()
+        audioPlayer = nil
+        if synthesizer.isSpeaking {
+            synthesizer.stopSpeaking(at: .immediate)
+        }
+        isSpeaking = false
+    }
+
+    private func speakWithSystemVoice(_ text: String, voiceId: String?, rate: Double, pitch: Double) {
+        let utterance = AVSpeechUtterance(string: text)
+        if let voiceId, !voiceId.isEmpty, let voice = AVSpeechSynthesisVoice(identifier: voiceId) {
+            utterance.voice = voice
+        }
+        let clampedRate = Float(max(Double(AVSpeechUtteranceMinimumSpeechRate), min(Double(AVSpeechUtteranceMaximumSpeechRate), rate)))
+        utterance.rate = clampedRate
+        utterance.pitchMultiplier = Float(max(0.5, min(2.0, pitch)))
         isSpeaking = true
         synthesizer.speak(utterance)
     }
 
-    public func stop() {
-        synthesizer.stopSpeaking(at: .immediate)
-        isSpeaking = false
+    private static func sanitizeForSpeech(_ raw: String) -> String {
+        raw.replacingOccurrences(of: #"<[^>]+>"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"[*_`~#>]"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func fetchCloudAudio(text: String, provider: TTSProviderConfig, apiKey: String) async throws -> Data {
+        let base = provider.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        switch provider.kind {
+        case .elevenlabs:
+            let encodedVoice = provider.voiceId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? provider.voiceId
+            guard let url = URL(string: "\(base)/text-to-speech/\(encodedVoice)") else {
+                throw AIProviderError.invalidURL(base)
+            }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue(apiKey, forHTTPHeaderField: "xi-api-key")
+            req.httpBody = try JSONSerialization.data(withJSONObject: [
+                "text": text,
+                "model_id": provider.modelId.isEmpty ? "eleven_multilingual_v2" : provider.modelId,
+            ])
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                throw AIProviderError.httpError(statusCode: (resp as? HTTPURLResponse)?.statusCode ?? 0, message: "ElevenLabs TTS failed")
+            }
+            return data
+
+        case .gemini:
+            let model = provider.modelId.isEmpty ? "gemini-2.5-flash-preview-tts" : provider.modelId
+            guard let url = URL(string: "\(base)/models/\(model):generateContent") else {
+                throw AIProviderError.invalidURL(base)
+            }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+            req.httpBody = try JSONSerialization.data(withJSONObject: [
+                "contents": [["parts": [["text": text]]]],
+                "generationConfig": [
+                    "responseModalities": ["AUDIO"],
+                    "speechConfig": [
+                        "voiceConfig": [
+                            "prebuiltVoiceConfig": ["voiceName": provider.voiceId.isEmpty ? "Kore" : provider.voiceId]
+                        ]
+                    ],
+                ],
+            ])
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let cands = obj["candidates"] as? [[String: Any]],
+                  let content = cands.first?["content"] as? [String: Any],
+                  let parts = content["parts"] as? [[String: Any]],
+                  let inline = parts.first?["inlineData"] as? [String: Any],
+                  let b64 = inline["data"] as? String,
+                  let decoded = Data(base64Encoded: b64) else {
+                throw AIProviderError.httpError(statusCode: (resp as? HTTPURLResponse)?.statusCode ?? 0, message: "Gemini TTS failed")
+            }
+            return decoded
+
+        case .fishAudio:
+            guard let url = URL(string: "\(base.isEmpty ? "https://api.fish.audio" : base)/v1/tts") else {
+                throw AIProviderError.invalidURL(base)
+            }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+            var body: [String: Any] = ["text": text, "format": "mp3"]
+            if !provider.voiceId.isEmpty { body["reference_id"] = provider.voiceId }
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                throw AIProviderError.httpError(statusCode: (resp as? HTTPURLResponse)?.statusCode ?? 0, message: "Fish Audio TTS failed")
+            }
+            return data
+
+        case .cartesia:
+            guard let url = URL(string: "\(base.isEmpty ? "https://api.cartesia.ai" : base)/tts/bytes") else {
+                throw AIProviderError.invalidURL(base)
+            }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
+            req.setValue("2026-03-01", forHTTPHeaderField: "Cartesia-Version")
+            req.httpBody = try JSONSerialization.data(withJSONObject: [
+                "model_id": provider.modelId.isEmpty ? "sonic-2" : provider.modelId,
+                "transcript": text,
+                "voice": ["mode": "id", "id": provider.voiceId],
+                "output_format": ["container": "mp3", "sample_rate": 44100],
+            ])
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                throw AIProviderError.httpError(statusCode: (resp as? HTTPURLResponse)?.statusCode ?? 0, message: "Cartesia TTS failed")
+            }
+            return data
+
+        case .minimax:
+            guard let url = URL(string: "\(base.isEmpty ? "https://api.minimaxi.chat" : base)/v1/t2a_v2") else {
+                throw AIProviderError.invalidURL(base)
+            }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+            req.httpBody = try JSONSerialization.data(withJSONObject: [
+                "model": provider.modelId.isEmpty ? "speech-02-hd" : provider.modelId,
+                "text": text,
+                "voice_setting": ["voice_id": provider.voiceId.isEmpty ? "male-qn-qingse" : provider.voiceId],
+                "audio_setting": ["format": "mp3"],
+            ])
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let dObj = obj["data"] as? [String: Any],
+                  let hexAudio = dObj["audio"] as? String,
+                  let decoded = Self.dataFromHex(hexAudio) else {
+                throw AIProviderError.httpError(statusCode: (resp as? HTTPURLResponse)?.statusCode ?? 0, message: "MiniMax TTS failed")
+            }
+            return decoded
+
+        case .qwen:
+            let baseUrl = base.isEmpty ? "https://dashscope.aliyuncs.com/api/v1" : base
+            guard let url = URL(string: "\(baseUrl)/services/aigc/text2audio/generation") else {
+                throw AIProviderError.invalidURL(baseUrl)
+            }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+            req.httpBody = try JSONSerialization.data(withJSONObject: [
+                "model": provider.modelId.isEmpty ? "qwen-tts" : provider.modelId,
+                "input": ["text": text, "voice": provider.voiceId.isEmpty ? "Cherry" : provider.voiceId],
+            ])
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                throw AIProviderError.httpError(statusCode: (resp as? HTTPURLResponse)?.statusCode ?? 0, message: "Qwen TTS failed")
+            }
+            if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let output = obj["output"] as? [String: Any],
+               let audio = output["audio"] as? [String: Any],
+               let urlStr = audio["url"] as? String,
+               let audioUrl = URL(string: urlStr) {
+                let (dlData, _) = try await URLSession.shared.data(from: audioUrl)
+                return dlData
+            }
+            return data
+
+        default:
+            guard let url = URL(string: "\(base.isEmpty ? "https://api.openai.com/v1" : base)/audio/speech") else {
+                throw AIProviderError.invalidURL(base)
+            }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+            req.httpBody = try JSONSerialization.data(withJSONObject: [
+                "model": provider.modelId.isEmpty ? "gpt-4o-mini-tts" : provider.modelId,
+                "voice": provider.voiceId.isEmpty ? "alloy" : provider.voiceId,
+                "input": text,
+                "response_format": "mp3",
+            ])
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                throw AIProviderError.httpError(statusCode: (resp as? HTTPURLResponse)?.statusCode ?? 0, message: "Cloud TTS failed")
+            }
+            return data
+        }
+    }
+
+    private static func dataFromHex(_ hex: String) -> Data? {
+        let len = hex.count
+        guard len % 2 == 0, len > 0 else { return nil }
+        var data = Data(capacity: len / 2)
+        var idx = hex.startIndex
+        while idx < hex.endIndex {
+            let next = hex.index(idx, offsetBy: 2)
+            guard let byte = UInt8(hex[idx..<next], radix: 16) else { return nil }
+            data.append(byte)
+            idx = next
+        }
+        return data
     }
 
     public nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor [weak self] in
-            self?.isSpeaking = false
-        }
+        Task { @MainActor [weak self] in self?.isSpeaking = false }
+    }
+
+    public nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        Task { @MainActor [weak self] in self?.isSpeaking = false }
+    }
+
+    public nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor [weak self] in self?.isSpeaking = false }
     }
 }
 
-// MARK: - Android Backup (.zip + Room SQLite) Importer
+// MARK: - Android / iOS Portable Backup (.zip + Room SQLite) Importer & Exporter
 
 @MainActor
 public final class AndroidBackupImporter: BackupImporting {
@@ -192,11 +435,11 @@ public final class AndroidBackupImporter: BackupImporting {
         self.keychain = keychain
     }
 
-    @MainActor
     public func importAndroidBackupZip(data: Data) async throws -> BackupImportReport {
         let archive = try Archive(data: data, accessMode: .read)
         var settingsData: Data? = nil
         var dbBytes: Data? = nil
+        var apiKeysMap: [String: String] = [:]
         var warnings: [String] = []
 
         for entry in archive where entry.type == .file {
@@ -205,10 +448,16 @@ public final class AndroidBackupImporter: BackupImporting {
                 var buf = Data()
                 _ = try archive.extract(entry) { buf.append($0) }
                 settingsData = buf
-            } else if name == "rikka_hub" || name == "rikka_hub.db" {
+            } else if name == "rikka_hub" || name == "rikka_hub.db" || name == "domchat.sqlite" {
                 var buf = Data()
                 _ = try archive.extract(entry) { buf.append($0) }
                 dbBytes = buf
+            } else if name == "api_keys.json" {
+                var buf = Data()
+                _ = try archive.extract(entry) { buf.append($0) }
+                if let decoded = try? JSONDecoder().decode([String: String].self, from: buf) {
+                    apiKeysMap = decoded
+                }
             }
         }
 
@@ -217,42 +466,81 @@ public final class AndroidBackupImporter: BackupImporting {
         var importedLorebooks = 0
         var importedProviders = 0
         var importedKeys = 0
+        var importedPersonas = 0
+
+        for (key, secret) in apiKeysMap where !secret.isEmpty {
+            try? keychain.saveSecret(secret, forKey: key)
+            importedKeys += 1
+        }
 
         if let settingsData,
            let root = (try? JSONSerialization.jsonObject(with: settingsData)) as? [String: Any] {
-            // 1. Assistants
+            // 1. Assistants (full fields)
             if let rawAssistants = root["assistants"] as? [[String: Any]] {
                 for a in rawAssistants {
                     guard let idStr = a["id"] as? String,
                           let id = UUID(uuidString: idStr),
                           !settingsStore.assistants.contains(where: { $0.id == id }) else { continue }
+                    let lbIds: Set<UUID> = Set(((a["lorebookIds"] as? [String]) ?? (a["enabledLorebookIds"] as? [String]) ?? []).compactMap(UUID.init(uuidString:)))
                     let profile = AssistantProfile(
                         id: id,
                         name: (a["name"] as? String) ?? "Character",
-                        displayName: a["display_name"] as? String,
-                        chatName: a["chat_name"] as? String,
+                        displayName: a["displayName"] as? String ?? a["display_name"] as? String,
+                        chatName: a["chatName"] as? String ?? a["chat_name"] as? String,
                         systemPrompt: (a["systemPrompt"] as? String) ?? "",
+                        firstMessage: (a["firstMessage"] as? String) ?? "",
                         alternateGreetings: (a["alternateGreetings"] as? [String]) ?? [],
                         scenario: a["scenario"] as? String,
+                        personality: a["personality"] as? String,
                         exampleDialogue: a["exampleDialogue"] as? String,
                         creatorNotes: a["creatorNotes"] as? String,
-                        creator: a["creator"] as? String
+                        creator: a["creator"] as? String,
+                        temperature: (a["temperature"] as? NSNumber)?.doubleValue,
+                        topP: (a["topP"] as? NSNumber)?.doubleValue,
+                        maxTokens: (a["maxTokens"] as? NSNumber)?.intValue,
+                        enabledLorebookIds: lbIds,
+                        enableMemory: (a["enableMemory"] as? Bool) ?? false
                     )
                     settingsStore.assistants.append(profile)
                     importedAssistants += 1
                 }
             }
 
-            // 2. Presets & Global Regexes & Lorebooks inside displaySetting
+            // 2. Personas, Presets & Global Regexes inside displaySetting
             if let disp = root["displaySetting"] as? [String: Any] {
+                if let rawPersonas = disp["personas"] as? [[String: Any]] {
+                    for p in rawPersonas {
+                        let pid = (p["id"] as? String) ?? UUID().uuidString
+                        let pname = (p["name"] as? String) ?? "Persona"
+                        if !settingsStore.personas.contains(where: { $0.id == pid || $0.name == pname }) {
+                            settingsStore.personas.append(UserPersona(
+                                id: pid,
+                                name: pname,
+                                pronouns: (p["pronouns"] as? String) ?? "",
+                                description: (p["description"] as? String) ?? "",
+                                isDefault: (p["isDefault"] as? Bool) ?? false
+                            ))
+                            importedPersonas += 1
+                        }
+                    }
+                }
                 if let presets = disp["chatPresets"] as? [[String: Any]] {
                     for pDict in presets {
-                        if let pData = try? JSONSerialization.data(withJSONObject: pDict),
-                           let pStr = String(data: pData, encoding: .utf8),
-                           let parsed = try? presetCodec.parseSillyTavernPreset(rawJSON: pStr, fileName: nil),
-                           !settingsStore.chatPresets.contains(where: { $0.name == parsed.name }) {
-                            settingsStore.chatPresets.append(parsed)
-                            importedPresets += 1
+                        if let pData = try? JSONSerialization.data(withJSONObject: pDict) {
+                            let dec = JSONDecoder()
+                            dec.dateDecodingStrategy = .millisecondsSince1970
+                            if let nativePreset = try? dec.decode(ChatPreset.self, from: pData),
+                               !settingsStore.chatPresets.contains(where: { $0.name == nativePreset.name }) {
+                                settingsStore.chatPresets.append(nativePreset)
+                                importedPresets += 1
+                                continue
+                            }
+                            if let pStr = String(data: pData, encoding: .utf8),
+                               let parsed = try? presetCodec.parseSillyTavernPreset(rawJSON: pStr, fileName: nil),
+                               !settingsStore.chatPresets.contains(where: { $0.name == parsed.name }) {
+                                settingsStore.chatPresets.append(parsed)
+                                importedPresets += 1
+                            }
                         }
                     }
                 }
@@ -281,13 +569,13 @@ public final class AndroidBackupImporter: BackupImporting {
                     guard let idStr = pDict["id"] as? String,
                           let pid = UUID(uuidString: idStr) else { continue }
                     let name = (pDict["name"] as? String) ?? "Imported Provider"
-                    let typeStr = (pDict["type"] as? String) ?? "openai"
+                    let typeStr = (pDict["type"] as? String) ?? (pDict["kind"] as? String) ?? "openai"
                     let kind: ProviderKind = switch typeStr {
                     case "claude": .claude
                     case "google": .google
                     default: .openai
                     }
-                    let baseUrl = (pDict["baseUrl"] as? String) ?? "https://api.openai.com/v1"
+                    let baseUrl = (pDict["baseUrl"] as? String) ?? (pDict["baseURL"] as? String) ?? "https://api.openai.com/v1"
                     if let key = (pDict["apiKey"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
                         try? keychain.saveSecret(key, forKey: "provider.\(pid.uuidString)")
                         importedKeys += 1
@@ -316,35 +604,106 @@ public final class AndroidBackupImporter: BackupImporting {
             warnings.append("No settings.json found in backup archive.")
         }
 
-        // 4. Conversations from Room SQLite DB (rikka_hub)
+        // 4. Conversations (incl. full MessageNodes!) + Memories from Room SQLite DB
         var importedConversations = 0
+        var importedMessages = 0
+        var importedMemories = 0
         if let dbBytes {
             let tmpDB = FileManager.default.temporaryDirectory.appendingPathComponent("android_backup_\(UUID().uuidString).sqlite")
             defer { try? FileManager.default.removeItem(at: tmpDB) }
             try dbBytes.write(to: tmpDB)
             if let sourceQueue = try? DatabaseQueue(path: tmpDB.path) {
-                let rows = (try? sourceQueue.read { db in
-                    try Row.fetchAll(db, sql: "SELECT id, assistant_id, title, is_pinned, create_at, update_at FROM ConversationEntity")
-                }) ?? []
-                for row in rows {
-                    let cidStr: String? = row["id"]
-                    let aidStr: String? = row["assistant_id"]
-                    let titleVal: String? = row["title"]
-                    let pinnedInt: Int? = row["is_pinned"]
-                    let createMs: Int64? = row["create_at"]
-                    let updateMs: Int64? = row["update_at"]
-                    if let cid = UUID(uuidString: cidStr ?? ""),
-                       let aid = UUID(uuidString: aidStr ?? "") {
-                        let conv = Conversation(
-                            id: cid,
-                            assistantId: aid,
-                            title: titleVal ?? "",
-                            isPinned: pinnedInt == 1,
-                            createdAt: Date(timeIntervalSince1970: Double(createMs ?? 0) / 1000.0),
-                            updatedAt: Date(timeIntervalSince1970: Double(updateMs ?? 0) / 1000.0)
-                        )
-                        try? database.saveConversation(conv)
-                        importedConversations += 1
+                let hasRoomTable: Bool = (try? sourceQueue.read { db in
+                    try Bool.fetchOne(db, sql: "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type='table' AND name='ConversationEntity'") ?? false
+                }) ?? false
+
+                if hasRoomTable {
+                    let cols: Set<String> = Set((try? sourceQueue.read { db in
+                        try Row.fetchAll(db, sql: "PRAGMA table_info(ConversationEntity)").compactMap { $0["name"] as String? }
+                    }) ?? [])
+                    let selectNodes = cols.contains("nodes") ? "nodes" : "'[]' AS nodes"
+                    let selectTrunc = cols.contains("truncate_index") ? "truncate_index" : "-1 AS truncate_index"
+                    let selectPin = cols.contains("is_pinned") ? "is_pinned" : "0 AS is_pinned"
+                    let selectCreate = cols.contains("create_at") ? "create_at" : "0 AS create_at"
+                    let selectUpdate = cols.contains("update_at") ? "update_at" : "0 AS update_at"
+                    let sql = "SELECT id, assistant_id, title, \(selectNodes), \(selectTrunc), \(selectPin), \(selectCreate), \(selectUpdate) FROM ConversationEntity"
+                    let rows = (try? sourceQueue.read { db in
+                        try Row.fetchAll(db, sql: sql)
+                    }) ?? []
+                    for row in rows {
+                        let cidStr: String? = row["id"]
+                        let aidStr: String? = row["assistant_id"]
+                        let titleVal: String? = row["title"]
+                        let nodesRaw: String? = row["nodes"]
+                        let truncIdx: Int? = row["truncate_index"]
+                        let pinnedInt: Int? = row["is_pinned"]
+                        let createMs: Int64? = row["create_at"]
+                        let updateMs: Int64? = row["update_at"]
+                        if let cid = UUID(uuidString: cidStr ?? ""),
+                           let aid = UUID(uuidString: aidStr ?? "") {
+                            let parsedNodes = Self.decodeAndroidMessageNodesJSON(nodesRaw ?? "[]")
+                            importedMessages += parsedNodes.reduce(0) { $0 + $1.messages.count }
+                            let conv = Conversation(
+                                id: cid,
+                                assistantId: aid,
+                                title: titleVal ?? "",
+                                messageNodes: parsedNodes,
+                                truncateIndex: truncIdx ?? -1,
+                                isPinned: pinnedInt == 1,
+                                createdAt: Date(timeIntervalSince1970: Double(createMs ?? 0) / 1000.0),
+                                updatedAt: Date(timeIntervalSince1970: Double(updateMs ?? 0) / 1000.0)
+                            )
+                            try? database.saveConversation(conv)
+                            importedConversations += 1
+                        }
+                    }
+
+                    // Also import Room MemoryEntity if present
+                    let hasMemoryTable: Bool = (try? sourceQueue.read { db in
+                        try Bool.fetchOne(db, sql: "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type='table' AND name='MemoryEntity'") ?? false
+                    }) ?? false
+                    if hasMemoryTable {
+                        let mRows = (try? sourceQueue.read { db in
+                            try Row.fetchAll(db, sql: "SELECT assistant_id, content FROM MemoryEntity")
+                        }) ?? []
+                        for mRow in mRows {
+                            let aidStr: String? = mRow["assistant_id"]
+                            let content: String? = mRow["content"]
+                            if let aid = UUID(uuidString: aidStr ?? ""), let content, !content.isEmpty {
+                                try? database.insertMemory(AssistantMemory(assistantId: aid, content: content, kind: .core))
+                                importedMemories += 1
+                            }
+                        }
+                    }
+                } else {
+                    // iOS native backup SQLite (`conversations` + `memories`)
+                    let hasIosConvs: Bool = (try? sourceQueue.read { db in
+                        try Bool.fetchOne(db, sql: "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type='table' AND name='conversations'") ?? false
+                    }) ?? false
+                    if hasIosConvs {
+                        let dec = JSONDecoder()
+                        dec.dateDecodingStrategy = .millisecondsSince1970
+                        let records = (try? sourceQueue.read { db in try ConversationRecord.fetchAll(db) }) ?? []
+                        for rec in records {
+                            if let cid = UUID(uuidString: rec.id), let aid = UUID(uuidString: rec.assistantId) {
+                                let nodes = (try? dec.decode([MessageNode].self, from: Data(rec.messageNodesJson.utf8))) ?? []
+                                importedMessages += nodes.reduce(0) { $0 + $1.messages.count }
+                                let conv = Conversation(
+                                    id: cid,
+                                    assistantId: aid,
+                                    title: rec.title,
+                                    messageNodes: nodes,
+                                    truncateIndex: rec.truncateIndex,
+                                    isPinned: rec.isPinned,
+                                    activeChatPresetId: rec.activeChatPresetId,
+                                    createdAt: Date(timeIntervalSince1970: Double(rec.createdAtMs) / 1000.0),
+                                    updatedAt: Date(timeIntervalSince1970: Double(rec.updatedAtMs) / 1000.0),
+                                    isFork: rec.isFork
+                                )
+                                try? database.saveConversation(conv)
+                                importedConversations += 1
+                            }
+                        }
                     }
                 }
             }
@@ -353,11 +712,193 @@ public final class AndroidBackupImporter: BackupImporting {
         return BackupImportReport(
             importedAssistants: importedAssistants,
             importedConversations: importedConversations,
+            importedMessages: importedMessages,
             importedPresets: importedPresets,
             importedLorebooks: importedLorebooks,
             importedProviders: importedProviders,
             importedApiKeys: importedKeys,
+            importedPersonas: importedPersonas,
+            importedMemories: importedMemories,
             warnings: warnings
         )
+    }
+
+    public func exportBackupZip(options: BackupExportOptions) async throws -> Data {
+        var archiveEntries: [(path: String, data: Data)] = []
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        enc.dateEncodingStrategy = .millisecondsSince1970
+
+        var settingsDict: [String: Any] = [:]
+        if options.includeAssistants {
+            if let d = try? enc.encode(settingsStore.assistants),
+               let obj = try? JSONSerialization.jsonObject(with: d) {
+                settingsDict["assistants"] = obj
+            }
+        }
+        if options.includeLorebooks {
+            if let d = try? enc.encode(settingsStore.lorebooks),
+               let obj = try? JSONSerialization.jsonObject(with: d) {
+                settingsDict["lorebooks"] = obj
+            }
+        }
+        if options.includeSettings {
+            if let pData = try? enc.encode(settingsStore.providers),
+               let pArr = try? JSONSerialization.jsonObject(with: pData) {
+                settingsDict["providers"] = pArr
+            }
+            var dispObj: [String: Any] = [:]
+            if let d = try? enc.encode(settingsStore.personas),
+               let pObj = try? JSONSerialization.jsonObject(with: d) {
+                dispObj["personas"] = pObj
+            }
+            if options.includePresets,
+               let d = try? enc.encode(settingsStore.chatPresets),
+               let prObj = try? JSONSerialization.jsonObject(with: d) {
+                dispObj["chatPresets"] = prObj
+            }
+            if options.includePresets,
+               let d = try? enc.encode(settingsStore.globalRegexes),
+               let rObj = try? JSONSerialization.jsonObject(with: d) {
+                dispObj["globalRegexes"] = rObj
+            }
+            settingsDict["displaySetting"] = dispObj
+        }
+        if !settingsDict.isEmpty,
+           let sData = try? JSONSerialization.data(withJSONObject: settingsDict, options: [.prettyPrinted]) {
+            archiveEntries.append(("settings.json", sData))
+        }
+
+        if options.includeApiKeys {
+            var secretMap: [String: String] = [:]
+            for provider in settingsStore.providers {
+                let k = "provider.\(provider.id.uuidString)"
+                if let v = keychain.loadSecret(forKey: k), !v.isEmpty {
+                    secretMap[k] = v
+                }
+            }
+            if let kData = try? enc.encode(secretMap) {
+                archiveEntries.append(("api_keys.json", kData))
+            }
+        }
+
+        if options.includeConversations {
+            if let dbData = try? database.exportSnapshotBytes() {
+                archiveEntries.append(("domchat.sqlite", dbData))
+            }
+        }
+
+        if let support = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false) {
+            let domDir = support.appendingPathComponent("DomChat", isDirectory: true)
+            for folder in ["avatars", "wallpapers"] {
+                let folderURL = domDir.appendingPathComponent(folder, isDirectory: true)
+                if let files = try? FileManager.default.contentsOfDirectory(at: folderURL, includingPropertiesForKeys: nil) {
+                    for fURL in files {
+                        if let fData = try? Data(contentsOf: fURL) {
+                            archiveEntries.append(("\(folder)/\(fURL.lastPathComponent)", fData))
+                        }
+                    }
+                }
+            }
+        }
+
+        return try SillyTavernRegexCodec.createZipArchive(entries: archiveEntries)
+    }
+
+    public func computeStorageBreakdown() -> StorageUsageBreakdown {
+        let support = (try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false))
+        let root = support?.appendingPathComponent("DomChat", isDirectory: true)
+        func sizeOfFile(_ url: URL?) -> Int64 {
+            guard let url, let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) else { return 0 }
+            return (attrs[.size] as? NSNumber)?.int64Value ?? 0
+        }
+        func sizeOfDir(_ url: URL?) -> Int64 {
+            guard let url, let items = try? FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
+            var total: Int64 = 0
+            for case let fileURL as URL in items {
+                total += sizeOfFile(fileURL)
+            }
+            return total
+        }
+        return StorageUsageBreakdown(
+            databaseBytes: sizeOfFile(root?.appendingPathComponent("domchat.sqlite")),
+            avatarsBytes: sizeOfDir(root?.appendingPathComponent("avatars")),
+            wallpapersBytes: sizeOfDir(root?.appendingPathComponent("wallpapers")),
+            galleryBytes: sizeOfDir(root?.appendingPathComponent("gallery")),
+            settingsBytes: sizeOfFile(root?.appendingPathComponent("settings.json"))
+        )
+    }
+
+    public func clearCachedMedia() {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("DomChatAttachments", isDirectory: true)
+        try? FileManager.default.removeItem(at: tmp)
+    }
+
+    // MARK: - Android MessageNode JSON Decoder
+
+    public static func decodeAndroidMessageNodesJSON(_ raw: String) -> [MessageNode] {
+        guard let data = raw.data(using: .utf8),
+              let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            return []
+        }
+        return arr.compactMap { nodeDict in
+            let nodeId = (nodeDict["id"] as? String).flatMap(UUID.init(uuidString:)) ?? UUID()
+            let sel = (nodeDict["selectIndex"] as? NSNumber)?.intValue ?? 0
+            let rawMessages = (nodeDict["messages"] as? [[String: Any]]) ?? []
+            let messages: [ChatMessage] = rawMessages.map { msgDict in
+                let mid = (msgDict["id"] as? String).flatMap(UUID.init(uuidString:)) ?? UUID()
+                let roleStr = ((msgDict["role"] as? String) ?? "USER").lowercased()
+                let role = MessageRole(rawValue: roleStr) ?? .user
+                let rawParts = (msgDict["parts"] as? [[String: Any]]) ?? []
+                let parts: [ChatMessagePart] = rawParts.compactMap { partDict in
+                    let typeStr = ((partDict["type"] as? String) ?? "").lowercased()
+                    if typeStr.hasSuffix("text") || partDict["text"] != nil {
+                        return .text(id: UUID(), text: (partDict["text"] as? String) ?? "")
+                    } else if typeStr.hasSuffix("reasoning") || partDict["reasoning"] != nil {
+                        return .reasoning(id: UUID(), text: (partDict["reasoning"] as? String) ?? "", title: partDict["title"] as? String, finished: true)
+                    } else if typeStr.hasSuffix("thinking") || partDict["thinking"] != nil {
+                        return .reasoning(id: UUID(), text: (partDict["thinking"] as? String) ?? "", title: "Thinking", finished: true)
+                    } else if typeStr.hasSuffix("image"), let u = partDict["url"] as? String {
+                        return .image(id: UUID(), localPathOrURL: u, mimeType: "image/jpeg")
+                    } else if typeStr.hasSuffix("document"), let u = partDict["url"] as? String {
+                        return .document(id: UUID(), localPath: u, fileName: (partDict["fileName"] as? String) ?? "document", mimeType: (partDict["mime"] as? String) ?? "text/*")
+                    }
+                    return nil
+                }
+                let loreNames = ((msgDict["usedLorebookEntries"] as? [[String: Any]]) ?? []).compactMap { $0["lorebookName"] as? String }
+                let msgDate = Self.parseAndroidDate(msgDict["createdAt"])
+                return ChatMessage(
+                    id: mid,
+                    role: role,
+                    parts: parts,
+                    createdAt: msgDate,
+                    versionTag: msgDict["versionTag"] as? String,
+                    usedLorebookNames: Array(Set(loreNames))
+                )
+            }
+            guard !messages.isEmpty else { return nil }
+            return MessageNode(id: nodeId, messages: messages, selectIndex: max(0, min(sel, messages.count - 1)))
+        }
+    }
+
+    private static func parseAndroidDate(_ raw: Any?) -> Date {
+        if let ms = (raw as? NSNumber)?.doubleValue, ms > 0 {
+            return Date(timeIntervalSince1970: ms > 10_000_000_000 ? ms / 1000.0 : ms)
+        }
+        if let str = raw as? String, !str.isEmpty {
+            let iso = ISO8601DateFormatter()
+            iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            if let d = iso.date(from: str) { return d }
+            let isoBasic = ISO8601DateFormatter()
+            if let d = isoBasic.date(from: str) { return d }
+            // kotlinx-datetime LocalDateTime without timezone suffix
+            let df = DateFormatter()
+            df.locale = Locale(identifier: "en_US_POSIX")
+            df.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSS"
+            if let d = df.date(from: str) { return d }
+            df.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+            if let d = df.date(from: str) { return d }
+        }
+        return Date()
     }
 }

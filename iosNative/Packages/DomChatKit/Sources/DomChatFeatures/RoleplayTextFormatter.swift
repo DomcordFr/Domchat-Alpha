@@ -56,6 +56,14 @@ public struct RoleplayRichTextView: View {
         self.isUser = isUser
     }
 
+    private var resolvedFont: Font {
+        let fontSize = 15.5 * display.fontSizeRatio
+        if let name = display.customFontName, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return .custom(name, size: fontSize)
+        }
+        return .system(size: fontSize)
+    }
+
     public var body: some View {
         let baseColor: Color = {
             if isUser, let hex = display.customUserTextColorHex, let c = Color(cssHex: hex) {
@@ -64,18 +72,17 @@ public struct RoleplayRichTextView: View {
             return palette.onSurface
         }()
 
-        let fontSize = 15.5 * display.fontSizeRatio
         if let attributed = try? AttributedString(
             markdown: text,
             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         ) {
             Text(applyRoleplayStyling(to: attributed, baseColor: baseColor))
-                .font(.system(size: fontSize))
+                .font(resolvedFont)
                 .lineSpacing(3)
                 .textSelection(.enabled)
         } else {
             Text(text)
-                .font(.system(size: fontSize))
+                .font(resolvedFont)
                 .foregroundStyle(baseColor)
                 .lineSpacing(3)
                 .textSelection(.enabled)
@@ -97,28 +104,43 @@ public struct RoleplayRichTextView: View {
             }
         }
 
-        // Highlight quoted dialogue spans outside code spans
+        // Apply custom RP style delimiter rules safely using character offset bridging
         let plain = String(out.characters)
+        for rule in display.rpStyleRules where rule.enabled && !rule.pattern.isEmpty {
+            guard let ruleColor = Color(cssHex: rule.colorHex) else { continue }
+            let delim = NSRegularExpression.escapedPattern(for: rule.pattern)
+            if let regex = try? NSRegularExpression(pattern: "\(delim)([^\\n]+?)\(delim)") {
+                let ns = plain as NSString
+                for match in regex.matches(in: plain, range: NSRange(location: 0, length: ns.length)) {
+                    if let r = Range(match.range, in: plain) {
+                        let startOffset = plain.distance(from: plain.startIndex, to: r.lowerBound)
+                        let endOffset = plain.distance(from: plain.startIndex, to: r.upperBound)
+                        let attrStart = out.characters.index(out.characters.startIndex, offsetBy: startOffset)
+                        let attrEnd = out.characters.index(out.characters.startIndex, offsetBy: endOffset)
+                        out[attrStart..<attrEnd].foregroundColor = ruleColor
+                    }
+                }
+            }
+        }
+
+        // Highlight quoted dialogue spans by iterating AttributedString characters directly (type-safe Swift 6 indices)
         var inQuote = false
-        var quoteStart: String.Index? = nil
-        var idx = plain.startIndex
-        while idx < plain.endIndex {
-            let ch = plain[idx]
+        var quoteStart: AttributedString.Index? = nil
+        var idx = out.characters.startIndex
+        while idx < out.characters.endIndex {
+            let ch = out.characters[idx]
+            let nextIdx = out.characters.index(after: idx)
             if ch == "\"" || ch == "“" || ch == "”" {
                 if !inQuote {
                     inQuote = true
                     quoteStart = idx
                 } else if let start = quoteStart {
-                    let end = plain.index(after: idx)
-                    if let attrStart = AttributedString.Index(start, within: out),
-                       let attrEnd = AttributedString.Index(end, within: out) {
-                        out[attrStart..<attrEnd].foregroundColor = dialogueColor
-                    }
+                    out[start..<nextIdx].foregroundColor = dialogueColor
                     inQuote = false
                     quoteStart = nil
                 }
             }
-            idx = plain.index(after: idx)
+            idx = nextIdx
         }
         return out
     }

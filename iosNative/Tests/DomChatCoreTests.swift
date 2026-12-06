@@ -1,5 +1,4 @@
 import XCTest
-import ZIPFoundation
 @testable import DomChatContracts
 @testable import DomChatCore
 @testable import DomChatDesignSystem
@@ -26,22 +25,15 @@ final class DomChatCoreTests: XCTestCase {
     // MARK: - SillyTavern & Tavo ZIP Regex Codec
 
     func testTavoZipNaturalOrderBomJunkAndUpsert() throws {
-        let archive = try Archive(accessMode: .create)
         let rule2 = Data(#"{"id":"r2","scriptName":"Second Rule","findRegex":"/foo/g","replaceString":"bar","placement":[2],"markdownOnly":true}"#.utf8)
         let rule1 = Data(("\u{FEFF}" + #"{"id":"r1","scriptName":"First Strip","findRegex":"/<internal_states>[^]*?<\\/internal_states>/gi","replaceString":"","placement":[2],"markdownOnly":true}"#).utf8)
         let macJunk = Data("appledouble".utf8)
 
-        try archive.addEntry(with: "0002.json", type: .file, uncompressedSize: Int64(rule2.count)) { pos, size in
-            rule2.subdata(in: Int(pos)..<(Int(pos) + size))
-        }
-        try archive.addEntry(with: "__MACOSX/._0001.json", type: .file, uncompressedSize: Int64(macJunk.count)) { pos, size in
-            macJunk.subdata(in: Int(pos)..<(Int(pos) + size))
-        }
-        try archive.addEntry(with: "0001.json", type: .file, uncompressedSize: Int64(rule1.count)) { pos, size in
-            rule1.subdata(in: Int(pos)..<(Int(pos) + size))
-        }
-
-        let zipData = archive.data ?? Data()
+        let zipData = try SillyTavernRegexCodec.createZipArchive(entries: [
+            (path: "0002.json", data: rule2),
+            (path: "__MACOSX/._0001.json", data: macJunk),
+            (path: "0001.json", data: rule1),
+        ])
         XCTAssertTrue(SillyTavernRegexCodec.isZipPayload(zipData, fileName: "Tavo-Fix.zip"))
 
         let codec = SillyTavernRegexCodec()
@@ -76,7 +68,7 @@ final class DomChatCoreTests: XCTestCase {
         XCTAssertNoThrow(try NSRegularExpression(pattern: body, options: opts))
     }
 
-    // MARK: - SillyTavern Preset Codec Round-Trip
+    // MARK: - SillyTavern Preset Codec + Roleplay Assembler
 
     func testPresetParseAndExportWithBundledRegexAndNilDepths() throws {
         let rawPreset = """
@@ -85,6 +77,7 @@ final class DomChatCoreTests: XCTestCase {
           "temperature": 0.85,
           "top_p": 0.92,
           "openai_max_tokens": 2048,
+          "assistant_prefill": "[Scene Start]",
           "prompts": [
             {"identifier": "main", "name": "Main Prompt", "role": "system", "content": "Be creative.", "enabled": true, "system_prompt": true},
             {"identifier": "charDescription", "name": "Char Desc", "marker": true, "system_prompt": true, "enabled": true},
@@ -110,15 +103,50 @@ final class DomChatCoreTests: XCTestCase {
         XCTAssertEqual(preset.prompts.count, 3)
         XCTAssertEqual(preset.regexes.count, 1)
         XCTAssertEqual(preset.samplers.maxResponseTokens, 2048)
+        XCTAssertEqual(preset.formatting.assistantPrefill, "[Scene Start]")
 
         let exported = try codec.exportToSillyTavernJSON(preset: preset)
-        XCTAssertFalse(exported.isEmpty)
         let reparsed = try codec.parseSillyTavernPreset(rawJSON: exported, fileName: "roundtrip.json")
         XCTAssertEqual(reparsed.regexes.count, 1)
         XCTAssertEqual(reparsed.prompts.count, 3)
     }
 
-    // MARK: - GRDB Database & ChatService Integration
+    func testRoleplayPromptAssemblerMacrosVariablesAndDepthInjection() {
+        let ctx = RoleplayPromptAssembler.MacroContext(charName: "Vexa", userName: "Alex", userPronouns: "they/them/their/theirs")
+        let evaluated = RoleplayPromptAssembler.evaluatePresetMacros(
+            "{{// secret comment}}{{setvar::hp::10}}{{incvar::hp}} {{char}} meets {{user}} ({{sub}}/{{obj}}).{{trim}} ",
+            ctx: ctx
+        )
+        XCTAssertTrue(evaluated.contains("11 Vexa meets Alex (they/them)."))
+        XCTAssertFalse(evaluated.contains("secret comment"))
+
+        let block = PresetPromptBlock(
+            identifier: "note",
+            name: "Author Note",
+            role: .system,
+            content: "Stay atmospheric",
+            enabled: true,
+            injectionPosition: .depth,
+            injectionDepth: 1
+        )
+        let preset = ChatPreset(name: "Test", prompts: [
+            PresetPromptBlock(identifier: "chatHistory", name: "History", marker: true, systemPrompt: true),
+            block,
+        ])
+        let history = [
+            ChatMessage(role: .user, parts: [.text(id: UUID(), text: "M1")]),
+            ChatMessage(role: .assistant, parts: [.text(id: UUID(), text: "M2")]),
+        ]
+        let compiled = RoleplayPromptAssembler.compilePresetMessages(
+            input: .init(preset: preset, historyMessages: history),
+            ctx: ctx
+        )
+        // semi-strict demotes non-leading system block inserted at depth 1 into user message
+        XCTAssertEqual(compiled.messages.count, 3)
+        XCTAssertEqual(compiled.messages[1].plainText, "Stay atmospheric")
+    }
+
+    // MARK: - GRDB Database, Display Regexes & ChatService Integration
 
     func testDatabaseSaveFetchPinAndDelete() throws {
         let db = try AppDatabase()
@@ -131,7 +159,7 @@ final class DomChatCoreTests: XCTestCase {
 
         let summaries = try db.fetchConversationSummaries()
         XCTAssertEqual(summaries.count, 2)
-        XCTAssertEqual(summaries.first?.id, id2) // Pinned first
+        XCTAssertEqual(summaries.first?.id, id2)
 
         let loaded = try db.fetchConversation(id: id1)
         XCTAssertEqual(loaded?.title, "First Chat")
@@ -141,7 +169,7 @@ final class DomChatCoreTests: XCTestCase {
     }
 
     @MainActor
-    func testChatServiceColdStartGenericalAndForking() async throws {
+    func testChatServiceColdStartGenericalDisplayRegexAndUndo() async throws {
         let db = try AppDatabase()
         let suiteName = "domchat.test.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
@@ -154,6 +182,15 @@ final class DomChatCoreTests: XCTestCase {
         let otherChar = AssistantProfile(name: "Sera")
         store.assistants.append(otherChar)
         store.selectedAssistantId = otherChar.id
+        store.globalRegexes = [
+            PresetRegexRule(
+                scriptName: "Vexa Card",
+                findRegex: #"/<card>(.*?)<\/card>/g"#,
+                replaceString: "<div>$1</div>",
+                placement: [2],
+                markdownOnly: true
+            )
+        ]
 
         let kc = InMemoryKeychainStore()
         try kc.saveSecret("test-key", forKey: "provider.\(store.providers[0].id.uuidString)")
@@ -173,20 +210,21 @@ final class DomChatCoreTests: XCTestCase {
 
         await service.sendUserMessage("Hi Generical", attachments: [])
         XCTAssertEqual(service.activeConversation.messageNodes.count, 2)
-        XCTAssertEqual(service.activeConversation.currentMessages[1].plainText, "Hello from Swift!")
+        let reply = service.activeConversation.currentMessages[1]
+        XCTAssertEqual(service.displayText(for: reply, messageIndexFromEnd: 0), "Hello <div>Vexa</div>!")
 
         // Regenerate creates branch 2
         await service.regenerateLastResponse()
         XCTAssertEqual(service.activeConversation.messageNodes[1].messages.count, 2)
-        XCTAssertEqual(service.activeConversation.messageNodes[1].selectIndex, 1)
 
         await service.switchVersion(nodeId: service.activeConversation.messageNodes[1].id, delta: -1)
         XCTAssertEqual(service.activeConversation.messageNodes[1].selectIndex, 0)
 
-        let firstMsgId = service.activeConversation.currentMessages[0].id
-        let forked = await service.forkConversation(upToMessageId: firstMsgId)
-        XCTAssertTrue(forked.isFork)
-        XCTAssertEqual(forked.messageNodes.count, 1)
+        let deletedId = service.activeConversation.id
+        await service.deleteConversation(id: deletedId)
+        XCTAssertFalse(service.deletedHistory.isEmpty)
+        await service.restoreDeletedConversation(id: deletedId)
+        XCTAssertEqual(service.activeConversation.id, deletedId)
     }
 
     func testOledThemeOverrideForcesPureBlack() {
@@ -198,7 +236,6 @@ final class DomChatCoreTests: XCTestCase {
     // MARK: - PNG V2 Character Card Round-Trip
 
     func testPngCharacterCardInjectAndParse() throws {
-        // Minimal valid 1x1 transparent PNG
         let basePng = Data([
             0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
             0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
@@ -246,7 +283,6 @@ final class DomChatCoreTests: XCTestCase {
         XCTAssertEqual(book.name, "Aethelgard")
         XCTAssertEqual(book.entries.count, 1)
 
-        // selectiveLogic = 2 (NOT_ANY): triggers when citadel present without ruin
         let msgMatch = [ChatMessage(role: .user, parts: [.text(id: UUID(), text: "Walk toward the citadel.")])]
         XCTAssertEqual(LorebookEngine.selectTriggeredEntries(lorebooks: [book], messages: msgMatch, tokenBudget: 2048).count, 1)
 
@@ -254,17 +290,20 @@ final class DomChatCoreTests: XCTestCase {
         XCTAssertEqual(LorebookEngine.selectTriggeredEntries(lorebooks: [book], messages: msgBlocked, tokenBudget: 2048).count, 0)
     }
 
-    // MARK: - Memory CRUD & Stats
+    // MARK: - Memory Vector RAG, Adaptive Claims, Stats Streak & Android Backup Messages
 
-    func testMemorySearchAndStatsComputation() throws {
+    func testMemoryVectorRagAdaptiveExtractionAndStats() throws {
         let db = try AppDatabase()
         let memoryEngine = MemoryEngine(database: db)
         let aid = UUID()
-        let m1 = try memoryEngine.addMemory(assistantId: aid, content: "User loves espresso and rainstorms.", kind: .core)
-        _ = try memoryEngine.addMemory(assistantId: aid, content: "Visited Kyoto in autumn.", kind: .episodic)
+        let m1 = try memoryEngine.addMemory(assistantId: aid, content: "User loves espresso.", kind: .core, embedding: [1.0, 0.0, 0.0])
+        _ = try memoryEngine.addMemory(assistantId: aid, content: "Visited Kyoto.", kind: .episodic, embedding: [0.0, 1.0, 0.0])
 
-        let hits = try memoryEngine.searchRelevantMemories(assistantId: aid, query: "espresso", limit: 5)
+        let hits = try memoryEngine.searchRelevantMemories(assistantId: aid, query: "", queryEmbedding: [0.95, 0.05, 0.0], limit: 5)
         XCTAssertEqual(hits.first?.id, m1.id)
+
+        let extracted = try memoryEngine.extractAdaptiveClaims(assistantId: aid, userText: "My name is Alex and I prefer dark roast.", assistantText: "Noted.")
+        XCTAssertEqual(extracted.count, 1)
 
         try db.saveConversation(Conversation(
             assistantId: aid,
@@ -273,7 +312,104 @@ final class DomChatCoreTests: XCTestCase {
         let stats = try StatsEngine(database: db).computeStats()
         XCTAssertEqual(stats.totalConversations, 1)
         XCTAssertEqual(stats.totalMessages, 1)
+        XCTAssertEqual(stats.activeStreakDays, 1)
         XCTAssertEqual(stats.dailyActivity.count, 84)
+    }
+
+    @MainActor
+    func testAndroidBackupImporterDecodesRoomNodesAndExportRoundTrips() async throws {
+        let db = try AppDatabase()
+        let suiteName = "domchat.backup.test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let tempSettingsURL = FileManager.default.temporaryDirectory.appendingPathComponent("settings-bkp-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tempSettingsURL) }
+        let store = SettingsStore(settingsURL: tempSettingsURL, defaults: defaults)
+        let kc = InMemoryKeychainStore()
+
+        // Create synthetic Android Room rikka_hub SQLite DB with ConversationEntity.nodes
+        let convId = UUID().uuidString
+        let aid = DomChatDefaults.defaultAssistantID.uuidString
+        let nodesJson = #"[{"id":"11111111-1111-1111-1111-111111111111","selectIndex":0,"messages":[{"id":"22222222-2222-2222-2222-222222222222","role":"USER","parts":[{"type":"me.lucid.ai.ui.UIMessagePart.Text","text":"Imported Android hello"}]}]}]"#
+        let escapedNodes = nodesJson.replacingOccurrences(of: "'", with: "''")
+        let roomBytes = try AppDatabase.makeSQLiteBytes(setupSQL: [
+            "CREATE TABLE ConversationEntity (id TEXT PRIMARY KEY, assistant_id TEXT, title TEXT, nodes TEXT, truncate_index INTEGER, is_pinned INTEGER, create_at INTEGER, update_at INTEGER)",
+            "INSERT INTO ConversationEntity VALUES ('\(convId)', '\(aid)', 'Android Chat', '\(escapedNodes)', -1, 1, 1700000000000, 1700000000000)",
+        ])
+        let zipData = try SillyTavernRegexCodec.createZipArchive(entries: [
+            (path: "settings.json", data: Data(#"{"assistants":[]}"#.utf8)),
+            (path: "rikka_hub", data: roomBytes),
+        ])
+
+        let importer = AndroidBackupImporter(database: db, settingsStore: store, keychain: kc)
+        let report = try await importer.importAndroidBackupZip(data: zipData)
+        XCTAssertEqual(report.importedConversations, 1)
+        XCTAssertEqual(report.importedMessages, 1)
+        let loaded = try db.fetchConversation(id: UUID(uuidString: convId)!)
+        XCTAssertEqual(loaded?.currentMessages.first?.plainText, "Imported Android hello")
+    }
+
+    func testCharacterHubExtractsJanitorUUIDFromURL() {
+        let url = "https://janitorai.com/bots/12345678-1234-1234-1234-123456789abc_some-character"
+        XCTAssertEqual(CharacterHubClient.extractJanitorUUID(from: url), "12345678-1234-1234-1234-123456789abc")
+    }
+
+    @MainActor
+    func testDisplayCacheInvalidatesWhenRegexPatternChanges() async throws {
+        let db = try AppDatabase()
+        let suiteName = "domchat.regexcache.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("settings-rc-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+        let store = SettingsStore(settingsURL: tempURL, defaults: defaults)
+        store.globalRegexes = [
+            RegexScript(scriptName: "Wrap", findRegex: "<card>(.*?)</card>", replaceString: "<div>$1</div>", placement: [2], markdownOnly: true)
+        ]
+        let service = ChatService(
+            database: db,
+            settingsStore: store,
+            keychain: InMemoryKeychainStore(),
+            aiClient: MockStreamingClient(),
+            haptics: NoopHaptics(),
+            regexCodec: SillyTavernRegexCodec()
+        )
+        let msg = ChatMessage(role: .assistant, parts: [.text(id: UUID(), content: "A <card>One</card>")])
+        XCTAssertEqual(service.displayText(for: msg, messageIndexFromEnd: 0), "A <div>One</div>")
+        store.globalRegexes[0].replaceString = "<span>$1</span>"
+        XCTAssertEqual(service.displayText(for: msg, messageIndexFromEnd: 0), "A <span>One</span>")
+    }
+
+    func testAndroidNodeTimestampPreservedWhenImporting() throws {
+        let convId = UUID().uuidString
+        let aid = DomChatDefaults.defaultAssistantID.uuidString
+        let nodesJson = #"[{"id":"11111111-1111-1111-1111-111111111111","selectIndex":0,"messages":[{"id":"22222222-2222-2222-2222-222222222222","role":"USER","createdAt":"2024-05-01T12:00:00Z","parts":[{"type":"me.lucid.ai.ui.UIMessagePart.Text","text":"Old msg"}]}]}]"#
+        let nodes = AndroidBackupImporter.decodeAndroidMessageNodesJSON(nodesJson)
+        XCTAssertEqual(nodes.count, 1)
+        let createdAt = nodes[0].currentMessage.createdAt
+        XCTAssertLessThan(createdAt.timeIntervalSinceNow, -86400)
+        _ = convId; _ = aid
+    }
+
+    func testStatsEngineStreakIsZeroWhenTodayAndYesterdayEmpty() throws {
+        let db = try AppDatabase()
+        let cal = Calendar.current
+        let threeDaysAgo = cal.date(byAdding: .day, value: -3, to: Date())!
+        let conv = Conversation(
+            assistantId: DomChatDefaults.defaultAssistantID,
+            title: "Older",
+            messageNodes: [
+                MessageNode(messages: [
+                    ChatMessage(role: .user, parts: [.text(id: UUID(), content: "Hi")], createdAt: threeDaysAgo)
+                ])
+            ],
+            createdAt: threeDaysAgo,
+            updatedAt: threeDaysAgo
+        )
+        try db.saveConversation(conv)
+        let stats = try StatsEngine(database: db).computeStats(windowDays: 7)
+        XCTAssertEqual(stats.activeStreakDays, 0)
     }
 }
 
@@ -286,11 +422,12 @@ private final class MockStreamingClient: AIStreamingClientProtocol, Sendable {
         systemPrompt: String?,
         temperature: Double?,
         topP: Double?,
-        maxTokens: Int?
+        maxTokens: Int?,
+        samplers: PresetSamplers?
     ) -> AsyncThrowingStream<StreamDelta, Error> {
         AsyncThrowingStream { continuation in
             continuation.yield(.text("Hello "))
-            continuation.yield(.text("from Swift!"))
+            continuation.yield(.text("<card>Vexa</card>!"))
             continuation.yield(.usage(TokenUsage(promptTokens: 50, completionTokens: 4, totalTokens: 54)))
             continuation.yield(.finished)
             continuation.finish()

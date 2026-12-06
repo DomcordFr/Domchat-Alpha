@@ -97,7 +97,19 @@ public final class SillyTavernPresetCodec: PresetCodecProtocol, Sendable {
             samplers.maxContextTokens = mc
         }
 
-        // 4. Embedded regex scripts (extracted directly, never duplicated in extra storage)
+        // 4. Formatting config (prefill, postProcessing, scenario/personality/wi formats)
+        var formatting = PresetFormattingConfig()
+        if let wi = root["wi_format"] as? String, !wi.isEmpty { formatting.wiFormat = wi }
+        if let sf = root["scenario_format"] as? String, !sf.isEmpty { formatting.scenarioFormat = sf }
+        if let pf = root["personality_format"] as? String, !pf.isEmpty { formatting.personalityFormat = pf }
+        if let prefill = root["assistant_prefill"] as? String { formatting.assistantPrefill = prefill }
+        if let squash = root["squash_system_messages"] as? Bool { formatting.squashSystemMessages = squash }
+        if let pp = (root["prompt_post_processing"] as? String)?.lowercased(),
+           let mode = PromptPostProcessingMode(rawValue: pp) {
+            formatting.postProcessing = mode
+        }
+
+        // 5. Embedded regex scripts (extracted directly, never duplicated in extra storage)
         let regexRules = (try? regexCodec.parseSingleJSON(cleaned, fileName: fileName)) ?? []
 
         return ChatPreset(
@@ -107,6 +119,7 @@ public final class SillyTavernPresetCodec: PresetCodecProtocol, Sendable {
             isImportedFromST: true,
             prompts: finalBlocks,
             samplers: samplers,
+            formatting: formatting,
             regexes: regexRules,
             updatedAt: Date()
         )
@@ -123,6 +136,12 @@ public final class SillyTavernPresetCodec: PresetCodecProtocol, Sendable {
             "frequency_penalty": preset.samplers.frequencyPenalty ?? 0.0,
             "presence_penalty": preset.samplers.presencePenalty ?? 0.0,
             "repetition_penalty": preset.samplers.repetitionPenalty ?? 1.0,
+            "wi_format": preset.formatting.wiFormat,
+            "scenario_format": preset.formatting.scenarioFormat,
+            "personality_format": preset.formatting.personalityFormat,
+            "assistant_prefill": preset.formatting.assistantPrefill,
+            "squash_system_messages": preset.formatting.squashSystemMessages,
+            "prompt_post_processing": preset.formatting.postProcessing.rawValue,
         ]
         if let mc = preset.samplers.maxContextTokens { root["openai_max_context"] = mc }
         if let mt = preset.samplers.maxResponseTokens { root["openai_max_tokens"] = mt }

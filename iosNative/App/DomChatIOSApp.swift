@@ -1,4 +1,6 @@
 import SwiftUI
+import BackgroundTasks
+import UserNotifications
 import DomChatContracts
 import DomChatCore
 import DomChatDesignSystem
@@ -9,6 +11,7 @@ final class LiveAppContainer: AppContainerProtocol {
     let keychain: any KeychainStoring
     let settingsStore: any SettingsStoring
     let chatService: any ChatServiceProtocol
+    let aiClient: any AIStreamingClientProtocol
     let haptics: any HapticPerforming
     let presetCodec: any PresetCodecProtocol
     let regexCodec: any RegexCodecProtocol
@@ -29,12 +32,19 @@ final class LiveAppContainer: AppContainerProtocol {
         let regexCodec = SillyTavernRegexCodec()
         let cardCodec = PNGCharacterCardCodec()
         let lbCodec = LorebookEngine()
+        let liveAIClient = UnifiedAIClient()
 
         let database: AppDatabase
         if let persistent = try? AppDatabase.makePersistent() {
             database = persistent
         } else {
-            database = try! AppDatabase()
+            let fallbackPath = FileManager.default.temporaryDirectory
+                .appendingPathComponent("domchat-fallback-\(UUID().uuidString).sqlite").path
+            if let tmpDb = try? AppDatabase(path: fallbackPath) {
+                database = tmpDb
+            } else {
+                fatalError("Unable to initialize SQLite storage.")
+            }
         }
 
         let memoryEngine = MemoryEngine(database: database)
@@ -53,6 +63,7 @@ final class LiveAppContainer: AppContainerProtocol {
         self.regexCodec = regexCodec
         self.characterCardCodec = cardCodec
         self.lorebookCodec = lbCodec
+        self.aiClient = liveAIClient
         self.memoryManager = memoryEngine
         self.characterHub = CharacterHubClient()
         self.statsProvider = statsEngine
@@ -63,17 +74,60 @@ final class LiveAppContainer: AppContainerProtocol {
             database: database,
             settingsStore: settings,
             keychain: kc,
-            aiClient: UnifiedAIClient(),
+            aiClient: liveAIClient,
             haptics: haptics,
             regexCodec: regexCodec,
             memoryManager: memoryEngine
         )
+    }
+
+    nonisolated static func registerBackgroundTasks() {
+        BGTaskScheduler.shared.register(
+            forTaskWithIdentifier: "com.domchat.app.ios.memory.refresh",
+            using: nil
+        ) { task in
+            scheduleNextBackgroundRefreshes()
+            task.setTaskCompleted(success: true)
+        }
+        BGTaskScheduler.shared.register(
+            forTaskWithIdentifier: "com.domchat.app.ios.scheduled-message.refresh",
+            using: nil
+        ) { task in
+            scheduleNextBackgroundRefreshes()
+            let content = UNMutableNotificationContent()
+            content.title = "DomChat"
+            content.body = "Your character is waiting for your next reply."
+            content.sound = .default
+            let request = UNNotificationRequest(
+                identifier: "domchat.spontaneous.\(UUID().uuidString)",
+                content: content,
+                trigger: UNTimeIntervalNotificationTrigger(timeInterval: 2, repeats: false)
+            )
+            UNUserNotificationCenter.current().add(request) { _ in
+                task.setTaskCompleted(success: true)
+            }
+        }
+    }
+
+    nonisolated static func scheduleNextBackgroundRefreshes() {
+        let memReq = BGAppRefreshTaskRequest(identifier: "com.domchat.app.ios.memory.refresh")
+        memReq.earliestBeginDate = Date(timeIntervalSinceNow: 60 * 60)
+        try? BGTaskScheduler.shared.submit(memReq)
+
+        let msgReq = BGAppRefreshTaskRequest(identifier: "com.domchat.app.ios.scheduled-message.refresh")
+        msgReq.earliestBeginDate = Date(timeIntervalSinceNow: 60 * 30)
+        try? BGTaskScheduler.shared.submit(msgReq)
     }
 }
 
 @main
 struct DomChatIOSApp: App {
     @State private var container = LiveAppContainer()
+
+    init() {
+        LiveAppContainer.registerBackgroundTasks()
+        LiveAppContainer.scheduleNextBackgroundRefreshes()
+    }
 
     var body: some Scene {
         WindowGroup {

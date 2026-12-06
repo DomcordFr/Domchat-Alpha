@@ -1,4 +1,5 @@
 import Foundation
+import CoreText
 import Observation
 import DomChatContracts
 
@@ -6,14 +7,85 @@ private struct PersistedSettingsPayload: Codable {
     var displaySetting: DisplaySetting = DisplaySetting()
     var providers: [AIProviderConfig] = []
     var selectedChatModelId: UUID? = nil
+    var titleModelId: UUID? = nil
+    var embeddingModelId: UUID? = nil
+    var imageGenerationModelId: UUID? = nil
     var assistants: [AssistantProfile] = []
     var selectedAssistantId: UUID = DomChatDefaults.defaultAssistantID
     var personas: [UserPersona] = []
     var chatPresets: [ChatPreset] = []
     var globalRegexes: [PresetRegexRule] = []
+    var globalPromptInjections: [PromptInjection] = []
     var lorebooks: [Lorebook] = []
+    var ttsProviders: [TTSProviderConfig] = []
+    var activeTTSProviderId: UUID? = nil
     var generatedImages: [GeneratedImageItem] = []
     var createNewConversationOnStart: Bool = true
+    var hasCompletedOnboarding: Bool = false
+
+    init() {}
+
+    init(
+        displaySetting: DisplaySetting,
+        providers: [AIProviderConfig],
+        selectedChatModelId: UUID?,
+        titleModelId: UUID?,
+        embeddingModelId: UUID?,
+        imageGenerationModelId: UUID?,
+        assistants: [AssistantProfile],
+        selectedAssistantId: UUID,
+        personas: [UserPersona],
+        chatPresets: [ChatPreset],
+        globalRegexes: [PresetRegexRule],
+        globalPromptInjections: [PromptInjection],
+        lorebooks: [Lorebook],
+        ttsProviders: [TTSProviderConfig],
+        activeTTSProviderId: UUID?,
+        generatedImages: [GeneratedImageItem],
+        createNewConversationOnStart: Bool,
+        hasCompletedOnboarding: Bool
+    ) {
+        self.displaySetting = displaySetting
+        self.providers = providers
+        self.selectedChatModelId = selectedChatModelId
+        self.titleModelId = titleModelId
+        self.embeddingModelId = embeddingModelId
+        self.imageGenerationModelId = imageGenerationModelId
+        self.assistants = assistants
+        self.selectedAssistantId = selectedAssistantId
+        self.personas = personas
+        self.chatPresets = chatPresets
+        self.globalRegexes = globalRegexes
+        self.globalPromptInjections = globalPromptInjections
+        self.lorebooks = lorebooks
+        self.ttsProviders = ttsProviders
+        self.activeTTSProviderId = activeTTSProviderId
+        self.generatedImages = generatedImages
+        self.createNewConversationOnStart = createNewConversationOnStart
+        self.hasCompletedOnboarding = hasCompletedOnboarding
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        displaySetting = try c.decodeIfPresent(DisplaySetting.self, forKey: .displaySetting) ?? DisplaySetting()
+        providers = try c.decodeIfPresent([AIProviderConfig].self, forKey: .providers) ?? []
+        selectedChatModelId = try c.decodeIfPresent(UUID.self, forKey: .selectedChatModelId)
+        titleModelId = try c.decodeIfPresent(UUID.self, forKey: .titleModelId)
+        embeddingModelId = try c.decodeIfPresent(UUID.self, forKey: .embeddingModelId)
+        imageGenerationModelId = try c.decodeIfPresent(UUID.self, forKey: .imageGenerationModelId)
+        assistants = try c.decodeIfPresent([AssistantProfile].self, forKey: .assistants) ?? []
+        selectedAssistantId = try c.decodeIfPresent(UUID.self, forKey: .selectedAssistantId) ?? DomChatDefaults.defaultAssistantID
+        personas = try c.decodeIfPresent([UserPersona].self, forKey: .personas) ?? []
+        chatPresets = try c.decodeIfPresent([ChatPreset].self, forKey: .chatPresets) ?? []
+        globalRegexes = try c.decodeIfPresent([PresetRegexRule].self, forKey: .globalRegexes) ?? []
+        globalPromptInjections = try c.decodeIfPresent([PromptInjection].self, forKey: .globalPromptInjections) ?? []
+        lorebooks = try c.decodeIfPresent([Lorebook].self, forKey: .lorebooks) ?? []
+        ttsProviders = try c.decodeIfPresent([TTSProviderConfig].self, forKey: .ttsProviders) ?? []
+        activeTTSProviderId = try c.decodeIfPresent(UUID.self, forKey: .activeTTSProviderId)
+        generatedImages = try c.decodeIfPresent([GeneratedImageItem].self, forKey: .generatedImages) ?? []
+        createNewConversationOnStart = try c.decodeIfPresent(Bool.self, forKey: .createNewConversationOnStart) ?? true
+        hasCompletedOnboarding = try c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? true
+    }
 }
 
 /// Persistent settings store backed by `settings.json` plus a lightweight UserDefaults cold-start cache.
@@ -28,6 +100,15 @@ public final class SettingsStore: SettingsStoring {
         didSet { scheduleSave() }
     }
     public var selectedChatModelId: UUID? {
+        didSet { scheduleSave() }
+    }
+    public var titleModelId: UUID? {
+        didSet { scheduleSave() }
+    }
+    public var embeddingModelId: UUID? {
+        didSet { scheduleSave() }
+    }
+    public var imageGenerationModelId: UUID? {
         didSet { scheduleSave() }
     }
     public var assistants: [AssistantProfile] {
@@ -48,7 +129,16 @@ public final class SettingsStore: SettingsStoring {
     public var globalRegexes: [PresetRegexRule] {
         didSet { scheduleSave() }
     }
+    public var globalPromptInjections: [PromptInjection] {
+        didSet { scheduleSave() }
+    }
     public var lorebooks: [Lorebook] {
+        didSet { scheduleSave() }
+    }
+    public var ttsProviders: [TTSProviderConfig] {
+        didSet { scheduleSave() }
+    }
+    public var activeTTSProviderId: UUID? {
         didSet { scheduleSave() }
     }
     public var generatedImages: [GeneratedImageItem] {
@@ -59,6 +149,9 @@ public final class SettingsStore: SettingsStoring {
             defaults.set(createNewConversationOnStart, forKey: Self.createNewOnStartKey)
             scheduleSave()
         }
+    }
+    public var hasCompletedOnboarding: Bool {
+        didSet { scheduleSave() }
     }
 
     private static let quickDisplayKey = "domchat.quick.display.v1"
@@ -94,19 +187,46 @@ public final class SettingsStore: SettingsStoring {
         if loaded.personas.isEmpty {
             loaded.personas = [UserPersona(name: "User", pronouns: "", isDefault: true)]
         }
+        if loaded.ttsProviders.isEmpty {
+            loaded.ttsProviders = Self.defaultTTSProviders()
+            loaded.activeTTSProviderId = loaded.ttsProviders.first?.id
+        }
 
         self.displaySetting = loaded.displaySetting
         self.providers = loaded.providers
         self.selectedChatModelId = loaded.selectedChatModelId
+        self.titleModelId = loaded.titleModelId
+        self.embeddingModelId = loaded.embeddingModelId
+        self.imageGenerationModelId = loaded.imageGenerationModelId
         self.assistants = loaded.assistants
         self.selectedAssistantId = loaded.selectedAssistantId
         self.personas = loaded.personas
         self.chatPresets = loaded.chatPresets
         self.globalRegexes = loaded.globalRegexes
+        self.globalPromptInjections = loaded.globalPromptInjections
         self.lorebooks = loaded.lorebooks
+        self.ttsProviders = loaded.ttsProviders
+        self.activeTTSProviderId = loaded.activeTTSProviderId
         self.generatedImages = loaded.generatedImages
         self.createNewConversationOnStart = loaded.createNewConversationOnStart
+        self.hasCompletedOnboarding = loaded.hasCompletedOnboarding
         self.isBootstrapping = false
+        Self.registerCustomFonts(near: self.settingsURL)
+    }
+
+    public static func registerCustomFonts(near settingsURL: URL?) {
+        let baseDir = settingsURL?.deletingLastPathComponent()
+            ?? FileManager.default.temporaryDirectory.appendingPathComponent("DomChat", isDirectory: true)
+        let fontsDir = baseDir.appendingPathComponent("custom_fonts", isDirectory: true)
+        guard let urls = try? FileManager.default.contentsOfDirectory(at: fontsDir, includingPropertiesForKeys: nil) else {
+            return
+        }
+        for url in urls {
+            let ext = url.pathExtension.lowercased()
+            if ext == "ttf" || ext == "otf" || ext == "ttc" {
+                CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+            }
+        }
     }
 
     public static func defaultSettingsURL() -> URL {
@@ -142,6 +262,28 @@ public final class SettingsStore: SettingsStoring {
         return nil
     }
 
+    public func activeTTSProvider() -> TTSProviderConfig? {
+        if let activeTTSProviderId, let match = ttsProviders.first(where: { $0.id == activeTTSProviderId && $0.enabled }) {
+            return match
+        }
+        return ttsProviders.first(where: \.enabled) ?? ttsProviders.first
+    }
+
+    public func saveLocalAssetImage(data: Data, folder: String, fileExtension: String = "png") -> String? {
+        let baseDir = settingsURL?.deletingLastPathComponent()
+            ?? FileManager.default.temporaryDirectory.appendingPathComponent("DomChat", isDirectory: true)
+        let targetDir = baseDir.appendingPathComponent(folder, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: targetDir, withIntermediateDirectories: true)
+            let ext = fileExtension.trimmingCharacters(in: CharacterSet(charactersIn: ".")).isEmpty ? "png" : fileExtension
+            let outURL = targetDir.appendingPathComponent("\(UUID().uuidString).\(ext)")
+            try data.write(to: outURL, options: .atomic)
+            return outURL.path
+        } catch {
+            return nil
+        }
+    }
+
     public func primeColdStartDefaultAssistant() {
         selectedAssistantId = DomChatDefaults.defaultAssistantID
         defaults.set(DomChatDefaults.defaultAssistantID.uuidString, forKey: Self.quickAssistantKey)
@@ -161,14 +303,21 @@ public final class SettingsStore: SettingsStoring {
             displaySetting: displaySetting,
             providers: providers,
             selectedChatModelId: selectedChatModelId,
+            titleModelId: titleModelId,
+            embeddingModelId: embeddingModelId,
+            imageGenerationModelId: imageGenerationModelId,
             assistants: assistants,
             selectedAssistantId: selectedAssistantId,
             personas: personas,
             chatPresets: chatPresets,
             globalRegexes: globalRegexes,
+            globalPromptInjections: globalPromptInjections,
             lorebooks: lorebooks,
+            ttsProviders: ttsProviders,
+            activeTTSProviderId: activeTTSProviderId,
             generatedImages: generatedImages,
-            createNewConversationOnStart: createNewConversationOnStart
+            createNewConversationOnStart: createNewConversationOnStart,
+            hasCompletedOnboarding: hasCompletedOnboarding
         )
         do {
             try FileManager.default.createDirectory(
@@ -246,6 +395,47 @@ public final class SettingsStore: SettingsStoring {
                 chatPath: "/models",
                 models: geminiModels,
                 selectedModelId: geminiModels.first?.id
+            ),
+        ]
+    }
+
+    private static func defaultTTSProviders() -> [TTSProviderConfig] {
+        [
+            TTSProviderConfig(
+                id: UUID(uuidString: "44444444-4444-4444-4444-444444444401")!,
+                kind: .system,
+                name: "Apple System Voice",
+                baseURL: "",
+                modelId: "system",
+                voiceId: "com.apple.voice.compact.en-US.Samantha",
+                enabled: true
+            ),
+            TTSProviderConfig(
+                id: UUID(uuidString: "44444444-4444-4444-4444-444444444402")!,
+                kind: .openai,
+                name: "OpenAI Audio TTS",
+                baseURL: "https://api.openai.com/v1",
+                modelId: "gpt-4o-mini-tts",
+                voiceId: "alloy",
+                enabled: true
+            ),
+            TTSProviderConfig(
+                id: UUID(uuidString: "44444444-4444-4444-4444-444444444403")!,
+                kind: .gemini,
+                name: "Google Gemini TTS",
+                baseURL: "https://generativelanguage.googleapis.com/v1beta",
+                modelId: "gemini-2.5-flash-preview-tts",
+                voiceId: "Kore",
+                enabled: true
+            ),
+            TTSProviderConfig(
+                id: UUID(uuidString: "44444444-4444-4444-4444-444444444404")!,
+                kind: .elevenlabs,
+                name: "ElevenLabs",
+                baseURL: "https://api.elevenlabs.io/v1",
+                modelId: "eleven_multilingual_v2",
+                voiceId: "21m00Tcm4TlvDq8ikWAM",
+                enabled: true
             ),
         ]
     }

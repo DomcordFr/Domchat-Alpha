@@ -63,15 +63,12 @@ public struct SideDrawerView: View {
         VStack(spacing: 12) {
             // 1. User Persona Header Card
             HStack(spacing: 12) {
-                Circle()
-                    .fill(palette.primary.opacity(0.20))
-                    .frame(width: 44, height: 44)
-                    .overlay {
-                        Text(String(activePersona.name.prefix(1)).uppercased())
-                            .font(.headline.weight(.bold))
-                            .foregroundStyle(palette.onSurface)
-                    }
-                    .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                DomChatAvatarView(
+                    source: activePersona.avatar,
+                    fallbackName: activePersona.name,
+                    size: 44,
+                    tint: palette.primary
+                )
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(activePersona.name)
@@ -135,7 +132,25 @@ public struct SideDrawerView: View {
                 }
             }
 
-            // 4. Conversations List with adaptive edge dissolve
+            // 4. Conversations List with adaptive edge dissolve + Deleted Undo Bar
+            if let recentDeleted = chatService.deletedHistory.first {
+                HStack(spacing: 8) {
+                    Text("Deleted \"\(recentDeleted.title.isEmpty ? "Chat" : recentDeleted.title)\"")
+                        .font(.caption)
+                        .foregroundStyle(palette.onSurfaceVariant)
+                        .lineLimit(1)
+                    Spacer()
+                    Button("Undo") {
+                        Task { await chatService.restoreDeletedConversation(id: recentDeleted.id) }
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(palette.primary)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .adaptiveGlassSurface(in: RoundedRectangle(cornerRadius: 12), display: display)
+            }
+
             ScrollView {
                 LazyVStack(spacing: 6) {
                     if filteredConversations.isEmpty {
@@ -231,14 +246,12 @@ public struct SideDrawerView: View {
                     onOpenAssistantPicker()
                 } label: {
                     HStack(spacing: 8) {
-                        Circle()
-                            .fill(palette.primary.opacity(0.22))
-                            .frame(width: 28, height: 28)
-                            .overlay {
-                                Text(String(currentAssistant.effectiveDisplayName.prefix(1)).uppercased())
-                                    .font(.caption.bold())
-                                    .foregroundStyle(palette.onSurface)
-                            }
+                        DomChatAvatarView(
+                            source: currentAssistant.avatar,
+                            fallbackName: currentAssistant.effectiveDisplayName,
+                            size: 28,
+                            tint: palette.primary
+                        )
                         Text(currentAssistant.effectiveDisplayName)
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(palette.onSurface)
@@ -289,7 +302,7 @@ public struct SideDrawerView: View {
                 in: RoundedRectangle(cornerRadius: 12),
                 display: display,
                 interactive: true,
-                subtleBorder: display.uiSurfaceTier != .liquidGlass
+                subtleBorder: true
             )
         }
     }

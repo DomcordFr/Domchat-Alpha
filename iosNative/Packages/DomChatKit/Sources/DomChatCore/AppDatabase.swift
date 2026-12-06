@@ -101,6 +101,11 @@ public final class AppDatabase: @unchecked Sendable {
                 t.column("last_accessed_at_ms", .integer).notNull()
             }
         }
+        migrator.registerMigration("v3_memory_embedding_column") { db in
+            try db.alter(table: "memories") { t in
+                t.add(column: "embedding_json", .text)
+            }
+        }
         try migrator.migrate(dbQueue)
     }
 
@@ -165,7 +170,7 @@ public final class AppDatabase: @unchecked Sendable {
         try dbQueue.read { db in
             let rows = try Row.fetchAll(
                 db,
-                sql: "SELECT id, assistant_id, content, kind, created_at_ms, last_accessed_at_ms FROM memories WHERE assistant_id = ? ORDER BY created_at_ms DESC",
+                sql: "SELECT id, assistant_id, content, kind, embedding_json, created_at_ms, last_accessed_at_ms FROM memories WHERE assistant_id = ? ORDER BY created_at_ms DESC",
                 arguments: [assistantId.uuidString]
             )
             return rows.compactMap { row in
@@ -174,11 +179,16 @@ public final class AppDatabase: @unchecked Sendable {
                 let createdMs: Int64 = row["created_at_ms"]
                 let accessedMs: Int64 = row["last_accessed_at_ms"]
                 let kindRaw: Int = row["kind"]
+                let embJson: String? = row["embedding_json"]
+                let embedding: [Double]? = embJson.flatMap {
+                    try? JSONDecoder().decode([Double].self, from: Data($0.utf8))
+                }
                 return AssistantMemory(
                     id: id,
                     assistantId: aid,
                     content: row["content"],
                     kind: MemoryKind(rawValue: kindRaw) ?? .core,
+                    embedding: embedding,
                     createdAt: Date(timeIntervalSince1970: Double(createdMs) / 1000.0),
                     lastAccessedAt: Date(timeIntervalSince1970: Double(accessedMs) / 1000.0)
                 )
@@ -187,14 +197,18 @@ public final class AppDatabase: @unchecked Sendable {
     }
 
     public func insertMemory(_ memory: AssistantMemory) throws {
+        let embJson: String? = memory.embedding.flatMap { vec in
+            (try? JSONEncoder().encode(vec)).flatMap { String(data: $0, encoding: .utf8) }
+        }
         try dbQueue.write { db in
             try db.execute(
-                sql: "INSERT OR REPLACE INTO memories (id, assistant_id, content, kind, created_at_ms, last_accessed_at_ms) VALUES (?, ?, ?, ?, ?, ?)",
+                sql: "INSERT OR REPLACE INTO memories (id, assistant_id, content, kind, embedding_json, created_at_ms, last_accessed_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 arguments: [
                     memory.id.uuidString,
                     memory.assistantId.uuidString,
                     memory.content,
                     memory.kind.rawValue,
+                    embJson,
                     Int64(memory.createdAt.timeIntervalSince1970 * 1000.0),
                     Int64(memory.lastAccessedAt.timeIntervalSince1970 * 1000.0),
                 ]
@@ -206,6 +220,27 @@ public final class AppDatabase: @unchecked Sendable {
         try dbQueue.write { db in
             try db.execute(sql: "DELETE FROM memories WHERE id = ?", arguments: [id.uuidString])
         }
+    }
+
+    public static func makeSQLiteBytes(setupSQL: [String]) throws -> Data {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("raw_\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let queue = try DatabaseQueue(path: tmp.path)
+        try queue.write { db in
+            for sql in setupSQL {
+                try db.execute(sql: sql)
+            }
+        }
+        return try Data(contentsOf: tmp)
+    }
+
+    /// Exports a consistent SQLite snapshot (flushing WAL transactions safely via GRDB backup).
+    public func exportSnapshotBytes() throws -> Data {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("export_\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let dest = try DatabaseQueue(path: tmp.path)
+        try dbQueue.backup(to: dest)
+        return try Data(contentsOf: tmp)
     }
 
     private func encodeConversation(_ conv: Conversation) throws -> ConversationRecord {

@@ -1,7 +1,7 @@
 import Foundation
 import DomChatContracts
 
-/// Persistent Memory & RAG retrieval manager backed by GRDB SQLite.
+/// Persistent Memory & hybrid Vector RAG / Adaptive claim extraction engine backed by GRDB SQLite.
 public final class MemoryEngine: MemoryManaging, Sendable {
     private let database: AppDatabase
 
@@ -14,7 +14,12 @@ public final class MemoryEngine: MemoryManaging, Sendable {
     }
 
     @discardableResult
-    public func addMemory(assistantId: UUID, content: String, kind: MemoryKind = .core) throws -> AssistantMemory {
+    public func addMemory(
+        assistantId: UUID,
+        content: String,
+        kind: MemoryKind = .core,
+        embedding: [Double]? = nil
+    ) throws -> AssistantMemory {
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             throw CodecError.invalidJSON("Memory content cannot be empty.")
@@ -24,6 +29,7 @@ public final class MemoryEngine: MemoryManaging, Sendable {
             assistantId: assistantId,
             content: trimmed,
             kind: kind,
+            embedding: embedding,
             createdAt: Date(),
             lastAccessedAt: Date()
         )
@@ -35,22 +41,43 @@ public final class MemoryEngine: MemoryManaging, Sendable {
         try database.deleteMemory(id: id)
     }
 
-    public func searchRelevantMemories(assistantId: UUID, query: String, limit: Int = 10) throws -> [AssistantMemory] {
+    public func searchRelevantMemories(
+        assistantId: UUID,
+        query: String,
+        queryEmbedding: [Double]? = nil,
+        limit: Int = 10
+    ) throws -> [AssistantMemory] {
         let all = try database.fetchMemories(assistantId: assistantId)
         guard !all.isEmpty else { return [] }
         let queryTokens = tokenize(query)
-        if queryTokens.isEmpty {
+        let hasEmbeddingQuery = (queryEmbedding?.isEmpty == false)
+
+        if queryTokens.isEmpty && !hasEmbeddingQuery {
             return Array(all.prefix(limit))
         }
 
         let scored: [(memory: AssistantMemory, score: Double)] = all.map { memory in
+            var score = memory.kind == .core ? 0.12 : 0.0
+
+            // Cosine similarity when embeddings exist
+            if let qVec = queryEmbedding, let mVec = memory.embedding, !qVec.isEmpty, qVec.count == mVec.count {
+                score += max(0.0, cosineSimilarity(qVec, mVec)) * 0.75
+            }
+
+            // Keyword Jaccard + substring boost
             let memTokens = tokenize(memory.content)
-            guard !memTokens.isEmpty else { return (memory, 0.0) }
-            let overlap = queryTokens.intersection(memTokens).count
-            let unionCount = queryTokens.union(memTokens).count
-            let jaccard = unionCount > 0 ? Double(overlap) / Double(unionCount) : 0.0
-            let substringBoost = memory.content.localizedCaseInsensitiveContains(query) ? 0.35 : 0.0
-            return (memory, jaccard + substringBoost)
+            if !queryTokens.isEmpty && !memTokens.isEmpty {
+                let overlap = queryTokens.intersection(memTokens).count
+                let unionCount = queryTokens.union(memTokens).count
+                if unionCount > 0 {
+                    score += (Double(overlap) / Double(unionCount)) * 0.45
+                }
+            }
+            if !query.isEmpty && memory.content.localizedCaseInsensitiveContains(query) {
+                score += 0.30
+            }
+
+            return (memory, score)
         }
 
         return scored
@@ -60,6 +87,35 @@ public final class MemoryEngine: MemoryManaging, Sendable {
             }
             .prefix(limit)
             .map(\.memory)
+    }
+
+    /// Adaptive deterministic claim/preference extraction for `.adaptive` memory mode.
+    public func extractAdaptiveClaims(assistantId: UUID, userText: String, assistantText: String) throws -> [AssistantMemory] {
+        let combined = userText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard combined.count >= 12 else { return [] }
+
+        let cues = [
+            "my name is ", "i prefer ", "i like ", "i love ", "i hate ",
+            "i am ", "i'm ", "remember that ", "always call me ", "we agreed ",
+        ]
+        let sentences = combined
+            .components(separatedBy: CharacterSet(charactersIn: ".!?\n"))
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { $0.count >= 10 && $0.count <= 220 }
+
+        let existing = (try? fetchMemories(assistantId: assistantId)) ?? []
+        var created: [AssistantMemory] = []
+        for sentence in sentences {
+            let lower = sentence.lowercased()
+            guard cues.contains(where: { lower.contains($0) }) else { continue }
+            guard !existing.contains(where: { $0.content.localizedCaseInsensitiveContains(sentence) }) else { continue }
+            if let added = try? addMemory(assistantId: assistantId, content: sentence, kind: .episodic) {
+                created.append(added)
+            }
+            if created.count >= 2 { break }
+        }
+        _ = assistantText
+        return created
     }
 
     public static func renderMemoryPrompt(memories: [AssistantMemory]) -> String {
@@ -79,6 +135,20 @@ public final class MemoryEngine: MemoryManaging, Sendable {
             sections.append(contentsOf: episodic.map { "- \($0.content)" })
         }
         return sections.joined(separator: "\n")
+    }
+
+    public static func cosineSimilarity(_ a: [Double], _ b: [Double]) -> Double {
+        guard a.count == b.count, !a.isEmpty else { return 0 }
+        var dot = 0.0
+        var magA = 0.0
+        var magB = 0.0
+        for i in a.indices {
+            dot += a[i] * b[i]
+            magA += a[i] * a[i]
+            magB += b[i] * b[i]
+        }
+        let denom = sqrt(magA) * sqrt(magB)
+        return denom > 0 ? (dot / denom) : 0
     }
 
     private func tokenize(_ text: String) -> Set<String> {

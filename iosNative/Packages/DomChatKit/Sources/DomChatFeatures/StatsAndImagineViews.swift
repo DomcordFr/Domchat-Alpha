@@ -184,7 +184,13 @@ public struct ImagineGalleryView: View {
 
     private func generate() async {
         errorMessage = nil
-        guard let (provider, _) = settingsStore.activeModel() else {
+        let selectedPair: (AIProviderConfig, AIModel)? = settingsStore.imageGenerationModelId.flatMap { targetId in
+            for p in settingsStore.providers where p.enabled {
+                if let m = p.models.first(where: { $0.id == targetId }) { return (p, m) }
+            }
+            return nil
+        }
+        guard let (provider, model) = selectedPair ?? settingsStore.activeModel() else {
             errorMessage = "Configure a provider and API key in Settings first."
             return
         }
@@ -196,7 +202,7 @@ public struct ImagineGalleryView: View {
         isGenerating = true
         defer { isGenerating = false }
         do {
-            let imgModel = AIModel(modelId: "gpt-image-1", displayName: "Image Model", type: .image)
+            let imgModel = selectedPair != nil ? model : AIModel(modelId: "gpt-image-1", displayName: "Image Model", type: .image)
             let created = try await imageGenerator.generateImage(
                 prompt: prompt.trimmingCharacters(in: .whitespacesAndNewlines),
                 size: selectedSize,
@@ -219,20 +225,25 @@ public struct MemorySettingsView: View {
     private let assistant: AssistantProfile
     private let memoryManager: any MemoryManaging
     private let onToggleMemory: (Bool) -> Void
+    private let onSelectMemoryMode: (MemoryMode) -> Void
 
     @State private var memories: [AssistantMemory] = []
     @State private var newMemoryText: String = ""
     @State private var enableMemory: Bool
+    @State private var memoryMode: MemoryMode
 
     public init(
         assistant: AssistantProfile,
         memoryManager: any MemoryManaging,
-        onToggleMemory: @escaping (Bool) -> Void
+        onToggleMemory: @escaping (Bool) -> Void,
+        onSelectMemoryMode: @escaping (MemoryMode) -> Void = { _ in }
     ) {
         self.assistant = assistant
         self.memoryManager = memoryManager
         self.onToggleMemory = onToggleMemory
+        self.onSelectMemoryMode = onSelectMemoryMode
         self._enableMemory = State(initialValue: assistant.enableMemory)
+        self._memoryMode = State(initialValue: assistant.memoryMode)
     }
 
     public var body: some View {
@@ -242,8 +253,16 @@ public struct MemorySettingsView: View {
                     .onChange(of: enableMemory) { _, newValue in
                         onToggleMemory(newValue)
                     }
+                Picker("Retrieval Strategy", selection: $memoryMode) {
+                    ForEach(MemoryMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                .onChange(of: memoryMode) { _, newMode in
+                    onSelectMemoryMode(newMode)
+                }
             } footer: {
-                Text("Core memories are retrieved dynamically for \(assistant.effectiveDisplayName) on every turn.")
+                Text("Adaptive mode automatically captures stated facts & preferences from RP turns alongside core memories.")
             }
 
             Section("Add Core Memory") {
@@ -252,7 +271,7 @@ public struct MemorySettingsView: View {
                     Button("Add") {
                         let trimmed = newMemoryText.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !trimmed.isEmpty else { return }
-                        if let created = try? memoryManager.addMemory(assistantId: assistant.id, content: trimmed, kind: .core) {
+                        if let created = try? memoryManager.addMemory(assistantId: assistant.id, content: trimmed, kind: .core, embedding: nil) {
                             memories.insert(created, at: 0)
                             newMemoryText = ""
                         }
@@ -263,10 +282,18 @@ public struct MemorySettingsView: View {
             Section("Stored Memories (\(memories.count))") {
                 ForEach(memories) { mem in
                     VStack(alignment: .leading, spacing: 2) {
+                        HStack {
+                            Text(mem.kind == .core ? "CORE" : "ADAPTIVE")
+                                .font(.caption2.bold())
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.accentColor.opacity(0.18), in: Capsule())
+                            Spacer()
+                            Text(mem.createdAt.formatted(date: .abbreviated, time: .shortened))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
                         Text(mem.content)
-                        Text(mem.createdAt.formatted(date: .abbreviated, time: .shortened))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
                     }
                 }
                 .onDelete { offsets in
@@ -284,7 +311,7 @@ public struct MemorySettingsView: View {
     }
 }
 
-// MARK: - Android Backup (.zip) Importer View
+// MARK: - Backup Import, Export & Storage View
 
 public struct BackupImportView: View {
     private let backupImporter: any BackupImporting
@@ -293,7 +320,11 @@ public struct BackupImportView: View {
 
     @State private var showPicker = false
     @State private var isImporting = false
+    @State private var isExporting = false
     @State private var report: BackupImportReport? = nil
+    @State private var exportOptions = BackupExportOptions()
+    @State private var exportedZipURL: URL? = nil
+    @State private var storage = StorageUsageBreakdown()
     @State private var errorMessage: String? = nil
 
     public init(backupImporter: any BackupImporting, haptics: any HapticPerforming, hapticsEnabled: Bool) {
@@ -304,22 +335,71 @@ public struct BackupImportView: View {
 
     public var body: some View {
         List {
-            Section {
+            Section("Import DomChat Backup (.zip)") {
                 Button {
                     showPicker = true
                 } label: {
                     if isImporting {
                         HStack(spacing: 8) {
                             ProgressView()
-                            Text("Importing Android Backup...")
+                            Text("Importing Backup...")
                         }
                     } else {
-                        Label("Import DomChat Android Backup (.zip)", systemImage: "archivebox.fill")
+                        Label("Import Android or iOS Backup (.zip)", systemImage: "archivebox.fill")
                     }
                 }
                 .disabled(isImporting)
-            } footer: {
-                Text("Imports your characters, presets, global regexes, lorebooks, conversations, providers, and Keychain API keys from an Android backup zip.")
+            }
+
+            if let report {
+                Section("Import Summary") {
+                    LabeledContent("Characters", value: "\(report.importedAssistants)")
+                    LabeledContent("Conversations", value: "\(report.importedConversations)")
+                    LabeledContent("Chat Messages", value: "\(report.importedMessages)")
+                    LabeledContent("Personas", value: "\(report.importedPersonas)")
+                    LabeledContent("Presets", value: "\(report.importedPresets)")
+                    LabeledContent("Lorebooks", value: "\(report.importedLorebooks)")
+                    LabeledContent("Memories", value: "\(report.importedMemories)")
+                    LabeledContent("Providers / Keys", value: "\(report.importedProviders) / \(report.importedApiKeys)")
+                }
+            }
+
+            Section("Export Portable iOS Backup (.zip)") {
+                Toggle("Characters", isOn: $exportOptions.includeAssistants)
+                Toggle("Conversations & Messages", isOn: $exportOptions.includeConversations)
+                Toggle("Presets & Regexes", isOn: $exportOptions.includePresets)
+                Toggle("Lorebooks", isOn: $exportOptions.includeLorebooks)
+                Toggle("Personas & Settings", isOn: $exportOptions.includeSettings)
+                Toggle("Include API Keys (sensitive)", isOn: $exportOptions.includeApiKeys)
+
+                Button {
+                    Task { await runExport() }
+                } label: {
+                    if isExporting {
+                        ProgressView()
+                    } else {
+                        Label("Generate Backup Archive", systemImage: "square.and.arrow.up")
+                    }
+                }
+                .disabled(isExporting)
+
+                if let exportedZipURL {
+                    ShareLink(item: exportedZipURL) {
+                        Label("Share DomChat_Backup.zip", systemImage: "arrow.up.doc")
+                    }
+                }
+            }
+
+            Section("Storage Breakdown (`SettingChatStorage`)") {
+                LabeledContent("Total Used", value: ByteCountFormatter.string(fromByteCount: storage.totalBytes, countStyle: .file))
+                LabeledContent("Chat Database", value: ByteCountFormatter.string(fromByteCount: storage.databaseBytes, countStyle: .file))
+                LabeledContent("Avatars", value: ByteCountFormatter.string(fromByteCount: storage.avatarsBytes, countStyle: .file))
+                LabeledContent("Wallpapers", value: ByteCountFormatter.string(fromByteCount: storage.wallpapersBytes, countStyle: .file))
+                LabeledContent("Imagine Gallery", value: ByteCountFormatter.string(fromByteCount: storage.galleryBytes, countStyle: .file))
+                Button("Clear Temporary Attachment Cache", role: .destructive) {
+                    backupImporter.clearCachedMedia()
+                    storage = backupImporter.computeStorageBreakdown()
+                }
             }
 
             if let errorMessage {
@@ -327,19 +407,11 @@ public struct BackupImportView: View {
                     Text(errorMessage).foregroundStyle(.red)
                 }
             }
-
-            if let report {
-                Section("Import Summary") {
-                    LabeledContent("Characters", value: "\(report.importedAssistants)")
-                    LabeledContent("Conversations", value: "\(report.importedConversations)")
-                    LabeledContent("Presets", value: "\(report.importedPresets)")
-                    LabeledContent("Lorebooks", value: "\(report.importedLorebooks)")
-                    LabeledContent("Providers", value: "\(report.importedProviders)")
-                    LabeledContent("API Keys Saved to Keychain", value: "\(report.importedApiKeys)")
-                }
-            }
         }
-        .navigationTitle("Data & Backup")
+        .navigationTitle("Data, Backup & Storage")
+        .onAppear {
+            storage = backupImporter.computeStorageBreakdown()
+        }
         .fileImporter(
             isPresented: $showPicker,
             allowedContentTypes: [.zip, .archive, .data],
@@ -356,12 +428,28 @@ public struct BackupImportView: View {
                     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                     let data = try Data(contentsOf: url)
                     report = try await backupImporter.importAndroidBackupZip(data: data)
+                    storage = backupImporter.computeStorageBreakdown()
                     haptics.perform(.success, enabled: hapticsEnabled)
                 } catch {
                     errorMessage = error.localizedDescription
                     haptics.perform(.error, enabled: hapticsEnabled)
                 }
             }
+        }
+    }
+
+    private func runExport() async {
+        isExporting = true
+        errorMessage = nil
+        defer { isExporting = false }
+        do {
+            let zipData = try await backupImporter.exportBackupZip(options: exportOptions)
+            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("DomChat_Backup.zip")
+            try zipData.write(to: tmp, options: .atomic)
+            exportedZipURL = tmp
+            haptics.perform(.success, enabled: hapticsEnabled)
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 }

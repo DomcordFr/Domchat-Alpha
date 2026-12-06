@@ -191,9 +191,9 @@ public final class PNGCharacterCardCodec: CharacterCardCodecProtocol, Sendable {
             if chunkType == "tEXt" {
                 let body = data.subdata(in: bodyStart..<bodyEnd)
                 if let nullIdx = body.firstIndex(of: 0) {
-                    let key = String(data: body[..<nullIdx], encoding: .latin1) ?? ""
+                    let key = String(data: body[..<nullIdx], encoding: .isoLatin1) ?? ""
                     let val = String(data: body[body.index(after: nullIdx)...], encoding: .utf8)
-                        ?? String(data: body[body.index(after: nullIdx)...], encoding: .latin1)
+                        ?? String(data: body[body.index(after: nullIdx)...], encoding: .isoLatin1)
                         ?? ""
                     if !key.isEmpty { result[key] = val }
                 }
@@ -222,7 +222,7 @@ public final class PNGCharacterCardCodec: CharacterCardCodecProtocol, Sendable {
             } else if chunkType == "zTXt" {
                 let body = data.subdata(in: bodyStart..<bodyEnd)
                 if let nullIdx = body.firstIndex(of: 0), body.index(after: nullIdx) < body.endIndex {
-                    let key = String(data: body[..<nullIdx], encoding: .latin1) ?? ""
+                    let key = String(data: body[..<nullIdx], encoding: .isoLatin1) ?? ""
                     let compStart = body.index(afterKeyStart: nullIdx, in: body)
                     if let compStart, compStart < body.endIndex {
                         let compressed = Data(body[compStart...])
@@ -260,7 +260,7 @@ public final class PNGCharacterCardCodec: CharacterCardCodecProtocol, Sendable {
             if chunkType == "tEXt" {
                 let body = pngData.subdata(in: (offset + 8)..<(offset + 8 + len))
                 if let nullIdx = body.firstIndex(of: 0),
-                   String(data: body[..<nullIdx], encoding: .latin1)?.lowercased() == keyword.lowercased() {
+                   String(data: body[..<nullIdx], encoding: .isoLatin1)?.lowercased() == keyword.lowercased() {
                     offset += totalChunkLen
                     continue
                 }

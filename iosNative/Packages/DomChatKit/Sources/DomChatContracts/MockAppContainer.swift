@@ -38,14 +38,23 @@ public final class MockSettingsStore: SettingsStoring {
     public var displaySetting = DisplaySetting()
     public var providers: [AIProviderConfig]
     public var selectedChatModelId: UUID?
+    public var titleModelId: UUID?
+    public var embeddingModelId: UUID?
+    public var imageGenerationModelId: UUID?
     public var assistants: [AssistantProfile]
     public var selectedAssistantId: UUID = DomChatDefaults.defaultAssistantID
     public var personas: [UserPersona] = [UserPersona(name: "Alex", pronouns: "they/them", isDefault: true)]
     public var chatPresets: [ChatPreset] = []
     public var globalRegexes: [PresetRegexRule] = []
+    public var globalPromptInjections: [PromptInjection] = []
     public var lorebooks: [Lorebook] = []
+    public var ttsProviders: [TTSProviderConfig] = [
+        TTSProviderConfig(kind: .system, name: "Apple System Voice", voiceId: "com.apple.voice.compact.en-US.Samantha")
+    ]
+    public var activeTTSProviderId: UUID? = nil
     public var generatedImages: [GeneratedImageItem] = []
     public var createNewConversationOnStart: Bool = true
+    public var hasCompletedOnboarding: Bool = true
 
     public init() {
         let model = AIModel(
@@ -88,6 +97,13 @@ public final class MockSettingsStore: SettingsStoring {
         return nil
     }
 
+    public func activeTTSProvider() -> TTSProviderConfig? {
+        if let activeTTSProviderId, let match = ttsProviders.first(where: { $0.id == activeTTSProviderId }) {
+            return match
+        }
+        return ttsProviders.first
+    }
+
     public func primeColdStartDefaultAssistant() {
         selectedAssistantId = DomChatDefaults.defaultAssistantID
     }
@@ -97,6 +113,7 @@ public final class MockSettingsStore: SettingsStoring {
     }
 
     public func save() {}
+    public func saveLocalAssetImage(data: Data, folder: String, fileExtension: String) -> String? { nil }
 }
 
 @MainActor
@@ -105,6 +122,8 @@ public final class MockChatService: ChatServiceProtocol {
     public var conversations: [ConversationSummary] = []
     public var activeConversation = Conversation(assistantId: DomChatDefaults.defaultAssistantID)
     public var isGenerating: Bool = false
+    public var lastError: String? = nil
+    public var deletedHistory: [Conversation] = []
     public var currentContextBreakdown = ContextUsageBreakdown(totalCapacityTokens: 128_000)
 
     public init() {}
@@ -123,6 +142,7 @@ public final class MockChatService: ChatServiceProtocol {
     public func togglePin(id: UUID) async {}
     public func renameConversation(id: UUID, title: String) async {}
     public func deleteConversation(id: UUID) async {}
+    public func restoreDeletedConversation(id: UUID) async {}
 
     public func forkConversation(upToMessageId: UUID) async -> Conversation {
         activeConversation
@@ -135,6 +155,8 @@ public final class MockChatService: ChatServiceProtocol {
         activeConversation.messageNodes.append(MessageNode(messages: [replyMsg]))
     }
 
+    public func continueLastMessage() async {}
+    public func impersonateUserDraft() async -> String? { nil }
     public func stopGeneration() {
         isGenerating = false
     }
@@ -143,4 +165,7 @@ public final class MockChatService: ChatServiceProtocol {
     public func switchVersion(nodeId: UUID, delta: Int) async {}
     public func deleteMessage(nodeId: UUID) async {}
     public func editMessage(nodeId: UUID, newText: String) async {}
+    public func displayText(for message: ChatMessage, messageIndexFromEnd: Int) -> String { message.plainText }
+    public func exportConversation(_ conversation: Conversation, format: ChatExportFormat) -> String { "" }
+    public func checkSpontaneousMessages() async {}
 }

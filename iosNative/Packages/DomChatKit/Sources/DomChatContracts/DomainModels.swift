@@ -97,24 +97,44 @@ public struct DisplaySetting: Codable, Equatable, Sendable {
     public var customActionColorHex: String? = nil
     public var customUserTextColorHex: String? = nil
 
-    // Chat Behavior & Overlays
+    // Chat Behavior, RP Optimizations & Overlays
     public var chatMessageStyle: ChatMessageStyle = .bubbles
     public var showModelName: Bool = true
     public var showAssistantBubbles: Bool = true
     public var showTokenUsage: Bool = false
     public var showContextTokenSummary: Bool = true
+    public var showContextStacks: Bool = true
     public var autoCloseThinking: Bool = true
+    public var autoGenerateChatTitles: Bool = true
+    public var showQuickReplySuggestions: Bool = true
+    public var enableSwipeNavigation: Bool = true
+    public var defaultTruncateWindow: Int = 0
     public var enableUIHaptics: Bool = true
     public var enableMessageGenerationHapticEffect: Bool = false
     public var enableBlurEffect: Bool = true
     public var enableStreamingFadeIn: Bool = true
     public var streamingFadeDurationMs: Int = 450
     public var enableJanitorHub: Bool = true
+    public var janitorPrivacyMode: Bool = false
+    public var glassPresetName: String = "custom"
+    public var rpPrefillEnabled: Bool = false
+    public var rpPrefillText: String = ""
+    public var rpContinuePrompt: String = "Continue seamlessly from where the previous message ended."
+    public var rpImpersonatePrompt: String = "Write the next reply strictly from {{user}}'s perspective."
+    public var rpStyleRules: [RpStyleRule] = []
+    public var followedJanitorCreators: [SavedJanitorCreator] = []
+    public var blockedJanitorCreators: [SavedJanitorCreator] = []
+
+    // TTS Settings
+    public var ttsSpeechRate: Double = 0.5
+    public var ttsPitch: Double = 1.0
+    public var ttsAutoplayMode: TtsAutoplayMode = .off
 
     // Wallpaper
     public var globalBackgroundPath: String? = nil
     public var globalBackgroundDim: Double = 0.5
     public var globalBackgroundBlur: Double = 0.0
+    public var globalBackgroundBlurHeightFraction: Double = 0.75
 
     // Budget
     public var contextBudgetConfig: ContextBudgetConfig = .init()
@@ -295,6 +315,7 @@ public struct AIProviderConfig: Codable, Equatable, Sendable, Identifiable {
     public var models: [AIModel]
     public var selectedModelId: UUID?
     public var keyPool: [String] // Identifiers referencing Keychain entries
+    public var customHeaders: [String: String]
 
     public init(
         id: UUID = UUID(),
@@ -305,7 +326,8 @@ public struct AIProviderConfig: Codable, Equatable, Sendable, Identifiable {
         chatPath: String = "/chat/completions",
         models: [AIModel] = [],
         selectedModelId: UUID? = nil,
-        keyPool: [String] = []
+        keyPool: [String] = [],
+        customHeaders: [String: String] = [:]
     ) {
         self.id = id
         self.kind = kind
@@ -316,6 +338,7 @@ public struct AIProviderConfig: Codable, Equatable, Sendable, Identifiable {
         self.models = models
         self.selectedModelId = selectedModelId ?? models.first?.id
         self.keyPool = keyPool
+        self.customHeaders = customHeaders
     }
 }
 
@@ -379,6 +402,8 @@ public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
     public var usage: TokenUsage?
     public var generationDurationMs: Int64?
     public var versionTag: String?
+    public var usedLorebookNames: [String]
+    public var usedMemoryCount: Int
 
     public var plainText: String {
         parts.compactMap { part in
@@ -404,7 +429,9 @@ public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
         modelDisplayName: String? = nil,
         usage: TokenUsage? = nil,
         generationDurationMs: Int64? = nil,
-        versionTag: String? = nil
+        versionTag: String? = nil,
+        usedLorebookNames: [String] = [],
+        usedMemoryCount: Int = 0
     ) {
         self.id = id
         self.role = role
@@ -415,6 +442,8 @@ public struct ChatMessage: Codable, Equatable, Sendable, Identifiable {
         self.usage = usage
         self.generationDurationMs = generationDurationMs
         self.versionTag = versionTag
+        self.usedLorebookNames = usedLorebookNames
+        self.usedMemoryCount = usedMemoryCount
     }
 }
 
@@ -483,6 +512,8 @@ public struct Conversation: Codable, Equatable, Sendable, Identifiable {
     public var createdAt: Date
     public var updatedAt: Date
     public var isFork: Bool
+    public var quickSuggestions: [String]
+    public var lastSpontaneousAt: Date?
 
     public var currentMessages: [ChatMessage] {
         messageNodes.map(\.currentMessage)
@@ -500,7 +531,9 @@ public struct Conversation: Codable, Equatable, Sendable, Identifiable {
         perChatContextBudget: ContextBudgetConfig? = nil,
         createdAt: Date = Date(),
         updatedAt: Date = Date(),
-        isFork: Bool = false
+        isFork: Bool = false,
+        quickSuggestions: [String] = [],
+        lastSpontaneousAt: Date? = nil
     ) {
         self.id = id
         self.assistantId = assistantId
@@ -514,6 +547,8 @@ public struct Conversation: Codable, Equatable, Sendable, Identifiable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.isFork = isFork
+        self.quickSuggestions = quickSuggestions
+        self.lastSpontaneousAt = lastSpontaneousAt
     }
 }
 
@@ -550,6 +585,13 @@ public struct AssistantProfile: Codable, Equatable, Sendable, Identifiable {
     public var enableTimeAwareness: Bool
     public var isDefault: Bool
     public var isDeleted: Bool
+    public var memoryMode: MemoryMode
+    public var promptInjections: [PromptInjection]
+    public var overrideThemeId: ThemePaletteID?
+    public var overrideWallpaperPath: String?
+    public var ttsVoiceId: String?
+    public var enableSpontaneousMessages: Bool
+    public var spontaneousIntervalMinutes: Int
 
     public var effectiveDisplayName: String {
         if let d = displayName, !d.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return d }
@@ -585,7 +627,14 @@ public struct AssistantProfile: Codable, Equatable, Sendable, Identifiable {
         enableWebSearch: Bool = false,
         enableTimeAwareness: Bool = false,
         isDefault: Bool = false,
-        isDeleted: Bool = false
+        isDeleted: Bool = false,
+        memoryMode: MemoryMode = .searchable,
+        promptInjections: [PromptInjection] = [],
+        overrideThemeId: ThemePaletteID? = nil,
+        overrideWallpaperPath: String? = nil,
+        ttsVoiceId: String? = nil,
+        enableSpontaneousMessages: Bool = false,
+        spontaneousIntervalMinutes: Int = 60
     ) {
         self.id = id
         self.name = name
@@ -610,6 +659,13 @@ public struct AssistantProfile: Codable, Equatable, Sendable, Identifiable {
         self.enableTimeAwareness = enableTimeAwareness
         self.isDefault = isDefault
         self.isDeleted = isDeleted
+        self.memoryMode = memoryMode
+        self.promptInjections = promptInjections
+        self.overrideThemeId = overrideThemeId
+        self.overrideWallpaperPath = overrideWallpaperPath
+        self.ttsVoiceId = ttsVoiceId
+        self.enableSpontaneousMessages = enableSpontaneousMessages
+        self.spontaneousIntervalMinutes = spontaneousIntervalMinutes
     }
 }
 
@@ -773,6 +829,50 @@ public struct RegexMergeResult: Equatable, Sendable {
     }
 }
 
+public enum PromptPostProcessingMode: String, Codable, Sendable, CaseIterable, Identifiable {
+    case none = "none"
+    case mergeConsecutive = "merge"
+    case semiStrict = "semi"
+    case strict = "strict"
+    case singleUser = "single"
+
+    public var id: String { rawValue }
+    public var displayName: String {
+        switch self {
+        case .none: "None"
+        case .mergeConsecutive: "Merge Consecutive"
+        case .semiStrict: "Semi-Strict"
+        case .strict: "Strict"
+        case .singleUser: "Single User"
+        }
+    }
+}
+
+public struct PresetFormattingConfig: Codable, Equatable, Sendable {
+    public var wiFormat: String = "{0}"
+    public var scenarioFormat: String = "<Scenario>\n{{scenario}}\n</Scenario>"
+    public var personalityFormat: String = "{{personality}}"
+    public var assistantPrefill: String = ""
+    public var postProcessing: PromptPostProcessingMode = .semiStrict
+    public var squashSystemMessages: Bool = false
+
+    public init(
+        wiFormat: String = "{0}",
+        scenarioFormat: String = "<Scenario>\n{{scenario}}\n</Scenario>",
+        personalityFormat: String = "{{personality}}",
+        assistantPrefill: String = "",
+        postProcessing: PromptPostProcessingMode = .semiStrict,
+        squashSystemMessages: Bool = false
+    ) {
+        self.wiFormat = wiFormat
+        self.scenarioFormat = scenarioFormat
+        self.personalityFormat = personalityFormat
+        self.assistantPrefill = assistantPrefill
+        self.postProcessing = postProcessing
+        self.squashSystemMessages = squashSystemMessages
+    }
+}
+
 public struct ChatPreset: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var name: String
@@ -780,6 +880,7 @@ public struct ChatPreset: Codable, Equatable, Sendable, Identifiable {
     public var isImportedFromST: Bool
     public var prompts: [PresetPromptBlock]
     public var samplers: PresetSamplers
+    public var formatting: PresetFormattingConfig
     public var regexes: [PresetRegexRule]
     public var updatedAt: Date
 
@@ -790,6 +891,7 @@ public struct ChatPreset: Codable, Equatable, Sendable, Identifiable {
         isImportedFromST: Bool = false,
         prompts: [PresetPromptBlock] = [],
         samplers: PresetSamplers = .init(),
+        formatting: PresetFormattingConfig = .init(),
         regexes: [PresetRegexRule] = [],
         updatedAt: Date = Date()
     ) {
@@ -799,6 +901,7 @@ public struct ChatPreset: Codable, Equatable, Sendable, Identifiable {
         self.isImportedFromST = isImportedFromST
         self.prompts = prompts
         self.samplers = samplers
+        self.formatting = formatting
         self.regexes = regexes
         self.updatedAt = updatedAt
     }
