@@ -91,6 +91,16 @@ public final class AppDatabase: @unchecked Sendable {
                 t.column("is_fork", .boolean).notNull().defaults(to: false)
             }
         }
+        migrator.registerMigration("v2_memories_table") { db in
+            try db.create(table: "memories", ifNotExists: true) { t in
+                t.column("id", .text).primaryKey()
+                t.column("assistant_id", .text).notNull().indexed()
+                t.column("content", .text).notNull()
+                t.column("kind", .integer).notNull().defaults(to: 0)
+                t.column("created_at_ms", .integer).notNull()
+                t.column("last_accessed_at_ms", .integer).notNull()
+            }
+        }
         try migrator.migrate(dbQueue)
     }
 
@@ -141,6 +151,60 @@ public final class AppDatabase: @unchecked Sendable {
     public func deleteConversation(id: UUID) throws {
         _ = try dbQueue.write { db in
             try ConversationRecord.deleteOne(db, key: id.uuidString)
+        }
+    }
+
+    public func fetchAllConversationsForStats() throws -> [Conversation] {
+        try dbQueue.read { db in
+            let records = try ConversationRecord.fetchAll(db)
+            return records.compactMap { try? decodeConversation(from: $0) }
+        }
+    }
+
+    public func fetchMemories(assistantId: UUID) throws -> [AssistantMemory] {
+        try dbQueue.read { db in
+            let rows = try Row.fetchAll(
+                db,
+                sql: "SELECT id, assistant_id, content, kind, created_at_ms, last_accessed_at_ms FROM memories WHERE assistant_id = ? ORDER BY created_at_ms DESC",
+                arguments: [assistantId.uuidString]
+            )
+            return rows.compactMap { row in
+                guard let id = UUID(uuidString: row["id"]),
+                      let aid = UUID(uuidString: row["assistant_id"]) else { return nil }
+                let createdMs: Int64 = row["created_at_ms"]
+                let accessedMs: Int64 = row["last_accessed_at_ms"]
+                let kindRaw: Int = row["kind"]
+                return AssistantMemory(
+                    id: id,
+                    assistantId: aid,
+                    content: row["content"],
+                    kind: MemoryKind(rawValue: kindRaw) ?? .core,
+                    createdAt: Date(timeIntervalSince1970: Double(createdMs) / 1000.0),
+                    lastAccessedAt: Date(timeIntervalSince1970: Double(accessedMs) / 1000.0)
+                )
+            }
+        }
+    }
+
+    public func insertMemory(_ memory: AssistantMemory) throws {
+        try dbQueue.write { db in
+            try db.execute(
+                sql: "INSERT OR REPLACE INTO memories (id, assistant_id, content, kind, created_at_ms, last_accessed_at_ms) VALUES (?, ?, ?, ?, ?, ?)",
+                arguments: [
+                    memory.id.uuidString,
+                    memory.assistantId.uuidString,
+                    memory.content,
+                    memory.kind.rawValue,
+                    Int64(memory.createdAt.timeIntervalSince1970 * 1000.0),
+                    Int64(memory.lastAccessedAt.timeIntervalSince1970 * 1000.0),
+                ]
+            )
+        }
+    }
+
+    public func deleteMemory(id: UUID) throws {
+        try dbQueue.write { db in
+            try db.execute(sql: "DELETE FROM memories WHERE id = ?", arguments: [id.uuidString])
         }
     }
 

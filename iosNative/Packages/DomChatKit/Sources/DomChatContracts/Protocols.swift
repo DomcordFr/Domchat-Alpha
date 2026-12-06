@@ -57,6 +57,8 @@ public protocol SettingsStoring: AnyObject {
     var personas: [UserPersona] { get set }
     var chatPresets: [ChatPreset] { get set }
     var globalRegexes: [PresetRegexRule] { get set }
+    var lorebooks: [Lorebook] { get set }
+    var generatedImages: [GeneratedImageItem] { get set }
     var createNewConversationOnStart: Bool { get set }
 
     func activeAssistant(for conversation: Conversation?) -> AssistantProfile
@@ -97,6 +99,7 @@ public protocol PresetCodecProtocol: Sendable {
 }
 
 public protocol RegexCodecProtocol: Sendable {
+    func isZipPayload(_ data: Data, fileName: String?) -> Bool
     func parseRegexes(from files: [(name: String?, data: Data)]) throws -> [PresetRegexRule]
     func mergeRegexRules(existing: [PresetRegexRule], incoming: [PresetRegexRule]) -> RegexMergeResult
     func applyRegexRules(
@@ -110,6 +113,50 @@ public protocol RegexCodecProtocol: Sendable {
     ) -> String
 }
 
+public protocol CharacterCardCodecProtocol: Sendable {
+    func parseCharacterCard(data: Data, fileName: String?) throws -> ParsedCharacterCard
+    func exportCharacterCardV2JSON(_ assistant: AssistantProfile) throws -> String
+    func exportCharacterCardPNG(_ assistant: AssistantProfile, basePNGData: Data) throws -> Data
+}
+
+public protocol LorebookCodecProtocol: Sendable {
+    func parseLorebook(data: Data, fileName: String?) throws -> Lorebook
+    func exportLorebookJSON(_ lorebook: Lorebook) throws -> String
+}
+
+public protocol MemoryManaging: Sendable {
+    func fetchMemories(assistantId: UUID) throws -> [AssistantMemory]
+    func addMemory(assistantId: UUID, content: String, kind: MemoryKind) throws -> AssistantMemory
+    func deleteMemory(id: UUID) throws
+    func searchRelevantMemories(assistantId: UUID, query: String, limit: Int) throws -> [AssistantMemory]
+}
+
+public protocol CharacterHubFetching: Sendable {
+    func browse(tab: HubBrowseTab, page: Int) async throws -> [HubCharacter]
+    func search(query: String) async throws -> [HubCharacter]
+    func extractCharacter(id: String) async throws -> HubCharacter
+}
+
+public protocol StatsProviding: Sendable {
+    func computeStats() throws -> StatsSummary
+}
+
+public protocol ImageGenerating: Sendable {
+    func generateImage(prompt: String, size: String, provider: AIProviderConfig, model: AIModel, apiKey: String) async throws -> GeneratedImageItem
+}
+
+@MainActor
+public protocol SpeechSynthesizing: AnyObject {
+    var isSpeaking: Bool { get }
+    func speak(_ text: String)
+    func stop()
+}
+
+public protocol BackupImporting: Sendable {
+    @MainActor
+    func importAndroidBackupZip(data: Data) async throws -> BackupImportReport
+}
+
 // MARK: - Container
 
 @MainActor
@@ -120,4 +167,12 @@ public protocol AppContainerProtocol: AnyObject {
     var haptics: any HapticPerforming { get }
     var presetCodec: any PresetCodecProtocol { get }
     var regexCodec: any RegexCodecProtocol { get }
+    var characterCardCodec: any CharacterCardCodecProtocol { get }
+    var lorebookCodec: any LorebookCodecProtocol { get }
+    var memoryManager: any MemoryManaging { get }
+    var characterHub: any CharacterHubFetching { get }
+    var statsProvider: any StatsProviding { get }
+    var imageGenerator: any ImageGenerating { get }
+    var speechSynthesizer: any SpeechSynthesizing { get }
+    var backupImporter: any BackupImporting { get }
 }

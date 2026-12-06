@@ -28,6 +28,10 @@ public final class SillyTavernRegexCodec: RegexCodecProtocol, @unchecked Sendabl
 
     // MARK: - ZIP & Multi-File Parsing
 
+    public func isZipPayload(_ data: Data, fileName: String? = nil) -> Bool {
+        Self.isZipPayload(data, fileName: fileName)
+    }
+
     public static func isZipPayload(_ data: Data, fileName: String? = nil) -> Bool {
         if data.count >= 4 {
             let b0 = data[data.startIndex]

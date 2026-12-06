@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import DomChatContracts
 import DomChatDesignSystem
 
@@ -7,9 +8,12 @@ public enum AppScreenRoute: Hashable, Sendable {
     case displaySettings
     case providersSettings
     case presetsSettings
+    case lorebooks
     case assistantsAndPersonas
+    case characterHub
     case stats
     case imagine
+    case backup
 }
 
 public struct DomChatRootView: View {
@@ -127,15 +131,47 @@ public struct DomChatRootView: View {
                         regexCodec: container.regexCodec,
                         haptics: container.haptics
                     )
+                case .lorebooks:
+                    LorebooksView(
+                        settingsStore: container.settingsStore,
+                        lorebookCodec: container.lorebookCodec,
+                        haptics: container.haptics
+                    )
                 case .assistantsAndPersonas:
                     AssistantsAndPersonasView(
                         settingsStore: container.settingsStore,
-                        chatService: container.chatService
+                        chatService: container.chatService,
+                        cardCodec: container.characterCardCodec,
+                        memoryManager: container.memoryManager,
+                        haptics: container.haptics,
+                        onOpenHub: { navPath.append(.characterHub) }
+                    )
+                case .characterHub:
+                    CharacterHubView(
+                        hubClient: container.characterHub,
+                        settingsStore: container.settingsStore,
+                        chatService: container.chatService,
+                        haptics: container.haptics,
+                        onImportedAndStartChat: { navPath.removeAll() }
                     )
                 case .stats:
-                    StatsOverviewView(chatService: container.chatService)
+                    StatsDashboardView(
+                        statsProvider: container.statsProvider,
+                        display: display
+                    )
                 case .imagine:
-                    ImagineView()
+                    ImagineGalleryView(
+                        settingsStore: container.settingsStore,
+                        keychain: container.keychain,
+                        imageGenerator: container.imageGenerator,
+                        haptics: container.haptics
+                    )
+                case .backup:
+                    BackupImportView(
+                        backupImporter: container.backupImporter,
+                        haptics: container.haptics,
+                        hapticsEnabled: display.enableUIHaptics
+                    )
                 }
             }
         }
@@ -191,6 +227,13 @@ public struct SettingsHubView: View {
                 } label: {
                     Label("Prompt Presets & Regex Scripts", systemImage: "slider.horizontal.3")
                 }
+
+                Button {
+                    haptics.perform(.pop, enabled: settingsStore.displaySetting.enableUIHaptics)
+                    onSelectRoute(.lorebooks)
+                } label: {
+                    Label("Lorebooks & World Info", systemImage: "book.closed.fill")
+                }
             }
 
             Section("Models & Characters") {
@@ -205,16 +248,38 @@ public struct SettingsHubView: View {
                     haptics.perform(.pop, enabled: settingsStore.displaySetting.enableUIHaptics)
                     onSelectRoute(.assistantsAndPersonas)
                 } label: {
-                    Label("Characters & Personas", systemImage: "person.2")
+                    Label("Characters, Cards & Personas", systemImage: "person.2")
+                }
+
+                Button {
+                    haptics.perform(.pop, enabled: settingsStore.displaySetting.enableUIHaptics)
+                    onSelectRoute(.characterHub)
+                } label: {
+                    Label("Character Hub", systemImage: "globe")
                 }
             }
 
-            Section("Behavior") {
+            Section("Data & Behavior") {
+                Button {
+                    haptics.perform(.pop, enabled: settingsStore.displaySetting.enableUIHaptics)
+                    onSelectRoute(.backup)
+                } label: {
+                    Label("Import Android Backup (.zip)", systemImage: "archivebox.fill")
+                }
+
                 Toggle(
                     "New Chat with Generical on Cold Start",
                     isOn: Binding(
                         get: { settingsStore.createNewConversationOnStart },
                         set: { settingsStore.createNewConversationOnStart = $0 }
+                    )
+                )
+
+                Toggle(
+                    "Enable Character Hub",
+                    isOn: Binding(
+                        get: { settingsStore.displaySetting.enableJanitorHub },
+                        set: { enabled in settingsStore.updateDisplaySetting { $0.enableJanitorHub = enabled } }
                     )
                 )
             }
@@ -276,18 +341,43 @@ private struct AssistantPickerSheet: View {
 public struct AssistantsAndPersonasView: View {
     private let settingsStore: any SettingsStoring
     private let chatService: any ChatServiceProtocol
+    private let cardCodec: any CharacterCardCodecProtocol
+    private let memoryManager: any MemoryManaging
+    private let haptics: any HapticPerforming
+    private let onOpenHub: () -> Void
 
     @State private var showNewCharacterSheet = false
+    @State private var showCardImporter = false
+    @State private var editingIndex: Int? = nil
+    @State private var importError: String? = nil
     @State private var newName = ""
     @State private var newSystemPrompt = ""
 
-    public init(settingsStore: any SettingsStoring, chatService: any ChatServiceProtocol) {
+    public init(
+        settingsStore: any SettingsStoring,
+        chatService: any ChatServiceProtocol,
+        cardCodec: any CharacterCardCodecProtocol,
+        memoryManager: any MemoryManaging,
+        haptics: any HapticPerforming,
+        onOpenHub: @escaping () -> Void
+    ) {
         self.settingsStore = settingsStore
         self.chatService = chatService
+        self.cardCodec = cardCodec
+        self.memoryManager = memoryManager
+        self.haptics = haptics
+        self.onOpenHub = onOpenHub
     }
 
     public var body: some View {
         List {
+            if let importError {
+                Section {
+                    Label(importError, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.red)
+                }
+            }
+
             Section("Active Persona") {
                 if let idx = settingsStore.personas.indices.first {
                     TextField("Your Name", text: Binding(
@@ -298,23 +388,24 @@ public struct AssistantsAndPersonasView: View {
                         get: { settingsStore.personas[idx].pronouns },
                         set: { settingsStore.personas[idx].pronouns = $0 }
                     ))
+                    TextField("Persona Bio / Lore", text: Binding(
+                        get: { settingsStore.personas[idx].description },
+                        set: { settingsStore.personas[idx].description = $0 }
+                    ), axis: .vertical)
+                    .lineLimit(2...5)
                 }
             }
 
-            Section("Characters") {
-                ForEach(settingsStore.assistants.filter { !$0.isDeleted }) { assistant in
-                    Button {
-                        Task { _ = await chatService.createNewConversation(assistantId: assistant.id) }
-                    } label: {
-                        HStack {
-                            Text(assistant.effectiveDisplayName)
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            if assistant.isDefault {
-                                Text("Default").font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
+            Section("Actions") {
+                Button {
+                    showCardImporter = true
+                } label: {
+                    Label("Import Character Card (.png / .json)", systemImage: "person.badge.plus")
+                }
+                Button {
+                    onOpenHub()
+                } label: {
+                    Label("Browse Character Hub", systemImage: "globe")
                 }
                 Button {
                     showNewCharacterSheet = true
@@ -322,8 +413,70 @@ public struct AssistantsAndPersonasView: View {
                     Label("Create Character", systemImage: "plus")
                 }
             }
+
+            Section("Characters (\(settingsStore.assistants.filter { !$0.isDeleted }.count))") {
+                ForEach(Array(settingsStore.assistants.enumerated()), id: \.element.id) { idx, assistant in
+                    if !assistant.isDeleted {
+                        NavigationLink {
+                            CharacterDetailEditorView(
+                                assistant: Binding(
+                                    get: { settingsStore.assistants[idx] },
+                                    set: { settingsStore.assistants[idx] = $0 }
+                                ),
+                                lorebooks: settingsStore.lorebooks,
+                                cardCodec: cardCodec,
+                                memoryManager: memoryManager,
+                                onStartChat: {
+                                    Task { _ = await chatService.createNewConversation(assistantId: assistant.id) }
+                                }
+                            )
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(assistant.effectiveDisplayName)
+                                        .font(.headline)
+                                    Text(assistant.isDefault ? "Default Generic Assistant" : (assistant.creator ?? "Character"))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                            }
+                        }
+                    }
+                }
+            }
         }
         .navigationTitle("Characters & Personas")
+        .fileImporter(
+            isPresented: $showCardImporter,
+            allowedContentTypes: [.png, .json, .data],
+            allowsMultipleSelection: true
+        ) { result in
+            importError = nil
+            do {
+                let urls = try result.get()
+                for url in urls {
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                    let data = try Data(contentsOf: url)
+                    let parsed = try cardCodec.parseCharacterCard(data: data, fileName: url.lastPathComponent)
+                    if let lb = parsed.embeddedLorebook {
+                        settingsStore.lorebooks.append(lb)
+                    }
+                    if !parsed.embeddedRegexes.isEmpty {
+                        // Store any card regexes in global list via SettingsStore if missing
+                        for rule in parsed.embeddedRegexes where !settingsStore.globalRegexes.contains(where: { $0.id == rule.id }) {
+                            settingsStore.globalRegexes.append(rule)
+                        }
+                    }
+                    settingsStore.assistants.append(parsed.assistant)
+                }
+                haptics.perform(.success, enabled: settingsStore.displaySetting.enableUIHaptics)
+            } catch {
+                importError = error.localizedDescription
+                haptics.perform(.error, enabled: settingsStore.displaySetting.enableUIHaptics)
+            }
+        }
         .sheet(isPresented: $showNewCharacterSheet) {
             NavigationStack {
                 Form {
@@ -356,34 +509,60 @@ public struct AssistantsAndPersonasView: View {
     }
 }
 
-public struct StatsOverviewView: View {
-    private let chatService: any ChatServiceProtocol
+private struct CharacterDetailEditorView: View {
+    @Binding var assistant: AssistantProfile
+    let lorebooks: [Lorebook]
+    let cardCodec: any CharacterCardCodecProtocol
+    let memoryManager: any MemoryManaging
+    let onStartChat: () -> Void
 
-    public init(chatService: any ChatServiceProtocol) {
-        self.chatService = chatService
-    }
+    var body: some View {
+        Form {
+            Section {
+                Button("Start New Chat with \(assistant.effectiveDisplayName)", action: onStartChat)
+                NavigationLink("Memories & Recall") {
+                    MemorySettingsView(
+                        assistant: assistant,
+                        memoryManager: memoryManager,
+                        onToggleMemory: { assistant.enableMemory = $0 }
+                    )
+                }
+            }
 
-    public var body: some View {
-        List {
-            Section("Overview") {
-                LabeledContent("Saved Conversations", value: "\(chatService.conversations.count)")
-                LabeledContent("Active Context Usage", value: "\(chatService.currentContextBreakdown.usedInputTokens.formatted()) tokens")
+            Section("Identity") {
+                TextField("Name", text: $assistant.name)
+                TextField("System Prompt", text: $assistant.systemPrompt, axis: .vertical)
+                    .lineLimit(4...10)
+                TextField("First Greeting", text: $assistant.firstMessage, axis: .vertical)
+                    .lineLimit(3...8)
+            }
+
+            if !lorebooks.isEmpty {
+                Section("Attached Lorebooks") {
+                    ForEach(lorebooks) { lb in
+                        Toggle(lb.name, isOn: Binding(
+                            get: { assistant.enabledLorebookIds.contains(lb.id) },
+                            set: { on in
+                                if on {
+                                    assistant.enabledLorebookIds.insert(lb.id)
+                                } else {
+                                    assistant.enabledLorebookIds.remove(lb.id)
+                                }
+                            }
+                        ))
+                    }
+                }
+            }
+
+            if let exported = try? cardCodec.exportCharacterCardV2JSON(assistant) {
+                Section("Export") {
+                    ShareLink(item: exported, preview: SharePreview("\(assistant.name)_card_v2.json")) {
+                        Label("Export V2 Character Card (.json)", systemImage: "square.and.arrow.up")
+                    }
+                }
             }
         }
-        .navigationTitle("Statistics")
+        .navigationTitle(assistant.effectiveDisplayName)
         .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-public struct ImagineView: View {
-    public init() {}
-
-    public var body: some View {
-        ContentUnavailableView(
-            "Image Generation",
-            systemImage: "wand.and.stars",
-            description: Text("Configure an OpenAI or Gemini image model in Sprint 3 to generate gallery art directly on iOS.")
-        )
-        .navigationTitle("Imagine")
     }
 }

@@ -43,6 +43,8 @@ public final class MockSettingsStore: SettingsStoring {
     public var personas: [UserPersona] = [UserPersona(name: "Alex", pronouns: "they/them", isDefault: true)]
     public var chatPresets: [ChatPreset] = []
     public var globalRegexes: [PresetRegexRule] = []
+    public var lorebooks: [Lorebook] = []
+    public var generatedImages: [GeneratedImageItem] = []
     public var createNewConversationOnStart: Bool = true
 
     public init() {

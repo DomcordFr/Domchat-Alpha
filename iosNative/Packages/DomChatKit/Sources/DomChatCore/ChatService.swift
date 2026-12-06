@@ -36,6 +36,7 @@ public final class ChatService: ChatServiceProtocol {
     private let aiClient: any AIStreamingClientProtocol
     private let haptics: any HapticPerforming
     private let regexCodec: (any RegexCodecProtocol)?
+    private let memoryManager: (any MemoryManaging)?
     private var generationTask: Task<Void, Never>?
 
     public init(
@@ -44,7 +45,8 @@ public final class ChatService: ChatServiceProtocol {
         keychain: any KeychainStoring,
         aiClient: any AIStreamingClientProtocol = UnifiedAIClient(),
         haptics: any HapticPerforming,
-        regexCodec: (any RegexCodecProtocol)? = nil
+        regexCodec: (any RegexCodecProtocol)? = nil,
+        memoryManager: (any MemoryManaging)? = nil
     ) {
         self.database = database
         self.settingsStore = settingsStore
@@ -52,6 +54,7 @@ public final class ChatService: ChatServiceProtocol {
         self.aiClient = aiClient
         self.haptics = haptics
         self.regexCodec = regexCodec
+        self.memoryManager = memoryManager
     }
 
     public func loadInitialConversation(createNewOnStart: Bool) async {
@@ -439,11 +442,36 @@ public final class ChatService: ChatServiceProtocol {
         let activePresetId = activeConversation.activeChatPresetId ?? settingsStore.displaySetting.activeChatPresetId
         let preset = activePresetId.flatMap { id in settingsStore.chatPresets.first(where: { $0.id == id }) }
 
+        // Gather active Lorebooks (conversation override or assistant default + persona)
+        let activeLoreIds = activeConversation.enabledLorebookIds ?? assistant.enabledLorebookIds
+        let activeLorebooks = settingsStore.lorebooks.filter { $0.enabled && activeLoreIds.contains($0.id) }
+        let triggeredLore = LorebookEngine.selectTriggeredEntries(
+            lorebooks: activeLorebooks,
+            messages: activeConversation.currentMessages,
+            tokenBudget: settingsStore.displaySetting.contextBudgetConfig.memoryLorebookTokenBudget
+        )
+        let loreBefore = triggeredLore.filter { $0.injectionPosition == .beforeSystem }.map(\.prompt).joined(separator: "\n\n")
+        let loreAfter = triggeredLore.filter { $0.injectionPosition != .beforeSystem }.map(\.prompt).joined(separator: "\n\n")
+
+        // Gather Memories if enabled on assistant
+        let memoryPrompt: String
+        if assistant.enableMemory, let mm = memoryManager {
+            let query = activeConversation.currentMessages.last?.plainText ?? ""
+            let retrieved = (try? mm.searchRelevantMemories(assistantId: assistant.id, query: query, limit: 10)) ?? []
+            memoryPrompt = MemoryEngine.renderMemoryPrompt(memories: retrieved)
+        } else {
+            memoryPrompt = ""
+        }
+
         var blocks: [String] = []
         if let preset {
             for block in preset.prompts where block.enabled {
                 if block.marker {
                     switch block.identifier {
+                    case "worldInfoBefore":
+                        if !loreBefore.isEmpty { blocks.append(loreBefore) }
+                    case "worldInfoAfter":
+                        if !loreAfter.isEmpty { blocks.append(loreAfter) }
                     case "charDescription":
                         if !assistant.systemPrompt.isEmpty { blocks.append(assistant.systemPrompt) }
                     case "charPersonality":
@@ -465,10 +493,14 @@ public final class ChatService: ChatServiceProtocol {
                     blocks.append(block.content)
                 }
             }
+            if !memoryPrompt.isEmpty { blocks.append(memoryPrompt) }
         } else {
+            if !loreBefore.isEmpty { blocks.append(loreBefore) }
             if !assistant.systemPrompt.isEmpty { blocks.append(assistant.systemPrompt) }
             if let p = assistant.personality, !p.isEmpty { blocks.append(p) }
             if let s = assistant.scenario, !s.isEmpty { blocks.append("<Scenario>\n\(s)\n</Scenario>") }
+            if !loreAfter.isEmpty { blocks.append(loreAfter) }
+            if !memoryPrompt.isEmpty { blocks.append(memoryPrompt) }
         }
 
         let rawJoined = blocks.joined(separator: "\n\n").trimmingCharacters(in: .whitespacesAndNewlines)

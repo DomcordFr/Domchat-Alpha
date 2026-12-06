@@ -11,6 +11,8 @@ private struct PersistedSettingsPayload: Codable {
     var personas: [UserPersona] = []
     var chatPresets: [ChatPreset] = []
     var globalRegexes: [PresetRegexRule] = []
+    var lorebooks: [Lorebook] = []
+    var generatedImages: [GeneratedImageItem] = []
     var createNewConversationOnStart: Bool = true
 }
 
@@ -44,6 +46,12 @@ public final class SettingsStore: SettingsStoring {
         didSet { scheduleSave() }
     }
     public var globalRegexes: [PresetRegexRule] {
+        didSet { scheduleSave() }
+    }
+    public var lorebooks: [Lorebook] {
+        didSet { scheduleSave() }
+    }
+    public var generatedImages: [GeneratedImageItem] {
         didSet { scheduleSave() }
     }
     public var createNewConversationOnStart: Bool {
@@ -95,6 +103,8 @@ public final class SettingsStore: SettingsStoring {
         self.personas = loaded.personas
         self.chatPresets = loaded.chatPresets
         self.globalRegexes = loaded.globalRegexes
+        self.lorebooks = loaded.lorebooks
+        self.generatedImages = loaded.generatedImages
         self.createNewConversationOnStart = loaded.createNewConversationOnStart
         self.isBootstrapping = false
     }
@@ -156,6 +166,8 @@ public final class SettingsStore: SettingsStoring {
             personas: personas,
             chatPresets: chatPresets,
             globalRegexes: globalRegexes,
+            lorebooks: lorebooks,
+            generatedImages: generatedImages,
             createNewConversationOnStart: createNewConversationOnStart
         )
         do {

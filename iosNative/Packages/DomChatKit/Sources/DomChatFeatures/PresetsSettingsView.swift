@@ -85,10 +85,45 @@ public struct PresetsSettingsView: View {
                 Text("Presets with bundled regex scripts (like Vexa or Sola) auto-import their regexes. Tavo .zip archives and multi-file JSON packs are deduplicated automatically.")
             }
 
-            if let preset = activePreset {
+            if let preset = activePreset,
+               let presetIdx = settingsStore.chatPresets.firstIndex(where: { $0.id == preset.id }) {
                 Section("Active Preset: \(preset.name)") {
                     LabeledContent("Prompt Blocks", value: "\(preset.prompts.filter(\.enabled).count) / \(preset.prompts.count) enabled")
                     LabeledContent("Bundled Regexes", value: "\(preset.regexes.filter(\.enabled).count) / \(preset.regexes.count) enabled")
+
+                    DisclosureGroup("Prompt Blocks (\(preset.prompts.count))") {
+                        ForEach(Array(preset.prompts.enumerated()), id: \.element.identifier) { bIdx, block in
+                            Toggle(isOn: Binding(
+                                get: { settingsStore.chatPresets[presetIdx].prompts[bIdx].enabled },
+                                set: { enabled in settingsStore.chatPresets[presetIdx].prompts[bIdx].enabled = enabled }
+                            )) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(block.name)
+                                        .font(.subheadline)
+                                    Text(block.marker ? "Marker" : block.role.rawValue.capitalized)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+
+                    DisclosureGroup("Preset Regex Scripts (\(preset.regexes.count))") {
+                        ForEach(Array(preset.regexes.enumerated()), id: \.element.id) { rIdx, rule in
+                            Toggle(isOn: Binding(
+                                get: { settingsStore.chatPresets[presetIdx].regexes[rIdx].enabled },
+                                set: { enabled in settingsStore.chatPresets[presetIdx].regexes[rIdx].enabled = enabled }
+                            )) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(rule.scriptName)
+                                        .font(.subheadline)
+                                    Text(rule.markdownOnly ? "Display" : (rule.promptOnly ? "Prompt" : "Persist"))
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
 
                     Button {
                         haptics.perform(.pop, enabled: display.enableUIHaptics)
@@ -218,7 +253,7 @@ public struct PresetsSettingsView: View {
             }
 
             if importMode == .smartAuto {
-                for (name, data) in loaded where !SillyTavernRegexCodec.isZipPayload(data, fileName: name) {
+                for (name, data) in loaded where !regexCodec.isZipPayload(data, fileName: name) {
                     if let raw = String(data: data, encoding: .utf8),
                        let parsedPreset = try? presetCodec.parseSillyTavernPreset(rawJSON: raw, fileName: name) {
                         previewPreset = parsedPreset

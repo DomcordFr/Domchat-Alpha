@@ -194,6 +194,87 @@ final class DomChatCoreTests: XCTestCase {
         XCTAssertEqual(palette.background, .black)
         XCTAssertEqual(palette.surface, .black)
     }
+
+    // MARK: - PNG V2 Character Card Round-Trip
+
+    func testPngCharacterCardInjectAndParse() throws {
+        // Minimal valid 1x1 transparent PNG
+        let basePng = Data([
+            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+            0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+            0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+            0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+            0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41,
+            0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+            0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00,
+            0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+            0x42, 0x60, 0x82
+        ])
+        let assistant = AssistantProfile(
+            name: "Lyra",
+            systemPrompt: "Archivist of starlight.",
+            firstMessage: "Welcome to the observatory."
+        )
+        let codec = PNGCharacterCardCodec()
+        let cardPng = try codec.exportCharacterCardPNG(assistant, basePNGData: basePng)
+        let parsed = try codec.parseCharacterCard(data: cardPng, fileName: "lyra.png")
+        XCTAssertEqual(parsed.assistant.name, "Lyra")
+        XCTAssertEqual(parsed.assistant.firstMessage, "Welcome to the observatory.")
+        XCTAssertNotNil(parsed.avatarImageData)
+    }
+
+    // MARK: - Lorebooks & Selective Logic
+
+    func testLorebookWorldInfoParseAndKeywordScan() throws {
+        let worldInfo = """
+        {
+          "name": "Aethelgard",
+          "entries": {
+            "0": {
+              "comment": "Citadel",
+              "key": ["citadel", "keep"],
+              "keysecondary": ["ruin"],
+              "selectiveLogic": 2,
+              "content": "The Obsidian Citadel stands on the cliff.",
+              "order": 10
+            }
+          }
+        }
+        """
+        let engine = LorebookEngine()
+        let book = try engine.parseLorebook(data: Data(worldInfo.utf8), fileName: "world.json")
+        XCTAssertEqual(book.name, "Aethelgard")
+        XCTAssertEqual(book.entries.count, 1)
+
+        // selectiveLogic = 2 (NOT_ANY): triggers when citadel present without ruin
+        let msgMatch = [ChatMessage(role: .user, parts: [.text(id: UUID(), text: "Walk toward the citadel.")])]
+        XCTAssertEqual(LorebookEngine.selectTriggeredEntries(lorebooks: [book], messages: msgMatch, tokenBudget: 2048).count, 1)
+
+        let msgBlocked = [ChatMessage(role: .user, parts: [.text(id: UUID(), text: "The citadel is in ruin.")])]
+        XCTAssertEqual(LorebookEngine.selectTriggeredEntries(lorebooks: [book], messages: msgBlocked, tokenBudget: 2048).count, 0)
+    }
+
+    // MARK: - Memory CRUD & Stats
+
+    func testMemorySearchAndStatsComputation() throws {
+        let db = try AppDatabase()
+        let memoryEngine = MemoryEngine(database: db)
+        let aid = UUID()
+        let m1 = try memoryEngine.addMemory(assistantId: aid, content: "User loves espresso and rainstorms.", kind: .core)
+        _ = try memoryEngine.addMemory(assistantId: aid, content: "Visited Kyoto in autumn.", kind: .episodic)
+
+        let hits = try memoryEngine.searchRelevantMemories(assistantId: aid, query: "espresso", limit: 5)
+        XCTAssertEqual(hits.first?.id, m1.id)
+
+        try db.saveConversation(Conversation(
+            assistantId: aid,
+            messageNodes: [MessageNode(messages: [ChatMessage(role: .user, parts: [.text(id: UUID(), text: "Hi")])])]
+        ))
+        let stats = try StatsEngine(database: db).computeStats()
+        XCTAssertEqual(stats.totalConversations, 1)
+        XCTAssertEqual(stats.totalMessages, 1)
+        XCTAssertEqual(stats.dailyActivity.count, 84)
+    }
 }
 
 private final class MockStreamingClient: AIStreamingClientProtocol, Sendable {
