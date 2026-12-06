@@ -609,104 +609,10 @@ public final class AndroidBackupImporter: BackupImporting {
         var importedMessages = 0
         var importedMemories = 0
         if let dbBytes {
-            let tmpDB = FileManager.default.temporaryDirectory.appendingPathComponent("android_backup_\(UUID().uuidString).sqlite")
-            defer { try? FileManager.default.removeItem(at: tmpDB) }
-            try dbBytes.write(to: tmpDB)
-            if let sourceQueue = try? DatabaseQueue(path: tmpDB.path) {
-                let hasRoomTable: Bool = (try? sourceQueue.read { db in
-                    try Bool.fetchOne(db, sql: "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type='table' AND name='ConversationEntity'") ?? false
-                }) ?? false
-
-                if hasRoomTable {
-                    let cols: Set<String> = Set((try? sourceQueue.read { db in
-                        try Row.fetchAll(db, sql: "PRAGMA table_info(ConversationEntity)").compactMap { $0["name"] as String? }
-                    }) ?? [])
-                    let selectNodes = cols.contains("nodes") ? "nodes" : "'[]' AS nodes"
-                    let selectTrunc = cols.contains("truncate_index") ? "truncate_index" : "-1 AS truncate_index"
-                    let selectPin = cols.contains("is_pinned") ? "is_pinned" : "0 AS is_pinned"
-                    let selectCreate = cols.contains("create_at") ? "create_at" : "0 AS create_at"
-                    let selectUpdate = cols.contains("update_at") ? "update_at" : "0 AS update_at"
-                    let sql = "SELECT id, assistant_id, title, \(selectNodes), \(selectTrunc), \(selectPin), \(selectCreate), \(selectUpdate) FROM ConversationEntity"
-                    let rows = (try? sourceQueue.read { db in
-                        try Row.fetchAll(db, sql: sql)
-                    }) ?? []
-                    for row in rows {
-                        let cidStr: String? = row["id"]
-                        let aidStr: String? = row["assistant_id"]
-                        let titleVal: String? = row["title"]
-                        let nodesRaw: String? = row["nodes"]
-                        let truncIdx: Int? = row["truncate_index"]
-                        let pinnedInt: Int? = row["is_pinned"]
-                        let createMs: Int64? = row["create_at"]
-                        let updateMs: Int64? = row["update_at"]
-                        if let cid = UUID(uuidString: cidStr ?? ""),
-                           let aid = UUID(uuidString: aidStr ?? "") {
-                            let parsedNodes = Self.decodeAndroidMessageNodesJSON(nodesRaw ?? "[]")
-                            importedMessages += parsedNodes.reduce(0) { $0 + $1.messages.count }
-                            let conv = Conversation(
-                                id: cid,
-                                assistantId: aid,
-                                title: titleVal ?? "",
-                                messageNodes: parsedNodes,
-                                truncateIndex: truncIdx ?? -1,
-                                isPinned: pinnedInt == 1,
-                                createdAt: Date(timeIntervalSince1970: Double(createMs ?? 0) / 1000.0),
-                                updatedAt: Date(timeIntervalSince1970: Double(updateMs ?? 0) / 1000.0)
-                            )
-                            try? database.saveConversation(conv)
-                            importedConversations += 1
-                        }
-                    }
-
-                    // Also import Room MemoryEntity if present
-                    let hasMemoryTable: Bool = (try? sourceQueue.read { db in
-                        try Bool.fetchOne(db, sql: "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type='table' AND name='MemoryEntity'") ?? false
-                    }) ?? false
-                    if hasMemoryTable {
-                        let mRows = (try? sourceQueue.read { db in
-                            try Row.fetchAll(db, sql: "SELECT assistant_id, content FROM MemoryEntity")
-                        }) ?? []
-                        for mRow in mRows {
-                            let aidStr: String? = mRow["assistant_id"]
-                            let content: String? = mRow["content"]
-                            if let aid = UUID(uuidString: aidStr ?? ""), let content, !content.isEmpty {
-                                try? database.insertMemory(AssistantMemory(assistantId: aid, content: content, kind: .core))
-                                importedMemories += 1
-                            }
-                        }
-                    }
-                } else {
-                    // iOS native backup SQLite (`conversations` + `memories`)
-                    let hasIosConvs: Bool = (try? sourceQueue.read { db in
-                        try Bool.fetchOne(db, sql: "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type='table' AND name='conversations'") ?? false
-                    }) ?? false
-                    if hasIosConvs {
-                        let dec = JSONDecoder()
-                        dec.dateDecodingStrategy = .millisecondsSince1970
-                        let records = (try? sourceQueue.read { db in try ConversationRecord.fetchAll(db) }) ?? []
-                        for rec in records {
-                            if let cid = UUID(uuidString: rec.id), let aid = UUID(uuidString: rec.assistantId) {
-                                let nodes = (try? dec.decode([MessageNode].self, from: Data(rec.messageNodesJson.utf8))) ?? []
-                                importedMessages += nodes.reduce(0) { $0 + $1.messages.count }
-                                let conv = Conversation(
-                                    id: cid,
-                                    assistantId: aid,
-                                    title: rec.title,
-                                    messageNodes: nodes,
-                                    truncateIndex: rec.truncateIndex,
-                                    isPinned: rec.isPinned,
-                                    activeChatPresetId: rec.activeChatPresetId,
-                                    createdAt: Date(timeIntervalSince1970: Double(rec.createdAtMs) / 1000.0),
-                                    updatedAt: Date(timeIntervalSince1970: Double(rec.updatedAtMs) / 1000.0),
-                                    isFork: rec.isFork
-                                )
-                                try? database.saveConversation(conv)
-                                importedConversations += 1
-                            }
-                        }
-                    }
-                }
-            }
+            let dbResult = try importSQLiteDatabase(from: dbBytes)
+            importedConversations = dbResult.conversations
+            importedMessages = dbResult.messages
+            importedMemories = dbResult.memories
         }
 
         return BackupImportReport(
@@ -805,6 +711,111 @@ public final class AndroidBackupImporter: BackupImporting {
         return try SillyTavernRegexCodec.createZipArchive(entries: archiveEntries)
     }
 
+    private func importSQLiteDatabase(from dbBytes: Data) throws -> (conversations: Int, messages: Int, memories: Int) {
+        var importedConversations = 0
+        var importedMessages = 0
+        var importedMemories = 0
+        let tmpDB = FileManager.default.temporaryDirectory.appendingPathComponent("android_backup_\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: tmpDB) }
+        try dbBytes.write(to: tmpDB)
+        guard let sourceQueue = try? DatabaseQueue(path: tmpDB.path) else {
+            return (0, 0, 0)
+        }
+
+        let hasRoomTable: Bool = (try? sourceQueue.read { db in
+            try Bool.fetchOne(db, sql: "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type='table' AND name='ConversationEntity'") ?? false
+        }) ?? false
+
+        if hasRoomTable {
+            let cols: Set<String> = Set((try? sourceQueue.read { db in
+                try Row.fetchAll(db, sql: "PRAGMA table_info(ConversationEntity)").compactMap { $0["name"] as String? }
+            }) ?? [])
+            let selectNodes = cols.contains("nodes") ? "nodes" : "'[]' AS nodes"
+            let selectTrunc = cols.contains("truncate_index") ? "truncate_index" : "-1 AS truncate_index"
+            let selectPin = cols.contains("is_pinned") ? "is_pinned" : "0 AS is_pinned"
+            let selectCreate = cols.contains("create_at") ? "create_at" : "0 AS create_at"
+            let selectUpdate = cols.contains("update_at") ? "update_at" : "0 AS update_at"
+            let sql = "SELECT id, assistant_id, title, \(selectNodes), \(selectTrunc), \(selectPin), \(selectCreate), \(selectUpdate) FROM ConversationEntity"
+            let rows = (try? sourceQueue.read { db in
+                try Row.fetchAll(db, sql: sql)
+            }) ?? []
+            for row in rows {
+                let cidStr: String? = row["id"]
+                let aidStr: String? = row["assistant_id"]
+                let titleVal: String? = row["title"]
+                let nodesRaw: String? = row["nodes"]
+                let truncIdx: Int? = row["truncate_index"]
+                let pinnedInt: Int? = row["is_pinned"]
+                let createMs: Int64? = row["create_at"]
+                let updateMs: Int64? = row["update_at"]
+                if let cid = UUID(uuidString: cidStr ?? ""),
+                   let aid = UUID(uuidString: aidStr ?? "") {
+                    let parsedNodes = Self.decodeAndroidMessageNodesJSON(nodesRaw ?? "[]")
+                    importedMessages += parsedNodes.reduce(0) { $0 + $1.messages.count }
+                    let conv = Conversation(
+                        id: cid,
+                        assistantId: aid,
+                        title: titleVal ?? "",
+                        messageNodes: parsedNodes,
+                        truncateIndex: truncIdx ?? -1,
+                        isPinned: pinnedInt == 1,
+                        createdAt: Date(timeIntervalSince1970: Double(createMs ?? 0) / 1000.0),
+                        updatedAt: Date(timeIntervalSince1970: Double(updateMs ?? 0) / 1000.0)
+                    )
+                    try? database.saveConversation(conv)
+                    importedConversations += 1
+                }
+            }
+
+            let hasMemoryTable: Bool = (try? sourceQueue.read { db in
+                try Bool.fetchOne(db, sql: "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type='table' AND name='MemoryEntity'") ?? false
+            }) ?? false
+            if hasMemoryTable {
+                let mRows = (try? sourceQueue.read { db in
+                    try Row.fetchAll(db, sql: "SELECT assistant_id, content FROM MemoryEntity")
+                }) ?? []
+                for mRow in mRows {
+                    let aidStr: String? = mRow["assistant_id"]
+                    let content: String? = mRow["content"]
+                    if let aid = UUID(uuidString: aidStr ?? ""), let content, !content.isEmpty {
+                        try? database.insertMemory(AssistantMemory(assistantId: aid, content: content, kind: .core))
+                        importedMemories += 1
+                    }
+                }
+            }
+        } else {
+            let hasIosConvs: Bool = (try? sourceQueue.read { db in
+                try Bool.fetchOne(db, sql: "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type='table' AND name='conversations'") ?? false
+            }) ?? false
+            if hasIosConvs {
+                let dec = JSONDecoder()
+                dec.dateDecodingStrategy = .millisecondsSince1970
+                let records = (try? sourceQueue.read { db in try ConversationRecord.fetchAll(db) }) ?? []
+                for rec in records {
+                    if let cid = UUID(uuidString: rec.id), let aid = UUID(uuidString: rec.assistantId) {
+                        let nodes = (try? dec.decode([MessageNode].self, from: Data(rec.messageNodesJson.utf8))) ?? []
+                        importedMessages += nodes.reduce(0) { $0 + $1.messages.count }
+                        let conv = Conversation(
+                            id: cid,
+                            assistantId: aid,
+                            title: rec.title,
+                            messageNodes: nodes,
+                            truncateIndex: rec.truncateIndex,
+                            isPinned: rec.isPinned,
+                            activeChatPresetId: rec.activeChatPresetId,
+                            createdAt: Date(timeIntervalSince1970: Double(rec.createdAtMs) / 1000.0),
+                            updatedAt: Date(timeIntervalSince1970: Double(rec.updatedAtMs) / 1000.0),
+                            isFork: rec.isFork
+                        )
+                        try? database.saveConversation(conv)
+                        importedConversations += 1
+                    }
+                }
+            }
+        }
+        return (importedConversations, importedMessages, importedMemories)
+    }
+
     public func computeStorageBreakdown() -> StorageUsageBreakdown {
         let support = (try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false))
         let root = support?.appendingPathComponent("DomChat", isDirectory: true)
@@ -813,7 +824,7 @@ public final class AndroidBackupImporter: BackupImporting {
             return (attrs[.size] as? NSNumber)?.int64Value ?? 0
         }
         func sizeOfDir(_ url: URL?) -> Int64 {
-            guard let url, let items = try? FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
+            guard let url, let items = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
             var total: Int64 = 0
             for case let fileURL as URL in items {
                 total += sizeOfFile(fileURL)
