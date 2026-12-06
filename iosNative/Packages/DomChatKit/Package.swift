@@ -21,6 +21,9 @@ let package = Package(
         // Immutable DTOs, domain models, and dependency protocols shared between Engine & UI
         .target(
             name: "DomChatContracts",
+            resources: [
+                .copy("Resources")
+            ],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]

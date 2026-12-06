@@ -38,33 +38,67 @@ public enum TextStyleQuickMode: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-public struct RoleplayRichTextView: View {
-    private let text: String
-    private let display: DisplaySetting
-    private let palette: DomChatThemePalette
-    private let isUser: Bool
+/// Caches pre-compiled `NSRegularExpression` instances and styled `AttributedString` results
+/// so historical chat turns scroll cleanly at 120fps without per-keystroke regex recompilation.
+@MainActor
+public final class RoleplayAttributedCache {
+    public static let shared = RoleplayAttributedCache()
 
-    public init(
-        text: String,
+    private final class Box: NSObject {
+        let attributed: AttributedString
+        init(_ attributed: AttributedString) { self.attributed = attributed }
+    }
+
+    private let cache: NSCache<NSString, Box> = {
+        let c = NSCache<NSString, Box>()
+        c.countLimit = 400
+        return c
+    }()
+
+    private var compiledRegexes: [String: NSRegularExpression] = [:]
+
+    private init() {}
+
+    public func regex(forDelimiter delimiter: String) -> NSRegularExpression? {
+        if let hit = compiledRegexes[delimiter] {
+            return hit
+        }
+        let escaped = NSRegularExpression.escapedPattern(for: delimiter)
+        guard let compiled = try? NSRegularExpression(pattern: "\(escaped)([^\\n]+?)\(escaped)") else {
+            return nil
+        }
+        if compiledRegexes.count > 64 {
+            compiledRegexes.removeAll()
+        }
+        compiledRegexes[delimiter] = compiled
+        return compiled
+    }
+
+    public func styledText(
+        for text: String,
         display: DisplaySetting,
         palette: DomChatThemePalette,
-        isUser: Bool = false
-    ) {
-        self.text = text
-        self.display = display
-        self.palette = palette
-        self.isUser = isUser
-    }
+        isUser: Bool
+    ) -> AttributedString {
+        let rulesSig = display.rpStyleRules
+            .filter { $0.enabled && !$0.pattern.isEmpty }
+            .map { "\($0.pattern):\($0.colorHex)" }
+            .joined(separator: "|")
+        let key = [
+            "\(text.hashValue)",
+            "\(text.count)",
+            palette.id.rawValue,
+            isUser ? "U" : "A",
+            display.customActionColorHex ?? "",
+            display.customDialogueColorHex ?? "",
+            display.customUserTextColorHex ?? "",
+            rulesSig,
+        ].joined(separator: "#")
 
-    private var resolvedFont: Font {
-        let fontSize = 15.5 * display.fontSizeRatio
-        if let name = display.customFontName, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return .custom(name, size: fontSize)
+        if let cached = cache.object(forKey: key as NSString) {
+            return cached.attributed
         }
-        return .system(size: fontSize)
-    }
 
-    public var body: some View {
         let baseColor: Color = {
             if isUser, let hex = display.customUserTextColorHex, let c = Color(cssHex: hex) {
                 return c
@@ -72,24 +106,28 @@ public struct RoleplayRichTextView: View {
             return palette.onSurface
         }()
 
-        if let attributed = try? AttributedString(
+        let parsed: AttributedString
+        if let attr = try? AttributedString(
             markdown: text,
             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         ) {
-            Text(applyRoleplayStyling(to: attributed, baseColor: baseColor))
-                .font(resolvedFont)
-                .lineSpacing(3)
-                .textSelection(.enabled)
+            parsed = applyRoleplayStyling(to: attr, baseColor: baseColor, display: display, palette: palette)
         } else {
-            Text(text)
-                .font(resolvedFont)
-                .foregroundStyle(baseColor)
-                .lineSpacing(3)
-                .textSelection(.enabled)
+            var plainAttr = AttributedString(text)
+            plainAttr.foregroundColor = baseColor
+            parsed = plainAttr
         }
+
+        cache.setObject(Box(parsed), forKey: key as NSString)
+        return parsed
     }
 
-    private func applyRoleplayStyling(to input: AttributedString, baseColor: Color) -> AttributedString {
+    private func applyRoleplayStyling(
+        to input: AttributedString,
+        baseColor: Color,
+        display: DisplaySetting,
+        palette: DomChatThemePalette
+    ) -> AttributedString {
         var out = input
         out.foregroundColor = baseColor
 
@@ -104,17 +142,16 @@ public struct RoleplayRichTextView: View {
             }
         }
 
-        // Apply custom RP style delimiter rules safely using character offset bridging
         let plain = String(out.characters)
         for rule in display.rpStyleRules where rule.enabled && !rule.pattern.isEmpty {
-            guard let ruleColor = Color(cssHex: rule.colorHex) else { continue }
-            let delim = NSRegularExpression.escapedPattern(for: rule.pattern)
-            if let regex = try? NSRegularExpression(pattern: "\(delim)([^\\n]+?)\(delim)") {
-                let ns = plain as NSString
-                for match in regex.matches(in: plain, range: NSRange(location: 0, length: ns.length)) {
-                    if let r = Range(match.range, in: plain) {
-                        let startOffset = plain.distance(from: plain.startIndex, to: r.lowerBound)
-                        let endOffset = plain.distance(from: plain.startIndex, to: r.upperBound)
+            guard let ruleColor = Color(cssHex: rule.colorHex),
+                  let regex = regex(forDelimiter: rule.pattern) else { continue }
+            let ns = plain as NSString
+            for match in regex.matches(in: plain, range: NSRange(location: 0, length: ns.length)) {
+                if let r = Range(match.range, in: plain) {
+                    let startOffset = plain.distance(from: plain.startIndex, to: r.lowerBound)
+                    let endOffset = plain.distance(from: plain.startIndex, to: r.upperBound)
+                    if startOffset >= 0 && endOffset <= out.characters.count && startOffset < endOffset {
                         let attrStart = out.characters.index(out.characters.startIndex, offsetBy: startOffset)
                         let attrEnd = out.characters.index(out.characters.startIndex, offsetBy: endOffset)
                         out[attrStart..<attrEnd].foregroundColor = ruleColor
@@ -123,7 +160,6 @@ public struct RoleplayRichTextView: View {
             }
         }
 
-        // Highlight quoted dialogue spans by iterating AttributedString characters directly (type-safe Swift 6 indices)
         var inQuote = false
         var quoteStart: AttributedString.Index? = nil
         var idx = out.characters.startIndex
@@ -143,5 +179,59 @@ public struct RoleplayRichTextView: View {
             idx = nextIdx
         }
         return out
+    }
+}
+
+public struct RoleplayRichTextView: View, Equatable {
+    private let text: String
+    private let display: DisplaySetting
+    private let palette: DomChatThemePalette
+    private let isUser: Bool
+
+    public nonisolated static func == (lhs: RoleplayRichTextView, rhs: RoleplayRichTextView) -> Bool {
+        lhs.text == rhs.text
+            && lhs.isUser == rhs.isUser
+            && lhs.display.fontSizeRatio == rhs.display.fontSizeRatio
+            && lhs.display.customFontName == rhs.display.customFontName
+            && lhs.display.typographyLineSpacing == rhs.display.typographyLineSpacing
+            && lhs.display.typographyLetterSpacing == rhs.display.typographyLetterSpacing
+            && lhs.display.rpStyleRules == rhs.display.rpStyleRules
+            && lhs.palette.id == rhs.palette.id
+    }
+
+    public init(
+        text: String,
+        display: DisplaySetting,
+        palette: DomChatThemePalette,
+        isUser: Bool = false
+    ) {
+        self.text = text
+        self.display = display
+        self.palette = palette
+        self.isUser = isUser
+    }
+
+    private var resolvedFont: Font {
+        let fontSize = 15.5 * display.fontSizeRatio
+        if !display.useSystemFont,
+           let name = display.customFontName,
+           !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return .custom(name, size: fontSize)
+        }
+        return .system(size: fontSize)
+    }
+
+    public var body: some View {
+        let styled = RoleplayAttributedCache.shared.styledText(
+            for: text,
+            display: display,
+            palette: palette,
+            isUser: isUser
+        )
+        Text(styled)
+            .font(resolvedFont)
+            .tracking(display.typographyLetterSpacing * 2.0)
+            .lineSpacing(max(0, (display.typographyLineSpacing - 0.85) * 14.0))
+            .textSelection(.enabled)
     }
 }

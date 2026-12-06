@@ -39,8 +39,16 @@ public final class MockSettingsStore: SettingsStoring {
     public var providers: [AIProviderConfig]
     public var selectedChatModelId: UUID?
     public var titleModelId: UUID?
+    public var summarizerModelId: UUID?
+    public var subagentModelId: UUID?
+    public var suggestionModelId: UUID?
+    public var ocrModelId: UUID?
     public var embeddingModelId: UUID?
     public var imageGenerationModelId: UUID?
+    public var titlePrompt: String = "Generate a concise 3-6 word title for this conversation."
+    public var suggestionPrompt: String = "Suggest 3 short natural user replies in character."
+    public var ocrPrompt: String = "Transcribe all visible text in the image accurately."
+    public var ttsTextFilters: [TtsFilterRule] = []
     public var assistants: [AssistantProfile]
     public var selectedAssistantId: UUID = DomChatDefaults.defaultAssistantID
     public var personas: [UserPersona] = [UserPersona(name: "Alex", pronouns: "they/them", isDefault: true)]

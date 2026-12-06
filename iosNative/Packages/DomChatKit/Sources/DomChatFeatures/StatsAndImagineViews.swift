@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 import DomChatContracts
 import DomChatDesignSystem
 
-// MARK: - Stats & Activity Heatmap Dashboard
+// MARK: - 1. Statistics Dashboard & 12-Month Activity Heatmap (`MenuPage`, Spec §8.11)
 
 public struct StatsDashboardView: View {
     private let statsProvider: any StatsProviding
@@ -18,71 +18,96 @@ public struct StatsDashboardView: View {
     }
 
     public var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                    statCard(title: "Conversations", value: "\(summary.totalConversations)", icon: "bubble.left.and.bubble.right.fill")
-                    statCard(title: "Messages", value: "\(summary.totalMessages)", icon: "text.bubble.fill")
-                    statCard(title: "Total Tokens", value: summary.totalTokens.formatted(), icon: "dial.high.fill")
-                    statCard(title: "Active Streak", value: "\(summary.activeStreakDays)d", icon: "flame.fill")
-                }
-
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("12-Week Activity Heatmap")
-                        .font(.subheadline.weight(.semibold))
-                    let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 12)
-                    LazyVGrid(columns: columns, spacing: 4) {
-                        ForEach(summary.dailyActivity) { day in
-                            RoundedRectangle(cornerRadius: 4)
-                                .fill(heatColor(for: day.count))
-                                .frame(height: 18)
+        DomChatOneUIScaffold(title: "Statistics") {
+            VStack(spacing: 14) {
+                // DomChatActivityHeatmapCard (`12pt` cells, `4pt` spacing)
+                DomChatSettingsGroup(title: "Activity Heatmap (12 Months)") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        let columns = Array(repeating: GridItem(.fixed(12), spacing: 4), count: 14)
+                        LazyVGrid(columns: columns, spacing: 4) {
+                            ForEach(summary.dailyActivity) { day in
+                                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                    .fill(heatColor(for: day.count))
+                                    .frame(width: 12, height: 12)
+                            }
+                        }
+                        HStack {
+                            Text("Less").font(.caption2).foregroundStyle(.white.opacity(0.55))
+                            Spacer()
+                            Text("Streak: \(summary.activeStreakDays)d").font(.caption2.weight(.semibold)).foregroundStyle(Color(rgbHex: 0x34D399))
+                            Spacer()
+                            Text("More").font(.caption2).foregroundStyle(.white.opacity(0.55))
                         }
                     }
-                    HStack {
-                        Text("Less").font(.caption2).foregroundStyle(.secondary)
-                        Spacer()
-                        Text("More").font(.caption2).foregroundStyle(.secondary)
-                    }
+                    .padding(16)
+                    .frame(minHeight: 180)
                 }
-                .padding(16)
-                .adaptiveGlassSurface(in: RoundedRectangle(cornerRadius: 20), display: display)
+
+                // Conversations Hero Stat Card
+                DomChatSettingsGroup {
+                    HStack(spacing: 14) {
+                        Image(systemName: "bubble.left.and.bubble.right.fill")
+                            .font(.system(size: 18))
+                            .foregroundStyle(.white)
+                            .frame(width: 36, height: 36)
+                            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Conversations")
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.60))
+                            Text("\(summary.totalConversations)")
+                                .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
+                                .foregroundStyle(.white)
+                        }
+                        Spacer()
+                    }
+                    .padding(16)
+                }
+
+                // Metric Pairs Grid
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                    metricCard("Messages", value: "\(summary.totalMessages)", icon: "text.bubble.fill", color: .cyan)
+                    metricCard("Total Tokens", value: summary.totalTokens.formatted(), icon: "dial.high.fill", color: .purple)
+                }
             }
-            .padding(16)
+            .padding(.horizontal, 16)
         }
-        .navigationTitle("Statistics")
-        .navigationBarTitleDisplayMode(.inline)
         .task {
             summary = (try? statsProvider.computeStats()) ?? StatsSummary()
         }
     }
 
-    private func statCard(title: String, value: String, icon: String) -> some View {
+    private func metricCard(_ title: String, value: String, icon: String, color: Color) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Image(systemName: icon)
-                .font(.title3)
-                .foregroundStyle(Color.accentColor)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(color)
+                .frame(width: 32, height: 32)
+                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 9))
             Text(value)
                 .font(.title2.bold().monospacedDigit())
+                .foregroundStyle(.white)
             Text(title)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.white.opacity(0.60))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .adaptiveGlassSurface(in: RoundedRectangle(cornerRadius: 18), display: display)
+        .background(Color.black, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
     }
 
     private func heatColor(for count: Int) -> Color {
         switch count {
-        case 0: return Color.white.opacity(0.08)
-        case 1...3: return Color.accentColor.opacity(0.32)
-        case 4...10: return Color.accentColor.opacity(0.60)
-        default: return Color.accentColor.opacity(0.92)
+        case 0: return Color.white.opacity(0.10)
+        case 1...3: return Color(rgbHex: 0x86D6BE).opacity(0.35)
+        case 4...10: return Color(rgbHex: 0x86D6BE).opacity(0.65)
+        default: return Color(rgbHex: 0x86D6BE)
         }
     }
 }
 
-// MARK: - Imagine Generator & Persistent Gallery
+// MARK: - 2. Imagine Generator & Gallery (`ImgGenPage`, Spec §8.11, Async 120fps)
 
 public struct ImagineGalleryView: View {
     private let settingsStore: any SettingsStoring
@@ -93,9 +118,10 @@ public struct ImagineGalleryView: View {
     @State private var prompt: String = ""
     @State private var selectedSize: String = "1024x1024"
     @State private var isGenerating: Bool = false
+    @State private var showSettings = false
     @State private var errorMessage: String? = nil
 
-    private let sizes = ["1024x1024", "1024x1792", "1792x1024"]
+    private let sizes = [("Square", "1024x1024"), ("Portrait", "1024x1792"), ("Landscape", "1792x1024")]
 
     public init(
         settingsStore: any SettingsStoring,
@@ -110,76 +136,136 @@ public struct ImagineGalleryView: View {
     }
 
     public var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 10) {
-                    TextField("Describe an image to generate...", text: $prompt, axis: .vertical)
-                        .lineLimit(2...6)
-                        .padding(12)
-                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
-
-                    Picker("Aspect Size", selection: $selectedSize) {
-                        ForEach(sizes, id: \.self) { size in
-                            Text(size).tag(size)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-
-                    if let errorMessage {
-                        Text(errorMessage)
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                    }
-
+        ZStack(alignment: .bottom) {
+            DomChatOneUIScaffold(
+                title: "Imagine",
+                bottomChinHeight: 92,
+                trailing: {
                     Button {
-                        Task { await generate() }
+                        showSettings = true
                     } label: {
-                        HStack {
-                            Spacer()
-                            if isGenerating {
-                                ProgressView().tint(.white)
-                            } else {
-                                Label("Generate Image", systemImage: "wand.and.stars")
-                            }
-                            Spacer()
-                        }
-                        .padding(.vertical, 12)
+                        Image(systemName: "gearshape.fill")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 40, height: 40)
+                            .background(Color.black.opacity(0.75), in: Circle())
+                            .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.6))
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(isGenerating || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .buttonStyle(.plain)
+                }
+            ) {
+                VStack(spacing: 14) {
+                    if let errorMessage {
+                        DomChatSettingsGroup {
+                            DomChatSettingItem(icon: "exclamationmark.triangle.fill", iconColor: .red, title: errorMessage, showDivider: false)
+                        }
+                        .padding(.horizontal, 16)
+                    }
+
+                    if settingsStore.generatedImages.isEmpty {
+                        DomChatSettingsGroup {
+                            DomChatSettingItem(
+                                icon: "photo.on.rectangle.angled",
+                                title: "No generated images yet",
+                                subtitle: "Describe a scene below to create artwork.",
+                                showDivider: false
+                            )
+                        }
+                        .padding(.horizontal, 16)
+                    } else {
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                            ForEach(settingsStore.generatedImages.reversed()) { item in
+                                ZStack(alignment: .bottomLeading) {
+                                    DomChatLocalImageView(pathOrURL: item.filePath, maxPixelDimension: 520, contentMode: .fill)
+                                        .frame(height: 176)
+                                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                    LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .center, endPoint: .bottom)
+                                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                    Text(item.prompt)
+                                        .font(.caption2)
+                                        .foregroundStyle(.white.opacity(0.88))
+                                        .lineLimit(2)
+                                        .padding(10)
+                                }
+                                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                                .contextMenu {
+                                    Button("Copy Prompt") {
+                                        UIPasteboard.general.string = item.prompt
+                                        DomChatToastCenter.shared.show("Prompt copied", style: .success)
+                                    }
+                                    Button(role: .destructive) {
+                                        try? FileManager.default.removeItem(atPath: item.filePath)
+                                        settingsStore.generatedImages.removeAll { $0.id == item.id }
+                                    } label: {
+                                        Label("Delete", systemImage: "trash")
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                    }
+                }
+                .padding(.bottom, 76)
+            }
+
+            // FloatingInputBar (`28pt` corners)
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField("Describe an image to imagine...", text: $prompt, axis: .vertical)
+                    .lineLimit(1...4)
+                    .foregroundStyle(.white)
+                    .padding(.leading, 14)
+                    .padding(.vertical, 12)
+
+                Button {
+                    DomChatKeyboard.dismiss()
+                    Task { await generate() }
+                } label: {
+                    if isGenerating {
+                        ProgressView().tint(.black)
+                            .frame(width: 38, height: 38)
+                            .background(Color.white, in: Circle())
+                    } else {
+                        Image(systemName: "wand.and.stars")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(.black)
+                            .frame(width: 38, height: 38)
+                            .background(Color.white, in: Circle())
+                    }
+                }
+                .disabled(isGenerating || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .padding(5)
+            }
+            .background(Color.black.opacity(0.90), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.6))
+            .padding(.horizontal, 16)
+            .padding(.bottom, 12)
+        }
+        .domChatKeyboardDoneToolbar()
+        .sheet(isPresented: $showSettings) {
+            VStack(spacing: 0) {
+                DomChatSheetHeader(title: "Imagine Settings", subtitle: "Aspect ratio & image generation preferences", onClose: { showSettings = false })
+                VStack(spacing: 14) {
+                    DomChatSettingsGroup(title: "Aspect Ratio") {
+                        HStack(spacing: 8) {
+                            ForEach(sizes, id: \.1) { label, size in
+                                Button(label) { selectedSize = size }
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(selectedSize == size ? .black : .white)
+                                    .frame(maxWidth: .infinity, height: 40)
+                                    .background(selectedSize == size ? Color.white : Color.white.opacity(0.08), in: Capsule())
+                                    .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(14)
+                    }
+                    Spacer()
                 }
                 .padding(16)
-                .adaptiveGlassSurface(in: RoundedRectangle(cornerRadius: 20), display: settingsStore.displaySetting)
-
-                if settingsStore.generatedImages.isEmpty {
-                    ContentUnavailableView("Gallery Empty", systemImage: "photo.on.rectangle.angled")
-                } else {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
-                        ForEach(settingsStore.generatedImages.reversed()) { item in
-                            if let uiImage = UIImage(contentsOfFile: item.filePath) {
-                                Image(uiImage: uiImage)
-                                    .resizable()
-                                    .scaledToFill()
-                                    .frame(height: 170)
-                                    .clipShape(RoundedRectangle(cornerRadius: 16))
-                                    .contextMenu {
-                                        ShareLink(item: Image(uiImage: uiImage), preview: SharePreview(item.prompt, image: Image(uiImage: uiImage)))
-                                        Button(role: .destructive) {
-                                            try? FileManager.default.removeItem(atPath: item.filePath)
-                                            settingsStore.generatedImages.removeAll { $0.id == item.id }
-                                        } label: {
-                                            Label("Delete", systemImage: "trash")
-                                        }
-                                    }
-                            }
-                        }
-                    }
-                }
             }
-            .padding(16)
+            .background(Color.black.ignoresSafeArea())
+            .presentationDetents([.fraction(0.42)])
+            .presentationDragIndicator(.hidden)
         }
-        .navigationTitle("Imagine")
-        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func generate() async {
@@ -219,7 +305,7 @@ public struct ImagineGalleryView: View {
     }
 }
 
-// MARK: - Memory Management View
+// MARK: - 3. Memory & RAG Management (Deep-Link Only Route from ContextSourcesSheet)
 
 public struct MemorySettingsView: View {
     private let assistant: AssistantProfile
@@ -229,6 +315,9 @@ public struct MemorySettingsView: View {
 
     @State private var memories: [AssistantMemory] = []
     @State private var newMemoryText: String = ""
+    @State private var debugQuery: String = ""
+    @State private var similarityThreshold: Double = 0.35
+    @State private var ragLimit: Double = 15
     @State private var enableMemory: Bool
     @State private var memoryMode: MemoryMode
 
@@ -246,79 +335,98 @@ public struct MemorySettingsView: View {
         self._memoryMode = State(initialValue: assistant.memoryMode)
     }
 
+    private var filteredDebugMemories: [AssistantMemory] {
+        let q = debugQuery.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !q.isEmpty else { return [] }
+        return (try? memoryManager.searchRelevantMemories(assistantId: assistant.id, query: q, limit: Int(ragLimit))) ?? []
+    }
+
     public var body: some View {
-        List {
-            Section {
-                Toggle("Enable Memory Injection", isOn: $enableMemory)
-                    .onChange(of: enableMemory) { _, newValue in
-                        onToggleMemory(newValue)
+        DomChatOneUIScaffold(title: "Memories & RAG", subtitle: assistant.effectiveDisplayName) {
+            VStack(spacing: 16) {
+                DomChatSettingsGroup(title: "Retrieval Configuration") {
+                    DomChatSettingItem(title: "Enable Memory Injection") {
+                        DomChatGlassSwitch(isOn: $enableMemory) { onToggleMemory($0) }
                     }
-                Picker("Retrieval Strategy", selection: $memoryMode) {
-                    ForEach(MemoryMode.allCases) { mode in
-                        Text(mode.displayName).tag(mode)
+                    DomChatSettingItem(title: "Memory Mode", subtitle: memoryMode.displayName) {
+                        Picker("", selection: $memoryMode) {
+                            ForEach(MemoryMode.allCases) { mode in Text(mode.displayName).tag(mode) }
+                        }
+                        .labelsHidden()
+                        .tint(.white)
+                        .onChange(of: memoryMode) { _, newMode in onSelectMemoryMode(newMode) }
                     }
+                    VStack(spacing: 10) {
+                        DomChatSlider(value: $similarityThreshold, in: 0...1, step: 0.05, label: "Similarity Threshold", valueFormatter: { String(format: "%.2f", $0) })
+                        DomChatSlider(value: $ragLimit, in: 5...55, step: 5, label: "RAG Limit", valueFormatter: { $0 > 50 ? "Unlimited" : "\(Int($0)) items" })
+                    }
+                    .padding(14)
                 }
-                .onChange(of: memoryMode) { _, newMode in
-                    onSelectMemoryMode(newMode)
-                }
-            } footer: {
-                Text("Adaptive mode automatically captures stated facts & preferences from RP turns alongside core memories.")
-            }
 
-            Section("Add Core Memory") {
-                HStack {
-                    TextField("Remember that...", text: $newMemoryText)
-                    Button("Add") {
-                        let trimmed = newMemoryText.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !trimmed.isEmpty else { return }
-                        if let created = try? memoryManager.addMemory(assistantId: assistant.id, content: trimmed, kind: .core, embedding: nil) {
-                            memories.insert(created, at: 0)
-                            newMemoryText = ""
+                DomChatSettingsGroup(title: "Core & Episodic Memories (\(memories.count))") {
+                    HStack(spacing: 8) {
+                        TextField("Remember that...", text: $newMemoryText)
+                            .padding(10)
+                            .foregroundStyle(.white)
+                            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                        Button("Add") {
+                            let trimmed = newMemoryText.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !trimmed.isEmpty else { return }
+                            if let created = try? memoryManager.addMemory(assistantId: assistant.id, content: trimmed, kind: .core, embedding: nil) {
+                                memories.insert(created, at: 0)
+                                newMemoryText = ""
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    .padding(14)
+
+                    ForEach(Array(memories.enumerated()), id: \.element.id) { idx, mem in
+                        DomChatSettingItem(
+                            title: mem.content,
+                            subtitle: "\(mem.kind == .core ? "CORE" : "ADAPTIVE") · \(mem.createdAt.formatted(date: .abbreviated, time: .shortened))",
+                            showDivider: idx < memories.count - 1
+                        ) {
+                            Button(role: .destructive) {
+                                try? memoryManager.deleteMemory(id: mem.id)
+                                memories.removeAll { $0.id == mem.id }
+                            } label: { Image(systemName: "trash").font(.caption).foregroundStyle(.red) }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
-            }
 
-            Section("Stored Memories (\(memories.count))") {
-                ForEach(memories) { mem in
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack {
-                            Text(mem.kind == .core ? "CORE" : "ADAPTIVE")
-                                .font(.caption2.bold())
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.accentColor.opacity(0.18), in: Capsule())
-                            Spacer()
-                            Text(mem.createdAt.formatted(date: .abbreviated, time: .shortened))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
+                DomChatSettingsGroup(title: "Memory Debugger") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        DomChatSearchBar(text: $debugQuery, placeholder: "Test retrieval query...")
+                        ForEach(filteredDebugMemories) { hit in
+                            Text("• \(hit.content)")
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.80))
                         }
-                        Text(mem.content)
                     }
-                }
-                .onDelete { offsets in
-                    for idx in offsets {
-                        try? memoryManager.deleteMemory(id: memories[idx].id)
-                    }
-                    memories.remove(atOffsets: offsets)
+                    .padding(14)
                 }
             }
+            .padding(.horizontal, 16)
         }
-        .navigationTitle("Memory: \(assistant.effectiveDisplayName)")
+        .domChatKeyboardDoneToolbar()
         .task {
             memories = (try? memoryManager.fetchMemories(assistantId: assistant.id)) ?? []
         }
     }
 }
 
-// MARK: - Backup Import, Export & Storage View
+// MARK: - 4. Backup, Selective Export (No Workspaces/Skills) & Storage Breakdown (`BackupPage`, Spec §8.10)
 
 public struct BackupImportView: View {
     private let backupImporter: any BackupImporting
+    private let settingsStore: (any SettingsStoring)?
     private let haptics: any HapticPerforming
     private let hapticsEnabled: Bool
 
     @State private var showPicker = false
+    @State private var showCustomExportSheet = false
     @State private var isImporting = false
     @State private var isExporting = false
     @State private var report: BackupImportReport? = nil
@@ -326,91 +434,141 @@ public struct BackupImportView: View {
     @State private var exportedZipURL: URL? = nil
     @State private var storage = StorageUsageBreakdown()
     @State private var errorMessage: String? = nil
+    @State private var resolutionIdx: Double = 4
+    @State private var autoDeleteIdx: Double = 0
 
-    public init(backupImporter: any BackupImporting, haptics: any HapticPerforming, hapticsEnabled: Bool) {
+    private let resolutionLabels = ["Original", "512px", "640px", "768px", "960px", "1024px", "1280px", "1600px", "1920px", "2048px", "2560px", "3072px", "4096px"]
+    private let autoDeleteLabels = ["Off", "7 days", "30 days", "90 days", "180 days"]
+
+    public init(backupImporter: any BackupImporting, settingsStore: (any SettingsStoring)? = nil, haptics: any HapticPerforming, hapticsEnabled: Bool) {
         self.backupImporter = backupImporter
+        self.settingsStore = settingsStore
         self.haptics = haptics
         self.hapticsEnabled = hapticsEnabled
     }
 
     public var body: some View {
-        List {
-            Section("Import DomChat Backup (.zip)") {
-                Button {
-                    showPicker = true
-                } label: {
-                    if isImporting {
-                        HStack(spacing: 8) {
-                            ProgressView()
-                            Text("Importing Backup...")
+        DomChatOneUIScaffold(title: "Backup & Storage") {
+            VStack(spacing: 16) {
+                DomChatSettingsGroup(title: "Backup & Restore") {
+                    DomChatSettingItem(
+                        icon: "archivebox.fill",
+                        iconColor: .brown,
+                        title: isExporting ? "Exporting Full Backup..." : "Export All-in-One Full Backup",
+                        subtitle: "Characters, chats, lorebooks, providers & settings (.zip)",
+                        action: {
+                            exportOptions = BackupExportOptions()
+                            Task { await runExport() }
                         }
-                    } else {
-                        Label("Import Android or iOS Backup (.zip)", systemImage: "archivebox.fill")
+                    )
+                    DomChatSettingItem(
+                        icon: "checklist",
+                        iconColor: .cyan,
+                        title: "Custom Export...",
+                        subtitle: "Choose specific categories (Roleplay data only)",
+                        action: { showCustomExportSheet = true }
+                    )
+                    DomChatSettingItem(
+                        icon: "square.and.arrow.down",
+                        iconColor: .green,
+                        title: isImporting ? "Importing Backup..." : "Import Backup File (.zip)",
+                        subtitle: "Restore Android or iOS portable backup archive",
+                        showDivider: exportedZipURL != nil,
+                        action: { showPicker = true }
+                    )
+                    if let exportedZipURL {
+                        ShareLink(item: exportedZipURL) {
+                            DomChatSettingItem(icon: "arrow.up.doc.fill", iconColor: .white, title: "Share DomChat_Backup.zip", showDivider: false)
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
-                .disabled(isImporting)
-            }
 
-            if let report {
-                Section("Import Summary") {
-                    LabeledContent("Characters", value: "\(report.importedAssistants)")
-                    LabeledContent("Conversations", value: "\(report.importedConversations)")
-                    LabeledContent("Chat Messages", value: "\(report.importedMessages)")
-                    LabeledContent("Personas", value: "\(report.importedPersonas)")
-                    LabeledContent("Presets", value: "\(report.importedPresets)")
-                    LabeledContent("Lorebooks", value: "\(report.importedLorebooks)")
-                    LabeledContent("Memories", value: "\(report.importedMemories)")
-                    LabeledContent("Providers / Keys", value: "\(report.importedProviders) / \(report.importedApiKeys)")
+                if let report {
+                    DomChatSettingsGroup(title: "Last Import Summary") {
+                        DomChatSettingItem(title: "Characters & Personas", subtitle: "\(report.importedAssistants) characters · \(report.importedPersonas) personas")
+                        DomChatSettingItem(title: "Chats & Messages", subtitle: "\(report.importedConversations) chats · \(report.importedMessages) messages")
+                        DomChatSettingItem(title: "Presets, Lorebooks & Keys", subtitle: "\(report.importedPresets) presets · \(report.importedLorebooks) books · \(report.importedApiKeys) keys", showDivider: false)
+                    }
+                }
+
+                // Storage & Cache Section (`SettingChatStoragePage`)
+                DomChatSettingsGroup(title: "Storage & Maintenance") {
+                    DomChatSettingItem(title: "App Storage Used", subtitle: ByteCountFormatter.string(fromByteCount: storage.totalBytes, countStyle: .file))
+                    DomChatSettingItem(title: "Database / Avatars / Wallpapers", subtitle: "\(fmt(storage.databaseBytes)) db · \(fmt(storage.avatarsBytes)) avatars · \(fmt(storage.wallpapersBytes)) wallpapers")
+                    VStack(spacing: 10) {
+                        DomChatSlider(
+                            value: $resolutionIdx,
+                            in: 0...Double(resolutionLabels.count - 1),
+                            step: 1,
+                            label: "Upload Max Resolution",
+                            valueFormatter: { resolutionLabels[min(resolutionLabels.count - 1, max(0, Int($0.rounded())))] }
+                        )
+                        DomChatSlider(
+                            value: $autoDeleteIdx,
+                            in: 0...Double(autoDeleteLabels.count - 1),
+                            step: 1,
+                            label: "Auto-Delete Old Chats",
+                            valueFormatter: { autoDeleteLabels[min(autoDeleteLabels.count - 1, max(0, Int($0.rounded())))] }
+                        )
+                    }
+                    .padding(14)
+
+                    DomChatSettingItem(
+                        icon: "trash.circle.fill",
+                        iconColor: .red,
+                        title: "Clear Temporary Attachment Cache",
+                        showDivider: false,
+                        action: {
+                            backupImporter.clearCachedMedia()
+                            storage = backupImporter.computeStorageBreakdown()
+                            haptics.perform(.pop, enabled: hapticsEnabled)
+                            DomChatToastCenter.shared.show("Cleared temporary cache", style: .success)
+                        }
+                    )
+                }
+
+                if let errorMessage {
+                    DomChatSettingsGroup {
+                        DomChatSettingItem(icon: "exclamationmark.triangle.fill", iconColor: .red, title: errorMessage, showDivider: false)
+                    }
                 }
             }
-
-            Section("Export Portable iOS Backup (.zip)") {
-                Toggle("Characters", isOn: $exportOptions.includeAssistants)
-                Toggle("Conversations & Messages", isOn: $exportOptions.includeConversations)
-                Toggle("Presets & Regexes", isOn: $exportOptions.includePresets)
-                Toggle("Lorebooks", isOn: $exportOptions.includeLorebooks)
-                Toggle("Personas & Settings", isOn: $exportOptions.includeSettings)
-                Toggle("Include API Keys (sensitive)", isOn: $exportOptions.includeApiKeys)
-
+            .padding(.horizontal, 16)
+        }
+        .onAppear { storage = backupImporter.computeStorageBreakdown() }
+        .sheet(isPresented: $showCustomExportSheet) {
+            VStack(spacing: 0) {
+                DomChatSheetHeader(title: "Export Content Selection", subtitle: "Select items to include in archive", onClose: { showCustomExportSheet = false })
+                ScrollView {
+                    VStack(spacing: 14) {
+                        DomChatSettingsGroup {
+                            DomChatSettingItem(title: "Characters") { DomChatGlassSwitch(isOn: $exportOptions.includeAssistants) }
+                            DomChatSettingItem(title: "Chats & Messages") { DomChatGlassSwitch(isOn: $exportOptions.includeConversations) }
+                            DomChatSettingItem(title: "Presets & Providers") { DomChatGlassSwitch(isOn: $exportOptions.includePresets) }
+                            DomChatSettingItem(title: "Lorebooks & World Info") { DomChatGlassSwitch(isOn: $exportOptions.includeLorebooks) }
+                            DomChatSettingItem(title: "App Settings & Personas") { DomChatGlassSwitch(isOn: $exportOptions.includeSettings) }
+                            DomChatSettingItem(title: "API Keys (Sensitive)", showDivider: false) { DomChatGlassSwitch(isOn: $exportOptions.includeApiKeys) }
+                        }
+                    }
+                    .padding(16)
+                }
                 Button {
+                    showCustomExportSheet = false
                     Task { await runExport() }
                 } label: {
-                    if isExporting {
-                        ProgressView()
-                    } else {
-                        Label("Generate Backup Archive", systemImage: "square.and.arrow.up")
-                    }
+                    Text("Export Selected")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.black)
+                        .frame(maxWidth: .infinity, height: 46)
+                        .background(Color.white, in: Capsule())
                 }
-                .disabled(isExporting)
-
-                if let exportedZipURL {
-                    ShareLink(item: exportedZipURL) {
-                        Label("Share DomChat_Backup.zip", systemImage: "arrow.up.doc")
-                    }
-                }
+                .buttonStyle(.plain)
+                .padding(16)
             }
-
-            Section("Storage Breakdown (`SettingChatStorage`)") {
-                LabeledContent("Total Used", value: ByteCountFormatter.string(fromByteCount: storage.totalBytes, countStyle: .file))
-                LabeledContent("Chat Database", value: ByteCountFormatter.string(fromByteCount: storage.databaseBytes, countStyle: .file))
-                LabeledContent("Avatars", value: ByteCountFormatter.string(fromByteCount: storage.avatarsBytes, countStyle: .file))
-                LabeledContent("Wallpapers", value: ByteCountFormatter.string(fromByteCount: storage.wallpapersBytes, countStyle: .file))
-                LabeledContent("Imagine Gallery", value: ByteCountFormatter.string(fromByteCount: storage.galleryBytes, countStyle: .file))
-                Button("Clear Temporary Attachment Cache", role: .destructive) {
-                    backupImporter.clearCachedMedia()
-                    storage = backupImporter.computeStorageBreakdown()
-                }
-            }
-
-            if let errorMessage {
-                Section("Error") {
-                    Text(errorMessage).foregroundStyle(.red)
-                }
-            }
-        }
-        .navigationTitle("Data, Backup & Storage")
-        .onAppear {
-            storage = backupImporter.computeStorageBreakdown()
+            .background(Color.black.ignoresSafeArea())
+            .presentationDetents([.fraction(0.68), .large])
+            .presentationDragIndicator(.hidden)
         }
         .fileImporter(
             isPresented: $showPicker,
@@ -430,12 +588,17 @@ public struct BackupImportView: View {
                     report = try await backupImporter.importAndroidBackupZip(data: data)
                     storage = backupImporter.computeStorageBreakdown()
                     haptics.perform(.success, enabled: hapticsEnabled)
+                    DomChatToastCenter.shared.show("Backup restored successfully", style: .success)
                 } catch {
                     errorMessage = error.localizedDescription
                     haptics.perform(.error, enabled: hapticsEnabled)
                 }
             }
         }
+    }
+
+    private func fmt(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
     private func runExport() async {
@@ -448,6 +611,7 @@ public struct BackupImportView: View {
             try zipData.write(to: tmp, options: .atomic)
             exportedZipURL = tmp
             haptics.perform(.success, enabled: hapticsEnabled)
+            DomChatToastCenter.shared.show("Generated DomChat_Backup.zip", style: .success)
         } catch {
             errorMessage = error.localizedDescription
         }

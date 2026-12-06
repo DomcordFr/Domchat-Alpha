@@ -9,15 +9,23 @@ import DomChatDesignSystem
 public enum AppScreenRoute: Hashable, Sendable {
     case settings
     case displaySettings
+    case fontsSettings
     case chatsSettings
+    case allChats
     case contextBudget
     case rpOptimizations
     case promptInjections
     case providersSettings
+    case defaultModels
     case presetsSettings
     case lorebooks
+    case lorebookDetail(UUID)
+    case personas
     case assistantsAndPersonas
+    case localCharacterHub
     case characterHub
+    case assistantDetail(UUID)
+    case assistantMemory(UUID)
     case ttsSettings
     case stats
     case imagine
@@ -48,186 +56,268 @@ public struct DomChatRootView: View {
     }
 
     public var body: some View {
-        NavigationStack(path: $navPath) {
-            ZStack(alignment: .leading) {
-                ChatScreen(
-                    settingsStore: container.settingsStore,
-                    chatService: container.chatService,
-                    speechSynthesizer: container.speechSynthesizer,
-                    keychain: container.keychain,
-                    haptics: container.haptics,
-                    palette: palette,
-                    onOpenDrawer: {
-                        withAnimation(.spring(duration: 0.34, bounce: 0.14)) {
-                            isDrawerOpen = true
-                        }
-                    },
-                    onOpenPresets: {
-                        navPath.append(.presetsSettings)
-                    },
-                    onOpenAssistantPicker: {
-                        showAssistantPicker = true
-                    }
-                )
+        ZStack {
+            NavigationStack(path: $navPath) {
+                ZStack(alignment: .leading) {
+                    ChatScreen(
+                        settingsStore: container.settingsStore,
+                        chatService: container.chatService,
+                        speechSynthesizer: container.speechSynthesizer,
+                        keychain: container.keychain,
+                        haptics: container.haptics,
+                        palette: palette,
+                        onOpenDrawer: {
+                            DomChatKeyboard.dismiss()
+                            withAnimation(.spring(duration: 0.34, bounce: 0.14)) {
+                                isDrawerOpen = true
+                            }
+                        },
+                        onOpenPresets: {
+                            DomChatKeyboard.dismiss()
+                            navPath.append(.presetsSettings)
+                        },
+                        onOpenAssistantPicker: {
+                            DomChatKeyboard.dismiss()
+                            showAssistantPicker = true
+                        },
+                        onOpenPersonas: { navPath.append(.personas) },
+                        onOpenLorebook: { id in navPath.append(.lorebookDetail(id)) },
+                        onOpenMemory: { aid in navPath.append(.assistantMemory(aid)) },
+                        onEditAssistant: { aid in navPath.append(.assistantDetail(aid)) },
+                        onOpenContextBudget: { navPath.append(.contextBudget) }
+                    )
 
-                if !isDrawerOpen {
-                    Color.clear
-                        .frame(width: 24)
-                        .frame(maxHeight: .infinity)
-                        .contentShape(Rectangle())
-                        .gesture(
-                            DragGesture(minimumDistance: 16, coordinateSpace: .local)
+                    if !isDrawerOpen {
+                        Color.clear
+                            .frame(width: 24)
+                            .frame(maxHeight: .infinity)
+                            .contentShape(Rectangle())
+                            .gesture(
+                                DragGesture(minimumDistance: 16, coordinateSpace: .local)
+                                    .onEnded { value in
+                                        if value.translation.width > 50 {
+                                            DomChatKeyboard.dismiss()
+                                            withAnimation(.spring(duration: 0.32, bounce: 0.14)) {
+                                                isDrawerOpen = true
+                                            }
+                                        }
+                                    }
+                            )
+                    }
+
+                    if isDrawerOpen {
+                        Color.black.opacity(0.55)
+                            .ignoresSafeArea()
+                            .onTapGesture {
+                                DomChatKeyboard.dismiss()
+                                withAnimation(.spring(duration: 0.28, bounce: 0)) {
+                                    isDrawerOpen = false
+                                }
+                            }
+
+                        SideDrawerView(
+                            settingsStore: container.settingsStore,
+                            chatService: container.chatService,
+                            haptics: container.haptics,
+                            palette: palette,
+                            onNavigate: { dest in
+                                DomChatKeyboard.dismiss()
+                                withAnimation(.spring(duration: 0.28, bounce: 0)) {
+                                    isDrawerOpen = false
+                                }
+                                switch dest {
+                                case .home:
+                                    Task {
+                                        _ = await container.chatService.createNewConversation(
+                                            assistantId: DomChatDefaults.defaultAssistantID
+                                        )
+                                    }
+                                case .imagine:
+                                    navPath.append(.imagine)
+                                case .stats:
+                                    navPath.append(.stats)
+                                case .janitorHub:
+                                    navPath.append(.characterHub)
+                                case .characterHub:
+                                    navPath.append(.localCharacterHub)
+                                case .characters:
+                                    navPath.append(.localCharacterHub)
+                                case .settings:
+                                    navPath.append(.settings)
+                                }
+                            },
+                            onOpenAssistantPicker: {
+                                DomChatKeyboard.dismiss()
+                                showAssistantPicker = true
+                            },
+                            onClose: {
+                                DomChatKeyboard.dismiss()
+                                withAnimation(.spring(duration: 0.28, bounce: 0)) {
+                                    isDrawerOpen = false
+                                }
+                            }
+                        )
+                        .frame(width: 320)
+                        .simultaneousGesture(
+                            DragGesture(minimumDistance: 24, coordinateSpace: .local)
                                 .onEnded { value in
-                                    if value.translation.width > 50 {
-                                        withAnimation(.spring(duration: 0.32, bounce: 0.14)) {
-                                            isDrawerOpen = true
+                                    if value.translation.width < -55 {
+                                        DomChatKeyboard.dismiss()
+                                        withAnimation(.spring(duration: 0.28, bounce: 0)) {
+                                            isDrawerOpen = false
                                         }
                                     }
                                 }
                         )
+                        .transition(.move(edge: .leading))
+                    }
                 }
-
-                if isDrawerOpen {
-                    Color.black.opacity(0.45)
-                        .ignoresSafeArea()
-                        .onTapGesture {
-                            withAnimation(.spring(duration: 0.28, bounce: 0)) {
-                                isDrawerOpen = false
-                            }
-                        }
-
-                    SideDrawerView(
-                        settingsStore: container.settingsStore,
-                        chatService: container.chatService,
-                        haptics: container.haptics,
-                        palette: palette,
-                        onNavigate: { dest in
-                            withAnimation(.spring(duration: 0.28, bounce: 0)) {
-                                isDrawerOpen = false
-                            }
-                            switch dest {
-                            case .home:
-                                Task {
-                                    _ = await container.chatService.createNewConversation(
-                                        assistantId: DomChatDefaults.defaultAssistantID
-                                    )
-                                }
-                            case .imagine:
-                                navPath.append(.imagine)
-                            case .stats:
-                                navPath.append(.stats)
-                            case .characters:
-                                navPath.append(.assistantsAndPersonas)
-                            case .settings:
-                                navPath.append(.settings)
-                            }
-                        },
-                        onOpenAssistantPicker: {
-                            showAssistantPicker = true
-                        },
-                        onClose: {
-                            withAnimation(.spring(duration: 0.28, bounce: 0)) {
-                                isDrawerOpen = false
-                            }
-                        }
-                    )
-                    .frame(width: 310)
-                    .simultaneousGesture(
-                        DragGesture(minimumDistance: 24, coordinateSpace: .local)
-                            .onEnded { value in
-                                if value.translation.width < -55 {
-                                    withAnimation(.spring(duration: 0.28, bounce: 0)) {
-                                        isDrawerOpen = false
+                .navigationDestination(for: AppScreenRoute.self) { route in
+                    switch route {
+                    case .settings:
+                        SettingsHubView(
+                            settingsStore: container.settingsStore,
+                            keychain: container.keychain,
+                            haptics: container.haptics,
+                            onSelectRoute: { navPath.append($0) }
+                        )
+                    case .displaySettings:
+                        DisplaySettingsView(settingsStore: container.settingsStore, haptics: container.haptics)
+                    case .fontsSettings:
+                        FontsAndTypographyView(settingsStore: container.settingsStore, haptics: container.haptics)
+                    case .chatsSettings:
+                        ChatsSettingsView(settingsStore: container.settingsStore, haptics: container.haptics)
+                    case .allChats:
+                        AllChatsHistoryView(
+                            settingsStore: container.settingsStore,
+                            chatService: container.chatService,
+                            haptics: container.haptics,
+                            onOpenChat: { navPath.removeAll() }
+                        )
+                    case .contextBudget:
+                        ContextBudgetSettingsView(settingsStore: container.settingsStore)
+                    case .rpOptimizations:
+                        RpOptimizationsSettingsView(settingsStore: container.settingsStore)
+                    case .promptInjections, .presetsSettings:
+                        PresetsSettingsView(
+                            settingsStore: container.settingsStore,
+                            presetCodec: container.presetCodec,
+                            regexCodec: container.regexCodec,
+                            haptics: container.haptics
+                        )
+                    case .providersSettings:
+                        ProvidersSettingsView(
+                            settingsStore: container.settingsStore,
+                            aiClient: container.aiClient,
+                            keychain: container.keychain,
+                            speechSynthesizer: container.speechSynthesizer,
+                            haptics: container.haptics
+                        )
+                    case .defaultModels:
+                        DefaultModelsSettingsView(settingsStore: container.settingsStore, haptics: container.haptics)
+                    case .lorebooks:
+                        LorebooksView(
+                            settingsStore: container.settingsStore,
+                            lorebookCodec: container.lorebookCodec,
+                            haptics: container.haptics
+                        )
+                    case .lorebookDetail(let id):
+                        LorebooksView(
+                            settingsStore: container.settingsStore,
+                            lorebookCodec: container.lorebookCodec,
+                            haptics: container.haptics,
+                            initialLorebookId: id
+                        )
+                    case .personas:
+                        PersonasSettingsView(settingsStore: container.settingsStore, haptics: container.haptics)
+                    case .assistantsAndPersonas, .localCharacterHub:
+                        LocalCharacterHubView(
+                            settingsStore: container.settingsStore,
+                            chatService: container.chatService,
+                            cardCodec: container.characterCardCodec,
+                            haptics: container.haptics,
+                            onSelectAssistantEdit: { aid in navPath.append(.assistantDetail(aid)) },
+                            onStartChat: { navPath.removeAll() }
+                        )
+                    case .characterHub:
+                        CharacterHubView(
+                            hubClient: container.characterHub,
+                            settingsStore: container.settingsStore,
+                            chatService: container.chatService,
+                            haptics: container.haptics,
+                            onImportedAndStartChat: { navPath.removeAll() }
+                        )
+                    case .assistantDetail(let aid):
+                        if let assistant = container.settingsStore.assistants.first(where: { $0.id == aid }) {
+                            CharacterDetailEditorView(
+                                assistant: Binding(
+                                    get: { container.settingsStore.assistants.first(where: { $0.id == aid }) ?? assistant },
+                                    set: { updated in
+                                        if let i = container.settingsStore.assistants.firstIndex(where: { $0.id == aid }) {
+                                            container.settingsStore.assistants[i] = updated
+                                        }
+                                    }
+                                ),
+                                settingsStore: container.settingsStore,
+                                cardCodec: container.characterCardCodec,
+                                memoryManager: container.memoryManager,
+                                onStartChat: {
+                                    Task {
+                                        _ = await container.chatService.createNewConversation(assistantId: aid)
+                                        navPath.removeAll()
                                     }
                                 }
-                            }
-                    )
-                    .transition(.move(edge: .leading))
+                            )
+                        }
+                    case .assistantMemory(let aid):
+                        if let assistant = container.settingsStore.assistants.first(where: { $0.id == aid }) {
+                            MemorySettingsView(
+                                assistant: assistant,
+                                memoryManager: container.memoryManager,
+                                onToggleMemory: { val in
+                                    if let i = container.settingsStore.assistants.firstIndex(where: { $0.id == aid }) {
+                                        container.settingsStore.assistants[i].enableMemory = val
+                                    }
+                                },
+                                onSelectMemoryMode: { mode in
+                                    if let i = container.settingsStore.assistants.firstIndex(where: { $0.id == aid }) {
+                                        container.settingsStore.assistants[i].memoryMode = mode
+                                    }
+                                }
+                            )
+                        }
+                    case .ttsSettings:
+                        TTSSettingsView(
+                            settingsStore: container.settingsStore,
+                            keychain: container.keychain,
+                            speechSynthesizer: container.speechSynthesizer
+                        )
+                    case .stats:
+                        StatsDashboardView(statsProvider: container.statsProvider, display: display)
+                    case .imagine:
+                        ImagineGalleryView(
+                            settingsStore: container.settingsStore,
+                            keychain: container.keychain,
+                            imageGenerator: container.imageGenerator,
+                            haptics: container.haptics
+                        )
+                    case .backup:
+                        BackupImportView(
+                            backupImporter: container.backupImporter,
+                            settingsStore: container.settingsStore,
+                            haptics: container.haptics,
+                            hapticsEnabled: display.enableUIHaptics
+                        )
+                    case .about:
+                        AboutSettingsView(
+                            settingsStore: container.settingsStore,
+                            onReplayOnboarding: { showOnboarding = true }
+                        )
+                    }
                 }
             }
-            .navigationDestination(for: AppScreenRoute.self) { route in
-                switch route {
-                case .settings:
-                    SettingsHubView(
-                        settingsStore: container.settingsStore,
-                        haptics: container.haptics,
-                        onSelectRoute: { navPath.append($0) }
-                    )
-                case .displaySettings:
-                    DisplaySettingsView(settingsStore: container.settingsStore, haptics: container.haptics)
-                case .chatsSettings:
-                    ChatsSettingsView(settingsStore: container.settingsStore, haptics: container.haptics)
-                case .contextBudget:
-                    ContextBudgetSettingsView(settingsStore: container.settingsStore)
-                case .rpOptimizations:
-                    RpOptimizationsSettingsView(settingsStore: container.settingsStore)
-                case .promptInjections:
-                    PromptInjectionsSettingsView(settingsStore: container.settingsStore)
-                case .providersSettings:
-                    ProvidersSettingsView(
-                        settingsStore: container.settingsStore,
-                        aiClient: container.aiClient,
-                        keychain: container.keychain,
-                        haptics: container.haptics
-                    )
-                case .presetsSettings:
-                    PresetsSettingsView(
-                        settingsStore: container.settingsStore,
-                        presetCodec: container.presetCodec,
-                        regexCodec: container.regexCodec,
-                        haptics: container.haptics
-                    )
-                case .lorebooks:
-                    LorebooksView(
-                        settingsStore: container.settingsStore,
-                        lorebookCodec: container.lorebookCodec,
-                        haptics: container.haptics
-                    )
-                case .assistantsAndPersonas:
-                    AssistantsAndPersonasView(
-                        settingsStore: container.settingsStore,
-                        chatService: container.chatService,
-                        cardCodec: container.characterCardCodec,
-                        memoryManager: container.memoryManager,
-                        haptics: container.haptics,
-                        onOpenHub: { navPath.append(.characterHub) }
-                    )
-                case .characterHub:
-                    CharacterHubView(
-                        hubClient: container.characterHub,
-                        settingsStore: container.settingsStore,
-                        chatService: container.chatService,
-                        haptics: container.haptics,
-                        onImportedAndStartChat: { navPath.removeAll() }
-                    )
-                case .ttsSettings:
-                    TTSSettingsView(
-                        settingsStore: container.settingsStore,
-                        keychain: container.keychain,
-                        speechSynthesizer: container.speechSynthesizer
-                    )
-                case .stats:
-                    StatsDashboardView(statsProvider: container.statsProvider, display: display)
-                case .imagine:
-                    ImagineGalleryView(
-                        settingsStore: container.settingsStore,
-                        keychain: container.keychain,
-                        imageGenerator: container.imageGenerator,
-                        haptics: container.haptics
-                    )
-                case .backup:
-                    BackupImportView(
-                        backupImporter: container.backupImporter,
-                        haptics: container.haptics,
-                        hapticsEnabled: display.enableUIHaptics
-                    )
-                case .about:
-                    AboutSettingsView(
-                        settingsStore: container.settingsStore,
-                        onReplayOnboarding: { showOnboarding = true }
-                    )
-                }
-            }
+
+            DomChatToastOverlay()
         }
         .sheet(isPresented: $showAssistantPicker) {
             AssistantPickerSheet(
@@ -236,8 +326,8 @@ public struct DomChatRootView: View {
                 haptics: container.haptics,
                 onDismiss: { showAssistantPicker = false }
             )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            .presentationDetents([.fraction(0.58), .large])
+            .presentationDragIndicator(.hidden)
         }
         .fullScreenCover(isPresented: $showOnboarding) {
             OnboardingView(
@@ -259,119 +349,171 @@ public struct DomChatRootView: View {
     }
 }
 
-// MARK: - Styled Liquid Glass / Frosted / OLED Settings Hub
+// MARK: - Searchable OLED Settings Hub (`SettingPage.kt`, Exact 5 Categories, Spec §8.1)
 
 public struct SettingsHubView: View {
     private let settingsStore: any SettingsStoring
+    private let keychain: (any KeychainStoring)?
     private let haptics: any HapticPerforming
     private let onSelectRoute: (AppScreenRoute) -> Void
 
+    @State private var searchQuery = ""
+
     public init(
         settingsStore: any SettingsStoring,
+        keychain: (any KeychainStoring)? = nil,
         haptics: any HapticPerforming,
         onSelectRoute: @escaping (AppScreenRoute) -> Void
     ) {
         self.settingsStore = settingsStore
+        self.keychain = keychain
         self.haptics = haptics
         self.onSelectRoute = onSelectRoute
     }
 
     private var display: DisplaySetting { settingsStore.displaySetting }
-    private var palette: DomChatThemePalette {
-        DomChatThemePalette.resolve(id: display.themeId, dark: display.colorScheme != .light, isOled: display.uiSurfaceTier == .oled)
+
+    private var needsProviderWarning: Bool {
+        let enabledProviders = settingsStore.providers.filter { $0.enabled && !$0.models.isEmpty }
+        if enabledProviders.isEmpty { return true }
+        guard let keychain else { return false }
+        let anyKey = enabledProviders.contains { !(keychain.loadSecret(forKey: "provider.\($0.id.uuidString)") ?? "").isEmpty }
+        return !anyKey
+    }
+
+    private func matches(_ title: String, _ subtitle: String) -> Bool {
+        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return true }
+        return title.lowercased().contains(q) || subtitle.lowercased().contains(q)
     }
 
     public var body: some View {
-        ScrollView {
+        DomChatOneUIScaffold(title: "Settings", bottomChinHeight: 72) {
             VStack(spacing: 16) {
-                groupCard(title: "Appearance & Chat") {
-                    settingsRow(icon: "sparkles.rectangle.stack", tint: .cyan, title: "Display, Liquid Glass & Themes", subtitle: "\(display.uiSurfaceTier.displayName) · \(display.themeId.displayName)", route: .displaySettings)
-                    Divider().opacity(0.14)
-                    settingsRow(icon: "bubble.left.and.bubble.right.fill", tint: .blue, title: "Chat Layout & Behavior", subtitle: "\(display.chatMessageStyle.displayName) · Auto-Title", route: .chatsSettings)
-                    Divider().opacity(0.14)
-                    settingsRow(icon: "gauge.with.needle.fill", tint: .orange, title: "Context Budget & Pruning", subtitle: "\(display.contextBudgetConfig.maxContextTokens / 1000)k window", route: .contextBudget)
+                DomChatSearchBar(text: $searchQuery, placeholder: "Search settings, models, personas...")
+                    .padding(.horizontal, 16)
+
+                if needsProviderWarning && searchQuery.isEmpty {
+                    Button {
+                        DomChatKeyboard.dismiss()
+                        onSelectRoute(.providersSettings)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.title3)
+                                .foregroundStyle(Color(rgbHex: 0xFF453A))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Provider Configuration Required")
+                                    .font(.subheadline.weight(.bold))
+                                    .foregroundStyle(.white)
+                                Text("Tap here to configure an API key or preset (NanoGPT, OpenRouter, etc.).")
+                                    .font(.caption)
+                                    .foregroundStyle(.white.opacity(0.75))
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.white.opacity(0.6))
+                        }
+                        .padding(14)
+                        .background(Color(rgbHex: 0xFF453A).opacity(0.16), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color(rgbHex: 0xFF453A).opacity(0.45), lineWidth: 0.8))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 16)
                 }
 
-                groupCard(title: "Roleplay Engine") {
-                    settingsRow(icon: "slider.horizontal.3", tint: .purple, title: "Prompt Presets & Regex Scripts", subtitle: "\(settingsStore.chatPresets.count) presets · \(settingsStore.globalRegexes.count) global regex", route: .presetsSettings)
-                    Divider().opacity(0.14)
-                    settingsRow(icon: "text.insert", tint: .indigo, title: "Global Prompt Injections", subtitle: "\(settingsStore.globalPromptInjections.count) depth injections", route: .promptInjections)
-                    Divider().opacity(0.14)
-                    settingsRow(icon: "book.closed.fill", tint: .mint, title: "Lorebooks & World Info", subtitle: "\(settingsStore.lorebooks.count) lorebooks", route: .lorebooks)
-                    Divider().opacity(0.14)
-                    settingsRow(icon: "theatermasks.fill", tint: .pink, title: "RP Optimizations & Styling", subtitle: "Prefill, Continue, Impersonate & highlight rules", route: .rpOptimizations)
+                // 1. Roleplay & Characters
+                DomChatSettingsGroup(title: "Roleplay & Characters", cornerRadius: 24) {
+                    if matches("Personas", "player identity") {
+                        navRow(icon: "person.crop.circle.fill", tint: .teal, title: "Personas", subtitle: "\(settingsStore.personas.count) personas", route: .personas)
+                    }
+                    if display.enableJanitorHub && matches("JanitorAI Hub", "browse creators bots") {
+                        navRow(icon: "globe", tint: .indigo, title: "JanitorAI Hub", subtitle: "Browse community bots & creators", route: .characterHub)
+                    }
+                    if matches("Character Hub", "local library cards") {
+                        navRow(icon: "person.2.fill", tint: .blue, title: "Character Hub", subtitle: "\(settingsStore.assistants.filter { !$0.isDeleted }.count) characters", route: .localCharacterHub)
+                    }
+                    if matches("Lorebooks & World Info", "entries") {
+                        navRow(icon: "book.closed.fill", tint: .mint, title: "Lorebooks & World Info", subtitle: "\(settingsStore.lorebooks.count) lorebooks", route: .lorebooks)
+                    }
+                    if matches("Text Styling & Dialogue Rules", "highlight rp") {
+                        navRow(icon: "paintbrush.pointed.fill", tint: .pink, title: "Text Styling & Dialogue Rules", subtitle: "\(display.rpStyleRules.count) rules · Prefill & Prompts", route: .rpOptimizations)
+                    }
+                    if matches("Prompt Injections & Presets", "sillytavern regex") {
+                        navRow(icon: "slider.horizontal.3", tint: .purple, title: "Prompt Injections & Presets", subtitle: "\(settingsStore.chatPresets.count) presets · \(settingsStore.globalRegexes.count) global regex", showDivider: false, route: .presetsSettings)
+                    }
                 }
+                .padding(.horizontal, 16)
 
-                groupCard(title: "Characters, Models & Voice") {
-                    settingsRow(icon: "cpu", tint: .green, title: "AI Providers & Models", subtitle: "\(settingsStore.providers.filter(\.enabled).count) active providers", route: .providersSettings)
-                    Divider().opacity(0.14)
-                    settingsRow(icon: "person.2.fill", tint: .teal, title: "Characters, Cards & Personas", subtitle: "\(settingsStore.assistants.filter { !$0.isDeleted }.count) characters · \(settingsStore.personas.count) personas", route: .assistantsAndPersonas)
-                    Divider().opacity(0.14)
-                    settingsRow(icon: "globe", tint: .indigo, title: "Character Hub (JAI / DataCat)", subtitle: display.enableJanitorHub ? "Enabled" : "Hidden", route: .characterHub)
-                    Divider().opacity(0.14)
-                    settingsRow(icon: "speaker.wave.3.fill", tint: .yellow, title: "Voice & TTS", subtitle: settingsStore.activeTTSProvider()?.name ?? "Apple System Voice", route: .ttsSettings)
+                // 2. Visuals & Atmosphere
+                DomChatSettingsGroup(title: "Visuals & Atmosphere", cornerRadius: 24) {
+                    if matches("Display, Themes & Glass", "oled liquid glass wallpaper") {
+                        navRow(icon: "sparkles.rectangle.stack", tint: .cyan, title: "Display, Themes & Glass", subtitle: "\(display.uiSurfaceTier.displayName) · Optics & Wallpaper", route: .displaySettings)
+                    }
+                    if matches("Fonts & Typography", "ttf size spacing") {
+                        navRow(icon: "textformat.size", tint: .orange, title: "Fonts & Typography", subtitle: display.useSystemFont ? "System Font" : (display.customFontName ?? "Custom Font"), route: .fontsSettings)
+                    }
+                    if matches("Chat Layout & Motion", "interface streaming jumper") {
+                        navRow(icon: "bubble.left.and.bubble.right.fill", tint: .blue, title: "Chat Layout & Motion", subtitle: "\(display.chatMessageStyle.displayName) · Jumper & Streaming", showDivider: false, route: .chatsSettings)
+                    }
                 }
+                .padding(.horizontal, 16)
 
-                groupCard(title: "Data & Info") {
-                    settingsRow(icon: "archivebox.fill", tint: .brown, title: "Backup Import, Export & Storage", subtitle: "Android .zip & iOS portable backup", route: .backup)
-                    Divider().opacity(0.14)
-                    settingsRow(icon: "info.circle.fill", tint: .gray, title: "About DomChat", subtitle: "Version 1.1.0", route: .about)
+                // 3. AI Models & Endpoints
+                DomChatSettingsGroup(title: "AI Models & Endpoints", cornerRadius: 24) {
+                    if matches("Model Providers & API Keys", "nanogpt openrouter tts") {
+                        navRow(icon: "cpu", tint: .green, title: "Model Providers & API Keys", subtitle: "\(settingsStore.providers.filter(\.enabled).count) active · NanoGPT & 62 presets · TTS", route: .providersSettings)
+                    }
+                    if matches("Default Models & Catalog", "title summarizer ocr voice") {
+                        navRow(icon: "dial.high.fill", tint: .yellow, title: "Default Models & Catalog", subtitle: settingsStore.activeModel()?.model.displayName ?? "Assign role models", route: .defaultModels)
+                    }
+                    if matches("Context & Token Budget", "window compaction") {
+                        navRow(icon: "gauge.with.needle.fill", tint: .orange, title: "Context & Token Budget", subtitle: "\(display.contextBudgetConfig.maxContextTokens / 1000)k window · Compaction", showDivider: false, route: .contextBudget)
+                    }
                 }
+                .padding(.horizontal, 16)
+
+                // 4. Data & Storage
+                DomChatSettingsGroup(title: "Data & Storage", cornerRadius: 24) {
+                    if matches("All Chats & History", "search import batch") {
+                        navRow(icon: "tray.full.fill", tint: .blue, title: "All Chats & History", subtitle: "Browse, search, pin & export conversations", route: .allChats)
+                    }
+                    if matches("Backup, Restore & Storage", "zip cache resolution") {
+                        navRow(icon: "archivebox.fill", tint: .brown, title: "Backup, Restore & Storage", subtitle: "Portable .zip & storage maintenance", showDivider: false, route: .backup)
+                    }
+                }
+                .padding(.horizontal, 16)
+
+                // 5. System & About
+                DomChatSettingsGroup(title: "System & About", cornerRadius: 24) {
+                    if matches("About Domchat", "version update onboarding") {
+                        navRow(icon: "info.circle.fill", tint: .gray, title: "About Domchat", subtitle: "Version 1.1.0 (36)", showDivider: false, route: .about)
+                    }
+                }
+                .padding(.horizontal, 16)
             }
-            .padding(16)
         }
-        .background(palette.background.ignoresSafeArea())
-        .navigationTitle("Settings")
-        .navigationBarTitleDisplayMode(.large)
     }
 
-    private func groupCard<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(palette.onSurfaceVariant)
-                .padding(.horizontal, 6)
-
-            VStack(spacing: 2) {
-                content()
+    private func navRow(icon: String, tint: Color, title: String, subtitle: String, showDivider: Bool = true, route: AppScreenRoute) -> some View {
+        DomChatSettingItem(
+            icon: icon,
+            iconColor: tint,
+            title: title,
+            subtitle: subtitle,
+            showDivider: showDivider,
+            action: {
+                haptics.perform(.pop, enabled: display.enableUIHaptics)
+                onSelectRoute(route)
             }
-            .padding(12)
-            .adaptiveGlassSurface(in: RoundedRectangle(cornerRadius: DomChatTokens.cardRadius), display: display)
-        }
-    }
-
-    private func settingsRow(icon: String, tint: Color, title: String, subtitle: String, route: AppScreenRoute) -> some View {
-        Button {
-            haptics.perform(.pop, enabled: display.enableUIHaptics)
-            onSelectRoute(route)
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 34, height: 34)
-                    .background(tint.gradient, in: RoundedRectangle(cornerRadius: 9))
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(palette.onSurface)
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(palette.onSurfaceVariant)
-                        .lineLimit(1)
-                }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(palette.onSurfaceVariant)
-            }
-            .padding(.vertical, 6)
+        ) {
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.white.opacity(0.42))
         }
     }
 }
 
-// MARK: - Assistant Picker Sheet
+// MARK: - Assistant Picker Sheet (`55%` Height, Spec §4.8.B)
 
 private struct AssistantPickerSheet: View {
     let settingsStore: any SettingsStoring
@@ -379,289 +521,448 @@ private struct AssistantPickerSheet: View {
     let haptics: any HapticPerforming
     let onDismiss: () -> Void
 
+    @State private var searchQuery = ""
+
+    private var assistants: [AssistantProfile] {
+        let q = searchQuery.trimmingCharacters(in: .whitespaces).lowercased()
+        let base = settingsStore.assistants.filter { !$0.isDeleted }
+        guard !q.isEmpty else { return base }
+        return base.filter { $0.effectiveDisplayName.lowercased().contains(q) }
+    }
+
     var body: some View {
-        NavigationStack {
-            List {
-                ForEach(settingsStore.assistants.filter { !$0.isDeleted }) { assistant in
-                    let isSelected = chatService.activeConversation.assistantId == assistant.id
-                    Button {
-                        haptics.perform(.pop, enabled: settingsStore.displaySetting.enableUIHaptics)
-                        Task {
-                            _ = await chatService.createNewConversation(assistantId: assistant.id)
-                            onDismiss()
-                        }
-                    } label: {
-                        HStack(spacing: 12) {
-                            DomChatAvatarView(
-                                source: assistant.avatar,
-                                fallbackName: assistant.effectiveDisplayName,
-                                size: 40
-                            )
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(assistant.effectiveDisplayName)
-                                    .font(.headline)
-                                    .foregroundStyle(.primary)
-                                Text(assistant.isDefault ? "Default Generic Assistant" : (assistant.creator ?? "Custom Character"))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+        VStack(spacing: 0) {
+            DomChatSheetHeader(title: "Choose Character", subtitle: "\(assistants.count) characters", onClose: onDismiss)
+            DomChatSearchBar(text: $searchQuery, placeholder: "Search characters...")
+                .padding(16)
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(assistants) { assistant in
+                        let isSelected = chatService.activeConversation.assistantId == assistant.id
+                        Button {
+                            DomChatKeyboard.dismiss()
+                            haptics.perform(.pop, enabled: settingsStore.displaySetting.enableUIHaptics)
+                            Task {
+                                _ = await chatService.createNewConversation(assistantId: assistant.id)
+                                onDismiss()
                             }
-                            Spacer()
-                            if isSelected {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundStyle(.tint)
+                        } label: {
+                            HStack(spacing: 12) {
+                                DomChatAvatarView(source: assistant.avatar, fallbackName: assistant.effectiveDisplayName, size: 42)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(assistant.effectiveDisplayName).font(.subheadline.weight(.bold)).foregroundStyle(.white)
+                                    Text(assistant.isDefault ? "Default Generic Assistant" : (assistant.creator ?? "Custom Character"))
+                                        .font(.caption)
+                                        .foregroundStyle(.white.opacity(0.58))
+                                }
+                                Spacer()
+                                if isSelected {
+                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(rgbHex: 0x34D399))
+                                }
                             }
+                            .padding(12)
+                            .background(Color.black, in: RoundedRectangle(cornerRadius: 16))
+                            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(isSelected ? DomChatTokens.specularBorderGradient : DomChatTokens.specularBorderSubtle, lineWidth: isSelected ? 1.0 : 0.5))
                         }
+                        .buttonStyle(.plain)
                     }
                 }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
             }
-            .navigationTitle("Choose Character")
-            .navigationBarTitleDisplayMode(.inline)
+            .domChatFadeEdges(topHeight: 16, bottomHeight: 72)
         }
+        .background(Color.black.ignoresSafeArea())
     }
 }
 
-// MARK: - Characters & Multi-Persona Manager
+// MARK: - Personas Page & 2-Step Dialog (`SettingPersonaPage`, Spec §8.5)
 
-public struct AssistantsAndPersonasView: View {
+public struct PersonasSettingsView: View {
     private let settingsStore: any SettingsStoring
-    private let chatService: any ChatServiceProtocol
-    private let cardCodec: any CharacterCardCodecProtocol
-    private let memoryManager: any MemoryManaging
     private let haptics: any HapticPerforming
-    private let onOpenHub: () -> Void
 
-    @State private var showNewCharacterSheet = false
-    @State private var showNewPersonaSheet = false
-    @State private var showCardImporter = false
-    @State private var importError: String? = nil
-    @State private var newName = ""
-    @State private var newSystemPrompt = ""
-    @State private var newPersonaName = ""
-    @State private var newPersonaPronouns = ""
-    @State private var newPersonaBio = ""
+    @State private var searchQuery = ""
+    @State private var editingPersona: UserPersona? = nil
 
-    public init(
-        settingsStore: any SettingsStoring,
-        chatService: any ChatServiceProtocol,
-        cardCodec: any CharacterCardCodecProtocol,
-        memoryManager: any MemoryManaging,
-        haptics: any HapticPerforming,
-        onOpenHub: @escaping () -> Void
-    ) {
+    public init(settingsStore: any SettingsStoring, haptics: any HapticPerforming) {
         self.settingsStore = settingsStore
-        self.chatService = chatService
-        self.cardCodec = cardCodec
-        self.memoryManager = memoryManager
         self.haptics = haptics
-        self.onOpenHub = onOpenHub
+    }
+
+    private var filtered: [UserPersona] {
+        let q = searchQuery.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !q.isEmpty else { return settingsStore.personas }
+        return settingsStore.personas.filter { $0.name.lowercased().contains(q) || $0.description.lowercased().contains(q) }
     }
 
     public var body: some View {
-        List {
-            if let importError {
-                Section {
-                    Label(importError, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.red)
+        DomChatOneUIScaffold(
+            title: "Personas",
+            trailing: {
+                Button {
+                    editingPersona = UserPersona(name: "", pronouns: "", description: "")
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.black)
+                        .frame(width: 36, height: 36)
+                        .background(Color.white, in: Circle())
                 }
+                .buttonStyle(.plain)
             }
+        ) {
+            VStack(spacing: 12) {
+                DomChatSearchBar(text: $searchQuery, placeholder: "Search personas...")
+                    .padding(.horizontal, 16)
 
-            Section("User Personas (\(settingsStore.personas.count))") {
-                ForEach(settingsStore.personas) { persona in
-                    let active = (settingsStore.displaySetting.activePersonaId ?? settingsStore.personas.first?.id) == persona.id
-                    NavigationLink {
-                        Form {
-                            Section("Persona Details") {
-                                TextField("Name", text: personaFieldBinding(id: persona.id, fallback: persona, keyPath: \.name))
-                                TextField("Pronouns (e.g. they/them)", text: personaFieldBinding(id: persona.id, fallback: persona, keyPath: \.pronouns))
-                                TextField("Bio / Description", text: personaFieldBinding(id: persona.id, fallback: persona, keyPath: \.description), axis: .vertical)
-                                    .lineLimit(3...8)
-                            }
-                            if !settingsStore.lorebooks.isEmpty {
-                                Section("Persona Lorebooks") {
-                                    ForEach(settingsStore.lorebooks) { lb in
-                                        Toggle(lb.name, isOn: Binding(
-                                            get: { settingsStore.personas.first(where: { $0.id == persona.id })?.enabledLorebookIds.contains(lb.id.uuidString) ?? false },
-                                            set: { on in
-                                                if let pi = settingsStore.personas.firstIndex(where: { $0.id == persona.id }) {
-                                                    if on { settingsStore.personas[pi].enabledLorebookIds.insert(lb.id.uuidString) }
-                                                    else { settingsStore.personas[pi].enabledLorebookIds.remove(lb.id.uuidString) }
-                                                }
-                                            }
-                                        ))
+                ForEach(filtered) { p in
+                    let active = (settingsStore.displaySetting.activePersonaId ?? settingsStore.personas.first?.id) == p.id
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 12) {
+                            DomChatAvatarView(source: p.avatar, fallbackName: p.name, size: 46)
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(p.name).font(.headline).foregroundStyle(.white)
+                                    if !p.pronouns.isEmpty {
+                                        Text(p.pronouns).font(.caption).foregroundStyle(.white.opacity(0.55))
+                                    }
+                                    if active {
+                                        Text("ACTIVE")
+                                            .font(.system(size: 9.5, weight: .bold))
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 3)
+                                            .background(Color(rgbHex: 0x34D399).opacity(0.20), in: RoundedRectangle(cornerRadius: 8))
                                     }
                                 }
-                            }
-                            Section {
-                                Button("Set as Active Persona") {
-                                    settingsStore.updateDisplaySetting { $0.activePersonaId = persona.id }
+                                if !p.description.isEmpty {
+                                    Text(p.description).font(.caption).foregroundStyle(.white.opacity(0.68)).lineLimit(2)
                                 }
-                            }
-                        }
-                        .navigationTitle(persona.name)
-                    } label: {
-                        HStack(spacing: 10) {
-                            DomChatAvatarView(source: persona.avatar, fallbackName: persona.name, size: 34)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(persona.name).font(.subheadline.weight(.semibold))
-                                Text(persona.pronouns.isEmpty ? "Tap to edit" : persona.pronouns)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
                             }
                             Spacer()
-                            if active {
-                                Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint)
-                            }
                         }
-                    }
-                }
-                .onDelete { offsets in
-                    guard settingsStore.personas.count > 1 else { return }
-                    settingsStore.personas.remove(atOffsets: offsets)
-                }
 
-                Button { showNewPersonaSheet = true } label: {
-                    Label("Add User Persona", systemImage: "person.badge.plus")
-                }
-            }
+                        HStack(spacing: 8) {
+                            Button {
+                                settingsStore.updateDisplaySetting { $0.activePersonaId = p.id }
+                                haptics.perform(.pop, enabled: settingsStore.displaySetting.enableUIHaptics)
+                            } label: {
+                                Label(active ? "Active" : "Use in Chat", systemImage: "checkmark")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(active ? .black : .white)
+                                    .padding(.horizontal, 12)
+                                    .frame(height: 36)
+                                    .background(active ? Color.white : Color.white.opacity(0.10), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
 
-            Section("Character Actions") {
-                Button { showCardImporter = true } label: {
-                    Label("Import Character Card (.png / .json)", systemImage: "square.and.arrow.down")
-                }
-                Button { onOpenHub() } label: {
-                    Label("Browse Character Hub", systemImage: "globe")
-                }
-                Button { showNewCharacterSheet = true } label: {
-                    Label("Create New Character", systemImage: "plus")
-                }
-            }
+                            Button("Edit") {
+                                editingPersona = p
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .frame(height: 36)
+                            .background(Color.white.opacity(0.10), in: Capsule())
+                            .buttonStyle(.plain)
 
-            Section("Characters (\(settingsStore.assistants.filter { !$0.isDeleted }.count))") {
-                ForEach(settingsStore.assistants.filter { !$0.isDeleted }) { assistant in
-                    NavigationLink {
-                        CharacterDetailEditorView(
-                            assistant: Binding(
-                                get: { settingsStore.assistants.first(where: { $0.id == assistant.id }) ?? assistant },
-                                set: { updated in
-                                    if let i = settingsStore.assistants.firstIndex(where: { $0.id == assistant.id }) {
-                                        settingsStore.assistants[i] = updated
-                                    }
+                            Spacer()
+
+                            if settingsStore.personas.count > 1 {
+                                Button(role: .destructive) {
+                                    settingsStore.personas.removeAll { $0.id == p.id }
+                                    haptics.perform(.thud, enabled: settingsStore.displaySetting.enableUIHaptics)
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .font(.caption)
+                                        .foregroundStyle(.red)
+                                        .frame(width: 36, height: 36)
+                                        .background(Color.red.opacity(0.14), in: Circle())
                                 }
-                            ),
-                            settingsStore: settingsStore,
-                            cardCodec: cardCodec,
-                            memoryManager: memoryManager,
-                            onStartChat: {
-                                Task { _ = await chatService.createNewConversation(assistantId: assistant.id) }
-                            }
-                        )
-                    } label: {
-                        HStack(spacing: 12) {
-                            DomChatAvatarView(source: assistant.avatar, fallbackName: assistant.effectiveDisplayName, size: 40)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(assistant.effectiveDisplayName).font(.headline)
-                                Text(assistant.isDefault ? "Default Generic Assistant" : (assistant.creator ?? "Character"))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                .buttonStyle(.plain)
                             }
                         }
                     }
+                    .padding(14)
+                    .background(Color.black, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(active ? DomChatTokens.specularBorderGradient : DomChatTokens.specularBorderSubtle, lineWidth: active ? 1.0 : 0.5))
+                    .padding(.horizontal, 16)
                 }
             }
         }
-        .navigationTitle("Characters & Personas")
-        .fileImporter(
-            isPresented: $showCardImporter,
-            allowedContentTypes: [.png, .json, .data],
-            allowsMultipleSelection: true
-        ) { result in
-            importError = nil
-            do {
-                let urls = try result.get()
-                for url in urls {
-                    let scoped = url.startAccessingSecurityScopedResource()
-                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                    let data = try Data(contentsOf: url)
-                    let parsed = try cardCodec.parseCharacterCard(data: data, fileName: url.lastPathComponent)
-                    if let lb = parsed.embeddedLorebook {
-                        settingsStore.lorebooks.append(lb)
+        .sheet(item: $editingPersona) { persona in
+            PersonaTwoStepDialogSheet(
+                initialPersona: persona,
+                settingsStore: settingsStore,
+                onSave: { updated in
+                    if let idx = settingsStore.personas.firstIndex(where: { $0.id == updated.id }) {
+                        settingsStore.personas[idx] = updated
+                    } else {
+                        settingsStore.personas.append(updated)
+                        settingsStore.updateDisplaySetting { $0.activePersonaId = updated.id }
                     }
-                    for rule in parsed.embeddedRegexes where !settingsStore.globalRegexes.contains(where: { $0.id == rule.id }) {
-                        settingsStore.globalRegexes.append(rule)
-                    }
-                    var profile = parsed.assistant
-                    if let imgData = parsed.avatarImageData,
-                       let savedPath = settingsStore.saveLocalAssetImage(data: imgData, folder: "avatars", fileExtension: "png") {
-                        profile.avatar = .file(path: savedPath)
-                    }
-                    settingsStore.assistants.append(profile)
-                }
-                haptics.perform(.success, enabled: settingsStore.displaySetting.enableUIHaptics)
-            } catch {
-                importError = error.localizedDescription
-                haptics.perform(.error, enabled: settingsStore.displaySetting.enableUIHaptics)
-            }
+                    editingPersona = nil
+                },
+                onCancel: { editingPersona = nil }
+            )
+            .presentationDetents([.fraction(0.80), .large])
+            .presentationDragIndicator(.hidden)
         }
-        .sheet(isPresented: $showNewPersonaSheet) {
-            NavigationStack {
-                Form {
-                    TextField("Persona Name", text: $newPersonaName)
-                    TextField("Pronouns", text: $newPersonaPronouns)
-                    TextField("Persona Bio", text: $newPersonaBio, axis: .vertical).lineLimit(3...6)
-                }
-                .navigationTitle("New Persona")
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showNewPersonaSheet = false } }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Create") {
-                            let clean = newPersonaName.trimmingCharacters(in: .whitespacesAndNewlines)
-                            guard !clean.isEmpty else { return }
-                            let p = UserPersona(name: clean, pronouns: newPersonaPronouns, description: newPersonaBio)
-                            settingsStore.personas.append(p)
-                            settingsStore.updateDisplaySetting { $0.activePersonaId = p.id }
-                            newPersonaName = ""; newPersonaPronouns = ""; newPersonaBio = ""
-                            showNewPersonaSheet = false
-                        }
-                    }
-                }
-            }
-        }
-        .sheet(isPresented: $showNewCharacterSheet) {
-            NavigationStack {
-                Form {
-                    TextField("Character Name", text: $newName)
-                    TextField("System Prompt / Card", text: $newSystemPrompt, axis: .vertical).lineLimit(4...10)
-                }
-                .navigationTitle("New Character")
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showNewCharacterSheet = false } }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Create") {
-                            let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-                            guard !trimmed.isEmpty else { return }
-                            settingsStore.assistants.append(AssistantProfile(name: trimmed, systemPrompt: newSystemPrompt))
-                            newName = ""; newSystemPrompt = ""
-                            showNewCharacterSheet = false
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func personaFieldBinding(id: String, fallback: UserPersona, keyPath: WritableKeyPath<UserPersona, String>) -> Binding<String> {
-        Binding(
-            get: { (settingsStore.personas.first(where: { $0.id == id }) ?? fallback)[keyPath: keyPath] },
-            set: { val in
-                if let i = settingsStore.personas.firstIndex(where: { $0.id == id }) {
-                    settingsStore.personas[i][keyPath: keyPath] = val
-                }
-            }
-        )
     }
 }
 
-// MARK: - Full Character Detail Editor Sub-Pages
+private struct PersonaTwoStepDialogSheet: View {
+    let initialPersona: UserPersona
+    let settingsStore: any SettingsStoring
+    let onSave: (UserPersona) -> Void
+    let onCancel: () -> Void
+
+    @State private var draft: UserPersona
+    @State private var step: Int = 1 // 1=Details, 2=Lorebooks
+    @State private var lorebookSearch = ""
+    @State private var pickedAvatar: PhotosPickerItem? = nil
+
+    init(initialPersona: UserPersona, settingsStore: any SettingsStoring, onSave: @escaping (UserPersona) -> Void, onCancel: @escaping () -> Void) {
+        self.initialPersona = initialPersona
+        self.settingsStore = settingsStore
+        self.onSave = onSave
+        self.onCancel = onCancel
+        self._draft = State(initialValue: initialPersona)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            DomChatSheetHeader(
+                title: step == 1 ? (draft.name.isEmpty ? "New Persona" : draft.name) : "Attach Lorebooks",
+                subtitle: step == 1 ? "Injected as {{user}}" : "Step 2 of 2",
+                onClose: onCancel
+            )
+
+            ScrollView {
+                VStack(spacing: 14) {
+                    if step == 1 {
+                        HStack(spacing: 14) {
+                            DomChatAvatarView(source: draft.avatar, fallbackName: draft.name.isEmpty ? "U" : draft.name, size: 56)
+                            PhotosPicker(selection: $pickedAvatar, matching: .images) {
+                                Text("Pick & Crop Avatar")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(.black)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .background(Color.white, in: Capsule())
+                            }
+                            Spacer()
+                        }
+
+                        DomChatSettingsGroup {
+                            VStack(spacing: 10) {
+                                field("Name", text: $draft.name)
+                                field("Pronouns (e.g. they/them)", text: $draft.pronouns)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Lore / Background (Injected for {{user}})")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.white.opacity(0.65))
+                                    TextField("Persona background...", text: $draft.description, axis: .vertical)
+                                        .lineLimit(4...8)
+                                        .padding(10)
+                                        .foregroundStyle(.white)
+                                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                                }
+                            }
+                            .padding(14)
+
+                            DomChatSettingItem(
+                                icon: "book.closed.fill",
+                                iconColor: .mint,
+                                title: "Attach Lorebooks",
+                                subtitle: "\(draft.enabledLorebookIds.count) attached",
+                                showDivider: false,
+                                action: { withAnimation(.spring(response: 0.30, dampingFraction: 0.85)) { step = 2 } }
+                            ) {
+                                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.white.opacity(0.45))
+                            }
+                        }
+                    } else {
+                        Button("< Back to Details") {
+                            withAnimation(.spring(response: 0.30, dampingFraction: 0.85)) { step = 1 }
+                        }
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        DomChatSearchBar(text: $lorebookSearch, placeholder: "Search lorebooks...")
+
+                        DomChatSettingsGroup {
+                            let q = lorebookSearch.trimmingCharacters(in: .whitespaces).lowercased()
+                            let list = settingsStore.lorebooks.filter { q.isEmpty || $0.name.lowercased().contains(q) }
+                            ForEach(Array(list.enumerated()), id: \.element.id) { idx, lb in
+                                DomChatSettingItem(title: lb.name, subtitle: "\(lb.entries.count) entries", showDivider: idx < list.count - 1) {
+                                    DomChatGlassSwitch(
+                                        isOn: Binding(
+                                            get: { draft.enabledLorebookIds.contains(lb.id.uuidString) },
+                                            set: { on in
+                                                if on { draft.enabledLorebookIds.insert(lb.id.uuidString) }
+                                                else { draft.enabledLorebookIds.remove(lb.id.uuidString) }
+                                            }
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(16)
+            }
+            .domChatFadeEdges(topHeight: 16, bottomHeight: 72)
+
+            HStack(spacing: 12) {
+                Button("Cancel", action: onCancel)
+                    .frame(maxWidth: .infinity, height: 46)
+                    .background(Color.white.opacity(0.10), in: Capsule())
+                    .foregroundStyle(.white)
+                    .buttonStyle(.plain)
+                Button("Save") {
+                    DomChatKeyboard.dismiss()
+                    if draft.name.trimmingCharacters(in: .whitespaces).isEmpty { draft.name = "User" }
+                    onSave(draft)
+                }
+                .frame(maxWidth: .infinity, height: 46)
+                .background(Color.white, in: Capsule())
+                .foregroundStyle(.black)
+                .fontWeight(.bold)
+                .buttonStyle(.plain)
+            }
+            .padding(16)
+        }
+        .background(Color.black.ignoresSafeArea())
+        .domChatKeyboardDoneToolbar()
+        .onChange(of: pickedAvatar) { _, item in
+            guard let item else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self),
+                   let path = settingsStore.saveLocalAssetImage(data: data, folder: "avatars", fileExtension: "png") {
+                    draft.avatar = .file(path: path)
+                }
+            }
+        }
+    }
+
+    private func field(_ label: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.65))
+            TextField(label, text: text)
+                .padding(10)
+                .foregroundStyle(.white)
+                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+        }
+    }
+}
+
+// MARK: - All Chats & History Page (`SettingChatsPage`, Spec §8.10)
+
+public struct AllChatsHistoryView: View {
+    private let settingsStore: any SettingsStoring
+    private let chatService: any ChatServiceProtocol
+    private let haptics: any HapticPerforming
+    private let onOpenChat: () -> Void
+
+    @State private var searchQuery = ""
+    @State private var selectedAssistantFilter: UUID? = nil
+
+    public init(settingsStore: any SettingsStoring, chatService: any ChatServiceProtocol, haptics: any HapticPerforming, onOpenChat: @escaping () -> Void) {
+        self.settingsStore = settingsStore
+        self.chatService = chatService
+        self.haptics = haptics
+        self.onOpenChat = onOpenChat
+    }
+
+    private var filtered: [ConversationSummary] {
+        chatService.conversations.filter { c in
+            let matchChar = selectedAssistantFilter == nil || c.assistantId == selectedAssistantFilter
+            let q = searchQuery.trimmingCharacters(in: .whitespaces).lowercased()
+            let matchQuery = q.isEmpty || c.title.lowercased().contains(q)
+            return matchChar && matchQuery
+        }
+    }
+
+    public var body: some View {
+        DomChatOneUIScaffold(title: "All Chats") {
+            VStack(spacing: 12) {
+                DomChatSearchBar(text: $searchQuery, placeholder: "Search all chats...")
+                    .padding(.horizontal, 16)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        Button("All Characters (\(chatService.conversations.count))") { selectedAssistantFilter = nil }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(selectedAssistantFilter == nil ? .black : .white)
+                            .padding(.horizontal, 12).padding(.vertical, 7)
+                            .background(selectedAssistantFilter == nil ? Color.white : Color.black, in: Capsule())
+                            .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                            .buttonStyle(.plain)
+
+                        ForEach(settingsStore.assistants.filter { !$0.isDeleted }) { a in
+                            let sel = selectedAssistantFilter == a.id
+                            Button(a.effectiveDisplayName) { selectedAssistantFilter = sel ? nil : a.id }
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(sel ? .black : .white.opacity(0.8))
+                                .padding(.horizontal, 12).padding(.vertical, 7)
+                                .background(sel ? Color.white : Color.black, in: Capsule())
+                                .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                                .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+
+                DomChatSettingsGroup(title: "Conversations (\(filtered.count))") {
+                    ForEach(Array(filtered.enumerated()), id: \.element.id) { idx, conv in
+                        DomChatSettingItem(
+                            icon: conv.isPinned ? "pin.fill" : "bubble.left",
+                            iconColor: conv.isPinned ? Color(rgbHex: 0x34D399) : .white.opacity(0.75),
+                            title: conv.title.isEmpty ? "Untitled Chat" : conv.title,
+                            subtitle: conv.updatedAt.formatted(date: .abbreviated, time: .shortened),
+                            showDivider: idx < filtered.count - 1,
+                            action: {
+                                Task {
+                                    await chatService.selectConversation(id: conv.id)
+                                    onOpenChat()
+                                }
+                            }
+                        )
+                        .contextMenu {
+                            Button(conv.isPinned ? "Unpin" : "Pin") {
+                                Task { await chatService.togglePin(id: conv.id) }
+                            }
+                            Button("Delete Chat", role: .destructive) {
+                                Task { await chatService.deleteConversation(id: conv.id) }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+    }
+}
+
+// MARK: - Complete Assistant / Character Detail (`AssistantDetailPage` 7 Roleplay + 4 Advanced, `DomChatMarkdownEditor`, Spec §7)
+
+private enum AssistantSubPage: Hashable, Identifiable {
+    case profile
+    case creatorNotes
+    case personality
+    case scenario
+    case greetings
+    case lorebooks
+    case exampleDialogues
+    case models
+    case contextBudget
+    case uiCustomization
+    case advanced
+    var id: Self { self }
+}
 
 private struct CharacterDetailEditorView: View {
     @Environment(\.dismiss) private var dismiss
@@ -671,178 +972,73 @@ private struct CharacterDetailEditorView: View {
     let memoryManager: any MemoryManaging
     let onStartChat: () -> Void
 
+    @State private var openSubPage: AssistantSubPage? = nil
     @State private var selectedAvatarPhoto: PhotosPickerItem? = nil
-    @State private var selectedWallpaperPhoto: PhotosPickerItem? = nil
-    @State private var newAltGreeting = ""
-    @State private var pngExportURL: URL? = nil
 
     var body: some View {
-        Form {
-            Section {
-                HStack(spacing: 14) {
-                    DomChatAvatarView(source: assistant.avatar, fallbackName: assistant.effectiveDisplayName, size: 58)
-                    VStack(alignment: .leading, spacing: 6) {
-                        PhotosPicker(selection: $selectedAvatarPhoto, matching: .images) {
-                            Label("Change Avatar (auto-square crop)", systemImage: "photo.crop")
-                                .font(.subheadline)
-                        }
-                        Button("Start New Chat with \(assistant.effectiveDisplayName)", action: onStartChat)
-                            .font(.subheadline.weight(.semibold))
+        DomChatOneUIScaffold(
+            title: assistant.effectiveDisplayName,
+            trailing: {
+                if let json = try? cardCodec.exportCharacterCardV2JSON(assistant) {
+                    ShareLink(item: json, preview: SharePreview("\(assistant.name)_card_v2.json")) {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 40, height: 40)
+                            .background(Color.black.opacity(0.75), in: Circle())
+                            .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.6))
                     }
                 }
             }
-
-            Section("Roleplay Sub-Pages") {
-                NavigationLink("Core Roleplay Card & Notes") {
-                    Form {
-                        TextField("Internal Name", text: $assistant.name)
-                        TextField("Display Name", text: Binding(get: { assistant.displayName ?? "" }, set: { assistant.displayName = $0.isEmpty ? nil : $0 }))
-                        TextField("In-Chat Name ({{char}})", text: Binding(get: { assistant.chatName ?? "" }, set: { assistant.chatName = $0.isEmpty ? nil : $0 }))
-                        TextField("System Prompt / Description", text: $assistant.systemPrompt, axis: .vertical).lineLimit(5...15)
-                        TextField("Personality", text: Binding(get: { assistant.personality ?? "" }, set: { assistant.personality = $0.isEmpty ? nil : $0 }), axis: .vertical).lineLimit(3...8)
-                        TextField("Scenario", text: Binding(get: { assistant.scenario ?? "" }, set: { assistant.scenario = $0.isEmpty ? nil : $0 }), axis: .vertical).lineLimit(3...8)
-                        TextField("Example Dialogue", text: Binding(get: { assistant.exampleDialogue ?? "" }, set: { assistant.exampleDialogue = $0.isEmpty ? nil : $0 }), axis: .vertical).lineLimit(3...10)
-                        TextField("Creator Notes", text: Binding(get: { assistant.creatorNotes ?? "" }, set: { assistant.creatorNotes = $0.isEmpty ? nil : $0 }), axis: .vertical).lineLimit(2...6)
+        ) {
+            VStack(spacing: 16) {
+                VStack(spacing: 10) {
+                    PhotosPicker(selection: $selectedAvatarPhoto, matching: .images) {
+                        DomChatAvatarView(source: assistant.avatar, fallbackName: assistant.effectiveDisplayName, size: 96)
                     }
-                    .navigationTitle("Core Roleplay")
-                }
-
-                NavigationLink("Greetings & Alternate Openings (\(1 + assistant.alternateGreetings.count))") {
-                    List {
-                        Section("First Greeting") {
-                            TextField("First Greeting", text: $assistant.firstMessage, axis: .vertical).lineLimit(4...12)
-                        }
-                        Section("Alternate Greetings") {
-                            ForEach(Array(assistant.alternateGreetings.enumerated()), id: \.offset) { idx, _ in
-                                HStack {
-                                    TextField(
-                                        "Alt #\(idx + 1)",
-                                        text: Binding(
-                                            get: { idx < assistant.alternateGreetings.count ? assistant.alternateGreetings[idx] : "" },
-                                            set: { val in
-                                                if idx < assistant.alternateGreetings.count {
-                                                    assistant.alternateGreetings[idx] = val
-                                                }
-                                            }
-                                        ),
-                                        axis: .vertical
-                                    )
-                                    .lineLimit(2...8)
-                                    Button(role: .destructive) {
-                                        if idx < assistant.alternateGreetings.count {
-                                            assistant.alternateGreetings.remove(at: idx)
-                                        }
-                                    } label: {
-                                        Image(systemName: "trash").font(.caption)
-                                    }
-                                    .buttonStyle(.borderless)
-                                }
-                            }
-                            HStack {
-                                TextField("New alternate greeting...", text: $newAltGreeting)
-                                Button("Add") {
-                                    let t = newAltGreeting.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    guard !t.isEmpty else { return }
-                                    assistant.alternateGreetings.append(t)
-                                    newAltGreeting = ""
-                                }
-                            }
-                        }
+                    Text("Tap to change avatar").font(.caption2).foregroundStyle(.white.opacity(0.50))
+                    Text(assistant.effectiveDisplayName).font(.system(size: 26, weight: .bold)).foregroundStyle(.white)
+                    if !assistant.systemPrompt.isEmpty {
+                        Text(assistant.systemPrompt).font(.caption).foregroundStyle(.white.opacity(0.60)).lineLimit(2).multilineTextAlignment(.center)
                     }
-                    .navigationTitle("Greetings")
                 }
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20)
 
-                NavigationLink("Memories & Recall") {
-                    MemorySettingsView(
-                        assistant: assistant,
-                        memoryManager: memoryManager,
-                        onToggleMemory: { assistant.enableMemory = $0 },
-                        onSelectMemoryMode: { assistant.memoryMode = $0 }
-                    )
+                // 7 Roleplay Cards (Exact Android Spec §7)
+                DomChatSettingsGroup(title: "Roleplay", cornerRadius: 24) {
+                    detailNavRow("Character Profile", subtitle: "Name, tags, avatar & spontaneous schedule", icon: "person.text.rectangle.fill", tint: .blue) { openSubPage = .profile }
+                    detailNavRow("Creator Notes", subtitle: "Author comments & character bio", icon: "doc.plaintext.fill", tint: .mint) { openSubPage = .creatorNotes }
+                    detailNavRow("Personality & System Prompt", subtitle: "Core definition & instructions", icon: "brain.head.profile", tint: .purple) { openSubPage = .personality }
+                    detailNavRow("Scenario & World Context", subtitle: "Setting & situational framing", icon: "map.fill", tint: .orange) { openSubPage = .scenario }
+                    detailNavRow("Initial Messages", subtitle: "\(1 + assistant.alternateGreetings.count) greeting(s)", icon: "text.bubble.fill", tint: .cyan) { openSubPage = .greetings }
+                    detailNavRow("Lorebooks & World Info", subtitle: "\(assistant.enabledLorebookIds.count) attached", icon: "book.closed.fill", tint: .green) { openSubPage = .lorebooks }
+                    detailNavRow("Example Dialogues", subtitle: "<START> sample exchanges", icon: "quote.bubble.fill", tint: .pink, showDivider: false) { openSubPage = .exampleDialogues }
                 }
+                .padding(.horizontal, 16)
 
-                NavigationLink("Per-Character Theme & Wallpaper") {
-                    Form {
-                        Picker("Theme Override", selection: $assistant.overrideThemeId) {
-                            Text("Inherit Global Theme").tag(ThemePaletteID?.none)
-                            ForEach(ThemePaletteID.allCases) { t in
-                                Text(t.displayName).tag(ThemePaletteID?.some(t))
-                            }
-                        }
-                        PhotosPicker(selection: $selectedWallpaperPhoto, matching: .images) {
-                            Label("Choose Character Wallpaper", systemImage: "photo")
-                        }
-                        if assistant.overrideWallpaperPath != nil {
-                            Button("Clear Character Wallpaper", role: .destructive) {
-                                assistant.overrideWallpaperPath = nil
-                            }
-                        }
-                    }
-                    .navigationTitle("Character Appearance")
+                // 4 Advanced Cards (No Tools/Workspaces on iOS)
+                DomChatSettingsGroup(title: "Advanced", cornerRadius: 24) {
+                    detailNavRow("Models & Samplers", subtitle: "Chat/background model, 7 samplers & reasoning", icon: "cpu", tint: .yellow) { openSubPage = .models }
+                    detailNavRow("Context & Budget", subtitle: "Smart management, summarize & image limits", icon: "gauge.with.needle.fill", tint: .orange) { openSubPage = .contextBudget }
+                    detailNavRow("UI Customization", subtitle: "New chat header, bubbles, jumper & scale", icon: "sparkles.rectangle.stack", tint: .cyan) { openSubPage = .uiCustomization }
+                    detailNavRow("Advanced", subtitle: "Message template, regex scripts & headers", icon: "slider.horizontal.3", tint: .gray, showDivider: false) { openSubPage = .advanced }
                 }
+                .padding(.horizontal, 16)
 
-                NavigationLink("Spontaneous Messages & Samplers") {
-                    Form {
-                        Section("Spontaneous Check-Ins") {
-                            Toggle("Enable Spontaneous Check-Ins", isOn: $assistant.enableSpontaneousMessages)
-                                .onChange(of: assistant.enableSpontaneousMessages) { _, on in
-                                    if on {
-                                        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
-                                    }
-                                }
-                            Stepper("Interval: \(assistant.spontaneousIntervalMinutes) min", value: $assistant.spontaneousIntervalMinutes, in: 5...1440, step: 15)
-                        }
-                        Section("Sampler Overrides") {
-                            Stepper("Max Tokens: \(assistant.maxTokens ?? 0)", value: Binding(get: { assistant.maxTokens ?? 0 }, set: { assistant.maxTokens = $0 == 0 ? nil : $0 }), in: 0...16384, step: 256)
-                        }
-                    }
-                    .navigationTitle("Behavior & Samplers")
-                }
-            }
-
-            if !assistant.isDefault {
-                Section {
+                if !assistant.isDefault {
                     Button("Delete Character", role: .destructive) {
                         assistant.isDeleted = true
                         dismiss()
                     }
-                }
-            }
-
-            if !settingsStore.lorebooks.isEmpty {
-                Section("Attached Lorebooks") {
-                    ForEach(settingsStore.lorebooks) { lb in
-                        Toggle(lb.name, isOn: Binding(
-                            get: { assistant.enabledLorebookIds.contains(lb.id) },
-                            set: { on in
-                                if on { assistant.enabledLorebookIds.insert(lb.id) }
-                                else { assistant.enabledLorebookIds.remove(lb.id) }
-                            }
-                        ))
-                    }
-                }
-            }
-
-            Section("Export V2 Character Card") {
-                if let exported = try? cardCodec.exportCharacterCardV2JSON(assistant) {
-                    ShareLink(item: exported, preview: SharePreview("\(assistant.name)_card_v2.json")) {
-                        Label("Export V2 Card JSON", systemImage: "doc.text")
-                    }
-                }
-                Button {
-                    preparePNGExport()
-                } label: {
-                    Label("Build V2 Character Card (.png)", systemImage: "photo.badge.arrow.down")
-                }
-                if let pngExportURL {
-                    ShareLink(item: pngExportURL) {
-                        Label("Share \(assistant.name).png Card", systemImage: "square.and.arrow.up")
-                    }
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, height: 46)
+                    .background(Color(rgbHex: 0xE53935), in: Capsule())
+                    .padding(.horizontal, 16)
                 }
             }
         }
-        .navigationTitle(assistant.effectiveDisplayName)
-        .navigationBarTitleDisplayMode(.inline)
         .onChange(of: selectedAvatarPhoto) { _, item in
             guard let item else { return }
             Task {
@@ -855,15 +1051,51 @@ private struct CharacterDetailEditorView: View {
                 selectedAvatarPhoto = nil
             }
         }
-        .onChange(of: selectedWallpaperPhoto) { _, item in
-            guard let item else { return }
-            Task {
-                if let data = try? await item.loadTransferable(type: Data.self),
-                   let path = settingsStore.saveLocalAssetImage(data: data, folder: "wallpapers", fileExtension: "jpg") {
-                    assistant.overrideWallpaperPath = path
-                }
-                selectedWallpaperPhoto = nil
-            }
+        .navigationDestination(item: $openSubPage) { page in
+            subPageDestination(page)
+        }
+    }
+
+    @ViewBuilder
+    private func subPageDestination(_ page: AssistantSubPage) -> some View {
+        switch page {
+        case .profile:
+            AssistantProfileSubPage(assistant: $assistant)
+        case .creatorNotes:
+            DomChatMarkdownEditorSubPage(
+                title: "Creator Notes",
+                text: Binding(get: { assistant.creatorNotes ?? "" }, set: { assistant.creatorNotes = $0.isEmpty ? nil : $0 })
+            )
+        case .personality:
+            DomChatMarkdownEditorSubPage(title: "Personality & System Prompt", text: $assistant.systemPrompt)
+        case .scenario:
+            DomChatMarkdownEditorSubPage(
+                title: "Scenario & World Context",
+                text: Binding(get: { assistant.scenario ?? "" }, set: { assistant.scenario = $0.isEmpty ? nil : $0 })
+            )
+        case .greetings:
+            AssistantGreetingsSubPage(assistant: $assistant)
+        case .lorebooks:
+            AssistantLorebooksSubPage(assistant: $assistant, settingsStore: settingsStore)
+        case .exampleDialogues:
+            DomChatMarkdownEditorSubPage(
+                title: "Example Dialogues",
+                text: Binding(get: { assistant.exampleDialogue ?? "" }, set: { assistant.exampleDialogue = $0.isEmpty ? nil : $0 })
+            )
+        case .models:
+            AssistantModelsSubPage(assistant: $assistant, display: settingsStore.displaySetting)
+        case .contextBudget:
+            AssistantContextSubPage(assistant: $assistant, display: settingsStore.displaySetting)
+        case .uiCustomization:
+            AssistantUISubPage(assistant: $assistant, display: settingsStore.displaySetting)
+        case .advanced:
+            AssistantAdvancedSubPage(assistant: $assistant)
+        }
+    }
+
+    private func detailNavRow(_ title: String, subtitle: String, icon: String, tint: Color, showDivider: Bool = true, action: @escaping () -> Void) -> some View {
+        DomChatSettingItem(icon: icon, iconColor: tint, title: title, subtitle: subtitle, showDivider: showDivider, action: action) {
+            Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.42))
         }
     }
 
@@ -876,29 +1108,452 @@ private struct CharacterDetailEditorView: View {
             let scale = targetSide / side
             let drawW = image.size.width * scale
             let drawH = image.size.height * scale
-            let x = (targetSide - drawW) / 2.0
-            let y = (targetSide - drawH) / 2.0
-            image.draw(in: CGRect(x: x, y: y, width: drawW, height: drawH))
+            image.draw(in: CGRect(x: (targetSide - drawW) / 2.0, y: (targetSide - drawH) / 2.0, width: drawW, height: drawH))
         }
         return square.pngData()
     }
+}
 
-    private func preparePNGExport() {
-        let basePNG: Data
-        if case .file(let path) = assistant.avatar, let img = UIImage(contentsOfFile: path), let png = img.pngData() {
-            basePNG = png
-        } else {
-            let renderer = UIGraphicsImageRenderer(size: CGSize(width: 256, height: 256))
-            let img = renderer.image { ctx in
-                UIColor.black.setFill()
-                ctx.fill(CGRect(x: 0, y: 0, width: 256, height: 256))
+// MARK: - Assistant Detail Sub-Pages (Spec §7)
+
+private struct AssistantProfileSubPage: View {
+    @Binding var assistant: AssistantProfile
+    @State private var tagInput = ""
+
+    var body: some View {
+        DomChatOneUIScaffold(title: "Character Profile") {
+            VStack(spacing: 14) {
+                DomChatSettingsGroup(title: "Identity") {
+                    VStack(spacing: 10) {
+                        pField("Character Name", text: $assistant.name)
+                        pField("Display Name", text: Binding(get: { assistant.displayName ?? "" }, set: { assistant.displayName = $0.isEmpty ? nil : $0 }))
+                        pField("Chat Name ({{char}})", text: Binding(get: { assistant.chatName ?? "" }, set: { assistant.chatName = $0.isEmpty ? nil : $0 }))
+                        HStack {
+                            TextField("Add tag...", text: $tagInput)
+                                .padding(10).foregroundStyle(.white)
+                                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                            Button("Add") {
+                                let t = tagInput.trimmingCharacters(in: .whitespaces)
+                                if !t.isEmpty && !assistant.tags.contains(t) { assistant.tags.append(t) }
+                                tagInput = ""
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                    .padding(14)
+                }
+
+                DomChatSettingsGroup(title: "Spontaneous Messaging") {
+                    DomChatSettingItem(title: "Enable Spontaneous Check-Ins", showDivider: assistant.enableSpontaneousMessages) {
+                        DomChatGlassSwitch(isOn: $assistant.enableSpontaneousMessages)
+                    }
+                    if assistant.enableSpontaneousMessages {
+                        VStack(spacing: 10) {
+                            DomChatSlider(
+                                value: Binding(get: { Double(assistant.spontaneousIntervalMinutes) }, set: { assistant.spontaneousIntervalMinutes = Int($0.rounded()) }),
+                                in: 15...1440,
+                                step: 15,
+                                label: "Minimum Gap",
+                                valueFormatter: { "\(Int($0)) min" }
+                            )
+                            Button("Send Test Notification") {
+                                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+                                DomChatToastCenter.shared.show("Scheduled check-in test queued", style: .info)
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        .padding(14)
+                    }
+                }
             }
-            basePNG = img.pngData() ?? Data()
+            .padding(.horizontal, 16)
         }
-        if let cardData = try? cardCodec.exportCharacterCardPNG(assistant, basePNGData: basePNG) {
-            let outURL = FileManager.default.temporaryDirectory.appendingPathComponent("\(assistant.name)_card.png")
-            try? cardData.write(to: outURL, options: .atomic)
-            pngExportURL = outURL
+        .domChatKeyboardDoneToolbar()
+    }
+
+    private func pField(_ label: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.65))
+            TextField(label, text: text)
+                .padding(10).foregroundStyle(.white)
+                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
         }
+    }
+}
+
+private struct DomChatMarkdownEditorSubPage: View {
+    let title: String
+    @Binding var text: String
+    @State private var isPreview = false
+
+    private var wordCount: Int { text.split { $0.isWhitespace || $0.isNewline }.count }
+    private var tokenCount: Int { max(0, text.count / 4) }
+
+    var body: some View {
+        DomChatOneUIScaffold(title: title) {
+            VStack(spacing: 12) {
+                HStack {
+                    DomChatSegmentedTabs(
+                        tabs: [PreviewTab.write, PreviewTab.preview],
+                        selection: Binding(get: { isPreview ? .preview : .write }, set: { isPreview = ($0 == .preview) }),
+                        height: 36,
+                        label: { $0.rawValue }
+                    )
+                    .frame(width: 170)
+
+                    Spacer()
+                    Text("\(wordCount) words · \(tokenCount) tokens")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.60))
+                }
+                .padding(.horizontal, 16)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        macroChip("{{char}}")
+                        macroChip("{{user}}")
+                        macroChip("{{time}}")
+                        macroChip("{{date}}")
+                    }
+                    .padding(.horizontal, 16)
+                }
+
+                DomChatSettingsGroup {
+                    if isPreview {
+                        Text(text.isEmpty ? "Nothing written yet." : text)
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.9))
+                            .frame(maxWidth: .infinity, minHeight: 260, alignment: .topLeading)
+                            .padding(14)
+                    } else {
+                        TextField("Write markdown content...", text: $text, axis: .vertical)
+                            .lineLimit(14...28)
+                            .foregroundStyle(.white)
+                            .padding(14)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+        .domChatKeyboardDoneToolbar()
+    }
+
+    private enum PreviewTab: String, Identifiable { case write = "Write", preview = "Preview"; var id: String { rawValue } }
+
+    private func macroChip(_ token: String) -> some View {
+        Button(token) { text.append(token) }
+            .font(.caption.monospaced().weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(Color.black, in: Capsule())
+            .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+            .buttonStyle(.plain)
+    }
+}
+
+private struct AssistantGreetingsSubPage: View {
+    @Binding var assistant: AssistantProfile
+    @State private var newGreeting = ""
+
+    var body: some View {
+        DomChatOneUIScaffold(title: "Initial Messages") {
+            VStack(spacing: 14) {
+                DomChatSettingsGroup {
+                    DomChatSettingItem(title: "Cycle Intros on New Chat", showDivider: false) {
+                        DomChatGlassSwitch(isOn: $assistant.cycleGreetingsOnNewChat)
+                    }
+                }
+
+                DomChatSettingsGroup(title: "Greeting #1 (Default)") {
+                    TextField("First message...", text: $assistant.firstMessage, axis: .vertical)
+                        .lineLimit(4...12)
+                        .foregroundStyle(.white)
+                        .padding(14)
+                }
+
+                DomChatSettingsGroup(title: "Alternate Greetings (\(assistant.alternateGreetings.count))") {
+                    VStack(spacing: 10) {
+                        ForEach(Array(assistant.alternateGreetings.enumerated()), id: \.offset) { idx, _ in
+                            HStack(alignment: .top, spacing: 8) {
+                                TextField("Alt #\(idx + 1)", text: Binding(
+                                    get: { idx < assistant.alternateGreetings.count ? assistant.alternateGreetings[idx] : "" },
+                                    set: { if idx < assistant.alternateGreetings.count { assistant.alternateGreetings[idx] = $0 } }
+                                ), axis: .vertical)
+                                .lineLimit(2...6)
+                                .padding(10).foregroundStyle(.white)
+                                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+
+                                Button(role: .destructive) {
+                                    if idx < assistant.alternateGreetings.count { assistant.alternateGreetings.remove(at: idx) }
+                                } label: { Image(systemName: "trash").foregroundStyle(.red) }
+                            }
+                        }
+
+                        HStack {
+                            TextField("Add alternate greeting...", text: $newGreeting)
+                                .padding(10).foregroundStyle(.white)
+                                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                            Button("+ Add") {
+                                let t = newGreeting.trimmingCharacters(in: .whitespacesAndNewlines)
+                                guard !t.isEmpty else { return }
+                                assistant.alternateGreetings.append(t)
+                                newGreeting = ""
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                    }
+                    .padding(14)
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+        .domChatKeyboardDoneToolbar()
+    }
+}
+
+private struct AssistantLorebooksSubPage: View {
+    @Binding var assistant: AssistantProfile
+    let settingsStore: any SettingsStoring
+    @State private var searchQuery = ""
+
+    var body: some View {
+        DomChatOneUIScaffold(title: "Lorebooks") {
+            VStack(spacing: 12) {
+                DomChatSearchBar(text: $searchQuery, placeholder: "Search lorebooks...")
+                DomChatSettingsGroup(title: "Attached Lorebooks (\(assistant.enabledLorebookIds.count)/\(settingsStore.lorebooks.count))") {
+                    let q = searchQuery.trimmingCharacters(in: .whitespaces).lowercased()
+                    let list = settingsStore.lorebooks.filter { q.isEmpty || $0.name.lowercased().contains(q) }
+                    ForEach(Array(list.enumerated()), id: \.element.id) { idx, lb in
+                        DomChatSettingItem(title: lb.name, subtitle: "\(lb.entries.count) entries", showDivider: idx < list.count - 1) {
+                            DomChatGlassSwitch(
+                                isOn: Binding(
+                                    get: { assistant.enabledLorebookIds.contains(lb.id) },
+                                    set: { on in
+                                        if on { assistant.enabledLorebookIds.insert(lb.id) }
+                                        else { assistant.enabledLorebookIds.remove(lb.id) }
+                                    }
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+}
+
+private struct AssistantModelsSubPage: View {
+    @Binding var assistant: AssistantProfile
+    let display: DisplaySetting
+
+    var body: some View {
+        DomChatOneUIScaffold(title: "Character Models") {
+            VStack(spacing: 14) {
+                DomChatSettingsGroup(title: "Generation Overrides") {
+                    DomChatSettingItem(title: "Stream Output") {
+                        DomChatGlassSwitch(isOn: $assistant.streamOutput)
+                    }
+                    VStack(spacing: 10) {
+                        DomChatSlider(
+                            value: Binding(get: { assistant.temperature ?? 0.8 }, set: { assistant.temperature = $0 }),
+                            in: 0...2.0,
+                            step: 0.05,
+                            label: "Temperature",
+                            stickyPoints: [0, 0.7, 1.0, 1.2, 1.5, 2.0],
+                            display: display,
+                            valueFormatter: { String(format: "%.2f", $0) }
+                        )
+                        DomChatSlider(
+                            value: Binding(get: { assistant.topP ?? 0.95 }, set: { assistant.topP = $0 }),
+                            in: 0...1.0,
+                            step: 0.05,
+                            label: "Top P",
+                            stickyPoints: [0, 0.7, 0.9, 0.95, 1.0],
+                            display: display,
+                            valueFormatter: { String(format: "%.2f", $0) }
+                        )
+                        DomChatSlider(
+                            value: Binding(get: { Double(assistant.topK ?? 40) }, set: { assistant.topK = Int($0) }),
+                            in: 1...100,
+                            step: 1,
+                            label: "Top K",
+                            stickyPoints: [20, 40, 50, 80, 100],
+                            display: display,
+                            valueFormatter: { "\(Int($0))" }
+                        )
+                        DomChatSlider(
+                            value: Binding(get: { assistant.minP ?? 0.0 }, set: { assistant.minP = $0 }),
+                            in: 0...1.0,
+                            step: 0.025,
+                            label: "Min P",
+                            stickyPoints: [0, 0.05, 0.1, 0.2, 1.0],
+                            display: display,
+                            valueFormatter: { String(format: "%.2f", $0) }
+                        )
+                        DomChatSlider(
+                            value: Binding(get: { assistant.repetitionPenalty ?? 1.0 }, set: { assistant.repetitionPenalty = $0 }),
+                            in: 1...2.0,
+                            step: 0.05,
+                            label: "Repetition Penalty",
+                            stickyPoints: [1, 1.05, 1.1, 1.15, 1.2, 1.5, 2.0],
+                            display: display,
+                            valueFormatter: { String(format: "%.2f", $0) }
+                        )
+                        DomChatSlider(
+                            value: Binding(get: { assistant.frequencyPenalty ?? 0.0 }, set: { assistant.frequencyPenalty = $0 }),
+                            in: -2...2.0,
+                            step: 0.1,
+                            label: "Frequency Penalty",
+                            stickyPoints: [-2, -1, 0, 0.5, 1, 2],
+                            display: display,
+                            valueFormatter: { String(format: "%.2f", $0) }
+                        )
+                        DomChatSlider(
+                            value: Binding(get: { assistant.presencePenalty ?? 0.0 }, set: { assistant.presencePenalty = $0 }),
+                            in: -2...2.0,
+                            step: 0.1,
+                            label: "Presence Penalty",
+                            stickyPoints: [-2, -1, 0, 0.5, 1, 2],
+                            display: display,
+                            valueFormatter: { String(format: "%.2f", $0) }
+                        )
+                    }
+                    .padding(14)
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+}
+
+private struct AssistantContextSubPage: View {
+    @Binding var assistant: AssistantProfile
+    let display: DisplaySetting
+
+    var body: some View {
+        DomChatOneUIScaffold(title: "Context & Budget") {
+            DomChatSettingsGroup {
+                DomChatSettingItem(title: "Smart Context Management") {
+                    DomChatGlassSwitch(isOn: $assistant.smartContextManagement)
+                }
+                VStack(spacing: 12) {
+                    DomChatSlider(
+                        value: Binding(get: { Double(assistant.autoSummarizeHistoryLimit) }, set: { assistant.autoSummarizeHistoryLimit = Int($0.rounded()) }),
+                        in: 5...50,
+                        step: 1,
+                        label: "Auto Summarize History Limit",
+                        display: display,
+                        valueFormatter: { "\(Int($0)) msgs" }
+                    )
+                    DomChatSlider(
+                        value: Binding(get: { Double(assistant.imageContextLimit) }, set: { assistant.imageContextLimit = Int($0.rounded()) }),
+                        in: 0...60,
+                        step: 1,
+                        label: "Image Context Limit",
+                        display: display,
+                        valueFormatter: { $0 == 0 ? "Keep all images" : "\(Int($0)) imgs" }
+                    )
+                }
+                .padding(14)
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+}
+
+private struct AssistantUISubPage: View {
+    @Binding var assistant: AssistantProfile
+    let display: DisplaySetting
+
+    var body: some View {
+        DomChatOneUIScaffold(title: "UI Customization") {
+            VStack(spacing: 14) {
+                DomChatSettingsGroup(title: "New Chat") {
+                    DomChatSettingItem(title: "Header Style", subtitle: assistant.uiNewChatHeader?.displayName ?? "Global Default") {
+                        Picker("", selection: $assistant.uiNewChatHeader) {
+                            Text("Global").tag(NewChatHeaderStyle?.none)
+                            ForEach(NewChatHeaderStyle.allCases) { s in Text(s.displayName).tag(NewChatHeaderStyle?.some(s)) }
+                        }
+                        .labelsHidden().tint(.white)
+                    }
+                    DomChatSettingItem(title: "Show Avatar in Header") {
+                        DomChatGlassSwitch(isOn: Binding(get: { assistant.uiShowNewChatAvatar ?? true }, set: { assistant.uiShowNewChatAvatar = $0 }))
+                    }
+                    DomChatSettingItem(title: "Content Style", subtitle: assistant.uiNewChatContent?.displayName ?? "Global Default", showDivider: false) {
+                        Picker("", selection: $assistant.uiNewChatContent) {
+                            Text("Global").tag(NewChatContentStyle?.none)
+                            ForEach(NewChatContentStyle.allCases) { s in Text(s.displayName).tag(NewChatContentStyle?.some(s)) }
+                        }
+                        .labelsHidden().tint(.white)
+                    }
+                }
+
+                DomChatSettingsGroup(title: "Message & Chrome Overrides") {
+                    DomChatSettingItem(title: "Show Character Avatar & Name") {
+                        DomChatGlassSwitch(isOn: Binding(get: { assistant.uiShowAvatar ?? display.showModelName }, set: { assistant.uiShowAvatar = $0 }))
+                    }
+                    DomChatSettingItem(title: "Message Bubbles") {
+                        DomChatGlassSwitch(isOn: Binding(get: { assistant.uiShowBubbles ?? display.showAssistantBubbles }, set: { assistant.uiShowBubbles = $0 }))
+                    }
+                    DomChatSettingItem(title: "Token Statistics") {
+                        DomChatGlassSwitch(isOn: Binding(get: { assistant.uiShowTokenStats ?? display.showTokenUsage }, set: { assistant.uiShowTokenStats = $0 }))
+                    }
+                    DomChatSettingItem(title: "Auto Collapse Thinking") {
+                        DomChatGlassSwitch(isOn: Binding(get: { assistant.uiAutoCollapseThinking ?? display.autoCloseThinking }, set: { assistant.uiAutoCollapseThinking = $0 }))
+                    }
+                    DomChatSettingItem(title: "Show Message Jumper") {
+                        DomChatGlassSwitch(isOn: Binding(get: { assistant.uiShowJumper ?? display.showMessageJumper }, set: { assistant.uiShowJumper = $0 }))
+                    }
+                    DomChatSettingItem(title: "Context Stacks", showDivider: false) {
+                        DomChatGlassSwitch(isOn: Binding(get: { assistant.uiShowContextStacks ?? display.showContextStacks }, set: { assistant.uiShowContextStacks = $0 }))
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+}
+
+private struct AssistantAdvancedSubPage: View {
+    @Binding var assistant: AssistantProfile
+
+    var body: some View {
+        DomChatOneUIScaffold(title: "Advanced") {
+            VStack(spacing: 14) {
+                DomChatSettingsGroup(title: "TTS Autoplay Override") {
+                    Picker("TTS Autoplay", selection: $assistant.ttsAutoplayMode) {
+                        Text("Global").tag(TtsAutoplayMode?.none)
+                        ForEach(TtsAutoplayMode.allCases) { m in Text(m.displayName).tag(TtsAutoplayMode?.some(m)) }
+                    }
+                    .padding(12)
+                    .tint(.white)
+                }
+
+                DomChatSettingsGroup(title: "Message Template ({{ role }}, {{ message }}, {{ time }}, {{ date }})") {
+                    TextField("Optional message wrapper template...", text: $assistant.messageTemplate, axis: .vertical)
+                        .lineLimit(5...10)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.white)
+                        .padding(14)
+                }
+
+                DomChatSettingsGroup(title: "Character Regex Scripts (\(assistant.messageRegexes.count))") {
+                    ForEach(Array(assistant.messageRegexes.enumerated()), id: \.element.id) { idx, rule in
+                        DomChatSettingItem(title: rule.scriptName, subtitle: rule.findRegex, showDivider: idx < assistant.messageRegexes.count - 1) {
+                            DomChatGlassSwitch(isOn: $assistant.messageRegexes[idx].enabled)
+                        }
+                    }
+                    Button("+ Add Regex Script") {
+                        assistant.messageRegexes.append(PresetRegexRule(scriptName: "Character Script"))
+                    }
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, height: 42)
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+        .domChatKeyboardDoneToolbar()
     }
 }

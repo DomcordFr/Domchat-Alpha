@@ -8,8 +8,16 @@ private struct PersistedSettingsPayload: Codable {
     var providers: [AIProviderConfig] = []
     var selectedChatModelId: UUID? = nil
     var titleModelId: UUID? = nil
+    var summarizerModelId: UUID? = nil
+    var subagentModelId: UUID? = nil
+    var suggestionModelId: UUID? = nil
+    var ocrModelId: UUID? = nil
     var embeddingModelId: UUID? = nil
     var imageGenerationModelId: UUID? = nil
+    var titlePrompt: String = "Generate a concise 3-6 word title for this conversation."
+    var suggestionPrompt: String = "Suggest 3 short natural user replies in character."
+    var ocrPrompt: String = "Transcribe all visible text in the image accurately."
+    var ttsTextFilters: [TtsFilterRule] = []
     var assistants: [AssistantProfile] = []
     var selectedAssistantId: UUID = DomChatDefaults.defaultAssistantID
     var personas: [UserPersona] = []
@@ -30,8 +38,16 @@ private struct PersistedSettingsPayload: Codable {
         providers: [AIProviderConfig],
         selectedChatModelId: UUID?,
         titleModelId: UUID?,
+        summarizerModelId: UUID?,
+        subagentModelId: UUID?,
+        suggestionModelId: UUID?,
+        ocrModelId: UUID?,
         embeddingModelId: UUID?,
         imageGenerationModelId: UUID?,
+        titlePrompt: String,
+        suggestionPrompt: String,
+        ocrPrompt: String,
+        ttsTextFilters: [TtsFilterRule],
         assistants: [AssistantProfile],
         selectedAssistantId: UUID,
         personas: [UserPersona],
@@ -49,8 +65,16 @@ private struct PersistedSettingsPayload: Codable {
         self.providers = providers
         self.selectedChatModelId = selectedChatModelId
         self.titleModelId = titleModelId
+        self.summarizerModelId = summarizerModelId
+        self.subagentModelId = subagentModelId
+        self.suggestionModelId = suggestionModelId
+        self.ocrModelId = ocrModelId
         self.embeddingModelId = embeddingModelId
         self.imageGenerationModelId = imageGenerationModelId
+        self.titlePrompt = titlePrompt
+        self.suggestionPrompt = suggestionPrompt
+        self.ocrPrompt = ocrPrompt
+        self.ttsTextFilters = ttsTextFilters
         self.assistants = assistants
         self.selectedAssistantId = selectedAssistantId
         self.personas = personas
@@ -71,8 +95,16 @@ private struct PersistedSettingsPayload: Codable {
         providers = try c.decodeIfPresent([AIProviderConfig].self, forKey: .providers) ?? []
         selectedChatModelId = try c.decodeIfPresent(UUID.self, forKey: .selectedChatModelId)
         titleModelId = try c.decodeIfPresent(UUID.self, forKey: .titleModelId)
+        summarizerModelId = try c.decodeIfPresent(UUID.self, forKey: .summarizerModelId)
+        subagentModelId = try c.decodeIfPresent(UUID.self, forKey: .subagentModelId)
+        suggestionModelId = try c.decodeIfPresent(UUID.self, forKey: .suggestionModelId)
+        ocrModelId = try c.decodeIfPresent(UUID.self, forKey: .ocrModelId)
         embeddingModelId = try c.decodeIfPresent(UUID.self, forKey: .embeddingModelId)
         imageGenerationModelId = try c.decodeIfPresent(UUID.self, forKey: .imageGenerationModelId)
+        titlePrompt = try c.decodeIfPresent(String.self, forKey: .titlePrompt) ?? "Generate a concise 3-6 word title for this conversation."
+        suggestionPrompt = try c.decodeIfPresent(String.self, forKey: .suggestionPrompt) ?? "Suggest 3 short natural user replies in character."
+        ocrPrompt = try c.decodeIfPresent(String.self, forKey: .ocrPrompt) ?? "Transcribe all visible text in the image accurately."
+        ttsTextFilters = try c.decodeIfPresent([TtsFilterRule].self, forKey: .ttsTextFilters) ?? []
         assistants = try c.decodeIfPresent([AssistantProfile].self, forKey: .assistants) ?? []
         selectedAssistantId = try c.decodeIfPresent(UUID.self, forKey: .selectedAssistantId) ?? DomChatDefaults.defaultAssistantID
         personas = try c.decodeIfPresent([UserPersona].self, forKey: .personas) ?? []
@@ -105,10 +137,34 @@ public final class SettingsStore: SettingsStoring {
     public var titleModelId: UUID? {
         didSet { scheduleSave() }
     }
+    public var summarizerModelId: UUID? {
+        didSet { scheduleSave() }
+    }
+    public var subagentModelId: UUID? {
+        didSet { scheduleSave() }
+    }
+    public var suggestionModelId: UUID? {
+        didSet { scheduleSave() }
+    }
+    public var ocrModelId: UUID? {
+        didSet { scheduleSave() }
+    }
     public var embeddingModelId: UUID? {
         didSet { scheduleSave() }
     }
     public var imageGenerationModelId: UUID? {
+        didSet { scheduleSave() }
+    }
+    public var titlePrompt: String {
+        didSet { scheduleSave() }
+    }
+    public var suggestionPrompt: String {
+        didSet { scheduleSave() }
+    }
+    public var ocrPrompt: String {
+        didSet { scheduleSave() }
+    }
+    public var ttsTextFilters: [TtsFilterRule] {
         didSet { scheduleSave() }
     }
     public var assistants: [AssistantProfile] {
@@ -196,8 +252,16 @@ public final class SettingsStore: SettingsStoring {
         self.providers = loaded.providers
         self.selectedChatModelId = loaded.selectedChatModelId
         self.titleModelId = loaded.titleModelId
+        self.summarizerModelId = loaded.summarizerModelId
+        self.subagentModelId = loaded.subagentModelId
+        self.suggestionModelId = loaded.suggestionModelId
+        self.ocrModelId = loaded.ocrModelId
         self.embeddingModelId = loaded.embeddingModelId
         self.imageGenerationModelId = loaded.imageGenerationModelId
+        self.titlePrompt = loaded.titlePrompt
+        self.suggestionPrompt = loaded.suggestionPrompt
+        self.ocrPrompt = loaded.ocrPrompt
+        self.ttsTextFilters = loaded.ttsTextFilters
         self.assistants = loaded.assistants
         self.selectedAssistantId = loaded.selectedAssistantId
         self.personas = loaded.personas
@@ -304,8 +368,16 @@ public final class SettingsStore: SettingsStoring {
             providers: providers,
             selectedChatModelId: selectedChatModelId,
             titleModelId: titleModelId,
+            summarizerModelId: summarizerModelId,
+            subagentModelId: subagentModelId,
+            suggestionModelId: suggestionModelId,
+            ocrModelId: ocrModelId,
             embeddingModelId: embeddingModelId,
             imageGenerationModelId: imageGenerationModelId,
+            titlePrompt: titlePrompt,
+            suggestionPrompt: suggestionPrompt,
+            ocrPrompt: ocrPrompt,
+            ttsTextFilters: ttsTextFilters,
             assistants: assistants,
             selectedAssistantId: selectedAssistantId,
             personas: personas,

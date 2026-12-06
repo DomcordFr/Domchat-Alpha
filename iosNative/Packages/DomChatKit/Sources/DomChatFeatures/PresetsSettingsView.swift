@@ -3,19 +3,30 @@ import UniformTypeIdentifiers
 import DomChatContracts
 import DomChatDesignSystem
 
+private enum PresetPageTab: String, CaseIterable, Identifiable {
+    case prompts = "Prompts"
+    case regexes = "Regexes"
+    case samplers = "Samplers"
+    case export = "Export"
+    var id: String { rawValue }
+}
+
 public struct PresetsSettingsView: View {
     private let settingsStore: any SettingsStoring
     private let presetCodec: any PresetCodecProtocol
     private let regexCodec: any RegexCodecProtocol
     private let haptics: any HapticPerforming
 
+    @State private var activeTab: PresetPageTab = .prompts
     @State private var showImporter = false
     @State private var importMode: ImportMode = .smartAuto
     @State private var previewPreset: ChatPreset? = nil
     @State private var pendingRegexPack: (label: String, rules: [PresetRegexRule])? = nil
-    @State private var statusMessage: String? = nil
     @State private var errorMessage: String? = nil
-    @State private var showSamplerSheet = false
+    @State private var editingBlockId: String? = nil
+    @State private var editingRegexTarget: (isGlobal: Bool, rule: PresetRegexRule)? = nil
+    @State private var showRenameDialog = false
+    @State private var renameText = ""
 
     private enum ImportMode {
         case smartAuto
@@ -42,245 +53,127 @@ public struct PresetsSettingsView: View {
     }
 
     public var body: some View {
-        List {
-            if let statusMessage {
-                Section {
-                    Label(statusMessage, systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                }
-            }
-            if let errorMessage {
-                Section {
-                    Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.red)
-                }
-            }
-
-            Section {
-                Button {
-                    haptics.perform(.pop, enabled: display.enableUIHaptics)
-                    importMode = .smartAuto
-                    showImporter = true
-                } label: {
-                    Label("Import Preset (.json) or Tavo Pack (.zip)", systemImage: "square.and.arrow.down")
+        DomChatOneUIScaffold(title: "Prompt Presets", bottomChinHeight: 96) {
+            VStack(spacing: 14) {
+                if let errorMessage {
+                    DomChatSettingsGroup {
+                        DomChatSettingItem(icon: "exclamationmark.triangle.fill", iconColor: .red, title: errorMessage, showDivider: false)
+                    }
+                    .padding(.horizontal, 16)
                 }
 
-                Button {
-                    let custom = ChatPreset(
-                        name: "Custom RP Preset",
-                        prompts: [
-                            PresetPromptBlock(identifier: "main", name: "Main System Prompt", role: .system, content: "Stay in character at all times.", systemPrompt: true),
-                            PresetPromptBlock(identifier: "charDescription", name: "Character Description", marker: true, systemPrompt: true),
-                            PresetPromptBlock(identifier: "chatHistory", name: "Chat History", marker: true, systemPrompt: true),
-                        ]
-                    )
-                    settingsStore.chatPresets.append(custom)
-                    settingsStore.updateDisplaySetting { $0.activeChatPresetId = custom.id }
-                } label: {
-                    Label("Create Blank Preset", systemImage: "plus")
-                }
-
-                if !settingsStore.chatPresets.isEmpty {
-                    Picker("Active Preset", selection: Binding(
-                        get: { display.activeChatPresetId ?? "" },
-                        set: { newId in
-                            settingsStore.updateDisplaySetting {
-                                $0.activeChatPresetId = newId.isEmpty ? nil : newId
+                // Active Preset Card + Manage Row
+                DomChatSettingsGroup(title: "Active Preset") {
+                    DomChatSettingItem(
+                        title: activePreset?.name ?? "Default",
+                        subtitle: activePreset == nil ? "Built-in roleplay baseline" : "\(activePreset!.prompts.count) prompts · \(activePreset!.regexes.count) regexes"
+                    ) {
+                        HStack(spacing: 6) {
+                            if activePreset?.isImportedFromST == true {
+                                Text("ST").font(.system(size: 9, weight: .bold)).foregroundStyle(.black)
+                                    .padding(.horizontal, 6).padding(.vertical, 2).background(Color.white, in: Capsule())
                             }
-                        }
-                    )) {
-                        Text("Built-in Default").tag("")
-                        ForEach(settingsStore.chatPresets) { preset in
-                            Text(preset.name).tag(preset.id)
+                            Picker("", selection: Binding(
+                                get: { display.activeChatPresetId ?? "" },
+                                set: { newId in
+                                    settingsStore.updateDisplaySetting { $0.activeChatPresetId = newId.isEmpty ? nil : newId }
+                                }
+                            )) {
+                                Text("Default").tag("")
+                                ForEach(settingsStore.chatPresets) { p in Text(p.name).tag(p.id) }
+                            }
+                            .labelsHidden()
+                            .tint(.white)
                         }
                     }
-                }
-            } header: {
-                Text("Chat Completion Presets")
-            } footer: {
-                Text("Presets with bundled regex scripts (like Vexa or Sola) auto-import their regexes. Tavo .zip archives and multi-file JSON packs are deduplicated automatically.")
-            }
 
-            if let preset = activePreset {
-                let presetId = preset.id
-                Section("Active Preset: \(preset.name)") {
-                    Button {
-                        showSamplerSheet = true
-                    } label: {
-                        Label("Samplers, Prefill & Post-Processing", systemImage: "dial.medium")
-                    }
-
-                    DisclosureGroup("Prompt Blocks (\(preset.prompts.filter(\.enabled).count)/\(preset.prompts.count))") {
-                        ForEach(preset.prompts) { block in
-                            HStack(spacing: 10) {
-                                NavigationLink {
-                                    PresetBlockEditorView(block: presetBlockBinding(presetId: presetId, blockId: block.identifier, fallback: block))
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(block.name)
-                                            .font(.subheadline)
-                                            .foregroundStyle(.primary)
-                                        Text(block.marker ? "Marker" : "\(block.role.rawValue.capitalized) · \(block.injectionPosition == .depth ? "Depth \(block.injectionDepth)" : "Relative")")
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        actionPill("Import", icon: "square.and.arrow.down") {
+                            importMode = .smartAuto
+                            showImporter = true
+                        }
+                        actionPill("New", icon: "plus") {
+                            createBlankPreset()
+                        }
+                        if let active = activePreset {
+                            Menu {
+                                Button("Rename") {
+                                    renameText = active.name
+                                    showRenameDialog = true
+                                }
+                                Button("Duplicate") {
+                                    var copy = active
+                                    copy.id = UUID().uuidString
+                                    copy.name = "\(active.name) Copy"
+                                    settingsStore.chatPresets.append(copy)
+                                    settingsStore.updateDisplaySetting { $0.activeChatPresetId = copy.id }
+                                }
+                                if let json = try? presetCodec.exportToSillyTavernJSON(preset: active) {
+                                    ShareLink(item: json, preview: SharePreview("\(active.name).json")) {
+                                        Label("Export ST .json", systemImage: "square.and.arrow.up")
                                     }
                                 }
-                                Toggle("", isOn: Binding(
-                                    get: {
-                                        settingsStore.chatPresets.first(where: { $0.id == presetId })?.prompts.first(where: { $0.identifier == block.identifier })?.enabled ?? block.enabled
-                                    },
-                                    set: { val in
-                                        if let pIdx = settingsStore.chatPresets.firstIndex(where: { $0.id == presetId }),
-                                           let bIdx = settingsStore.chatPresets[pIdx].prompts.firstIndex(where: { $0.identifier == block.identifier }) {
-                                            settingsStore.chatPresets[pIdx].prompts[bIdx].enabled = val
-                                        }
-                                    }
-                                ))
-                                .labelsHidden()
-                            }
-                        }
-                        .onMove { from, to in
-                            if let pIdx = settingsStore.chatPresets.firstIndex(where: { $0.id == presetId }) {
-                                settingsStore.chatPresets[pIdx].prompts.move(fromOffsets: from, toOffset: to)
-                            }
-                        }
-                        .onDelete { offsets in
-                            if let pIdx = settingsStore.chatPresets.firstIndex(where: { $0.id == presetId }) {
-                                settingsStore.chatPresets[pIdx].prompts.remove(atOffsets: offsets)
-                            }
-                        }
-
-                        Button {
-                            if let pIdx = settingsStore.chatPresets.firstIndex(where: { $0.id == presetId }) {
-                                settingsStore.chatPresets[pIdx].prompts.append(
-                                    PresetPromptBlock(name: "Custom Block", role: .system, content: "")
-                                )
-                            }
-                        } label: {
-                            Label("Add Prompt Block", systemImage: "plus")
-                        }
-                    }
-
-                    DisclosureGroup("Preset Regex Scripts (\(preset.regexes.count))") {
-                        ForEach(preset.regexes) { rule in
-                            HStack(spacing: 10) {
-                                NavigationLink {
-                                    RegexScriptEditorView(
-                                        rule: presetRegexBinding(presetId: presetId, ruleId: rule.id, fallback: rule),
-                                        regexCodec: regexCodec
-                                    )
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(rule.scriptName)
-                                            .font(.subheadline)
-                                            .foregroundStyle(.primary)
-                                        Text(rule.markdownOnly ? "Display" : (rule.promptOnly ? "Prompt" : "Persist"))
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                    }
+                                Button("Delete Preset", role: .destructive) {
+                                    settingsStore.chatPresets.removeAll { $0.id == active.id }
+                                    settingsStore.updateDisplaySetting { $0.activeChatPresetId = nil }
                                 }
-                                Toggle("", isOn: Binding(
-                                    get: {
-                                        settingsStore.chatPresets.first(where: { $0.id == presetId })?.regexes.first(where: { $0.id == rule.id })?.enabled ?? rule.enabled
-                                    },
-                                    set: { val in
-                                        if let pIdx = settingsStore.chatPresets.firstIndex(where: { $0.id == presetId }),
-                                           let rIdx = settingsStore.chatPresets[pIdx].regexes.firstIndex(where: { $0.id == rule.id }) {
-                                            settingsStore.chatPresets[pIdx].regexes[rIdx].enabled = val
-                                        }
-                                    }
-                                ))
-                                .labelsHidden()
-                            }
-                        }
-                        .onDelete { offsets in
-                            if let pIdx = settingsStore.chatPresets.firstIndex(where: { $0.id == presetId }) {
-                                settingsStore.chatPresets[pIdx].regexes.remove(atOffsets: offsets)
+                            } label: {
+                                Image(systemName: "ellipsis")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 36, height: 36)
+                                    .background(Color.white.opacity(0.08), in: Circle())
                             }
                         }
                     }
+                    .padding(12)
+                }
+                .padding(.horizontal, 16)
 
-                    Button {
-                        haptics.perform(.pop, enabled: display.enableUIHaptics)
-                        importMode = .targetPresetRegexes
-                        showImporter = true
-                    } label: {
-                        Label("Import Regex (.json / .zip) to Preset", systemImage: "doc.badge.plus")
+                if activePreset == nil {
+                    DomChatSettingsGroup(title: "Getting Started") {
+                        DomChatSettingItem(
+                            icon: "wand.and.stars",
+                            iconColor: .purple,
+                            title: "Create Simple Preset",
+                            subtitle: "Initialize editable System, Description & History blocks",
+                            action: { createBlankPreset() }
+                        )
+                        DomChatSettingItem(
+                            icon: "doc.zipper",
+                            iconColor: .cyan,
+                            title: "Import .json / .zip Pack",
+                            subtitle: "Import SillyTavern presets & Tavo regex bundles",
+                            showDivider: false,
+                            action: {
+                                importMode = .smartAuto
+                                showImporter = true
+                            }
+                        )
                     }
+                    .padding(.horizontal, 16)
 
-                    if let exported = try? presetCodec.exportToSillyTavernJSON(preset: preset) {
-                        ShareLink(item: exported, preview: SharePreview("\(preset.name).json")) {
-                            Label("Export Preset JSON", systemImage: "square.and.arrow.up")
-                        }
-                    }
+                    globalRegexGroup
+                } else {
+                    // 4-Tab Bar (`Prompts` | `Regexes` | `Samplers` | `Export`)
+                    DomChatSegmentedTabs(tabs: PresetPageTab.allCases, selection: $activeTab, height: 40, label: { $0.rawValue })
+                        .padding(.horizontal, 16)
 
-                    Button(role: .destructive) {
-                        settingsStore.chatPresets.removeAll { $0.id == presetId }
-                        settingsStore.updateDisplaySetting { $0.activeChatPresetId = nil }
-                    } label: {
-                        Label("Delete Preset", systemImage: "trash")
+                    switch activeTab {
+                    case .prompts:
+                        promptsTabContent
+                    case .regexes:
+                        regexesTabContent
+                    case .samplers:
+                        samplersTabContent
+                    case .export:
+                        exportTabContent
                     }
                 }
             }
-
-            Section("Global Regex Scripts (\(settingsStore.globalRegexes.count))") {
-                Button {
-                    haptics.perform(.pop, enabled: display.enableUIHaptics)
-                    importMode = .globalRegexes
-                    showImporter = true
-                } label: {
-                    Label("Import Global Regex (.json / .zip)", systemImage: "plus.circle")
-                }
-
-                Button {
-                    settingsStore.globalRegexes.append(PresetRegexRule(scriptName: "New Regex Script", findRegex: "", replaceString: ""))
-                } label: {
-                    Label("Create New Global Regex", systemImage: "plus")
-                }
-
-                ForEach(settingsStore.globalRegexes) { rule in
-                    HStack(spacing: 10) {
-                        NavigationLink {
-                            RegexScriptEditorView(
-                                rule: globalRegexBinding(ruleId: rule.id, fallback: rule),
-                                regexCodec: regexCodec
-                            )
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(rule.scriptName)
-                                    .font(.subheadline)
-                                    .foregroundStyle(.primary)
-                                Text(rule.markdownOnly ? "Display" : (rule.promptOnly ? "Prompt" : "Persist"))
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        Toggle("", isOn: Binding(
-                            get: { settingsStore.globalRegexes.first(where: { $0.id == rule.id })?.enabled ?? rule.enabled },
-                            set: { val in
-                                if let i = settingsStore.globalRegexes.firstIndex(where: { $0.id == rule.id }) {
-                                    settingsStore.globalRegexes[i].enabled = val
-                                }
-                            }
-                        ))
-                        .labelsHidden()
-                    }
-                }
-                .onDelete { offsets in
-                    settingsStore.globalRegexes.remove(atOffsets: offsets)
-                }
-            }
+            .padding(.bottom, 32)
         }
-        .navigationTitle("Prompt Presets & Regex")
-        .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showSamplerSheet) {
-            if let preset = activePreset {
-                PresetSamplersAndFormattingSheet(
-                    preset: presetBinding(presetId: preset.id, fallback: preset),
-                    display: display
-                )
-            }
-        }
+        .domChatKeyboardDoneToolbar()
         .fileImporter(
             isPresented: $showImporter,
             allowedContentTypes: [.json, .zip, .archive, .data],
@@ -289,29 +182,52 @@ public struct PresetsSettingsView: View {
             handleImportedFiles(result)
         }
         .sheet(item: $previewPreset) { preset in
-            NavigationStack {
-                Form {
-                    Section("Preset Summary") {
-                        LabeledContent("Name", value: preset.name)
-                        LabeledContent("Prompt Blocks", value: "\(preset.prompts.count) (\(preset.prompts.filter(\.enabled).count) enabled)")
-                        LabeledContent("Bundled Regex Scripts", value: "\(preset.regexes.count)")
+            VStack(spacing: 0) {
+                DomChatSheetHeader(title: "Import SillyTavern Preset", subtitle: preset.name, onClose: { previewPreset = nil })
+                ScrollView {
+                    DomChatSettingsGroup {
+                        DomChatSettingItem(title: "Name", subtitle: preset.name)
+                        DomChatSettingItem(title: "Prompt Blocks", subtitle: "\(preset.prompts.count) (\(preset.prompts.filter(\.enabled).count) enabled)")
+                        DomChatSettingItem(title: "Bundled Regex Scripts", subtitle: "\(preset.regexes.count)", showDivider: false)
                     }
+                    .padding(16)
                 }
-                .navigationTitle("Import SillyTavern Preset")
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { previewPreset = nil }
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Import & Activate") {
-                            settingsStore.chatPresets.append(preset)
-                            settingsStore.updateDisplaySetting { $0.activeChatPresetId = preset.id }
-                            statusMessage = "Imported \"\(preset.name)\" with \(preset.regexes.count) regex script(s)."
-                            previewPreset = nil
-                            haptics.perform(.success, enabled: display.enableUIHaptics)
-                        }
-                    }
+                Button("Import & Activate") {
+                    settingsStore.chatPresets.append(preset)
+                    settingsStore.updateDisplaySetting { $0.activeChatPresetId = preset.id }
+                    previewPreset = nil
+                    haptics.perform(.success, enabled: display.enableUIHaptics)
+                    DomChatToastCenter.shared.show("Activated \"\(preset.name)\"", style: .success)
                 }
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(.black)
+                .frame(maxWidth: .infinity, height: 46)
+                .background(Color.white, in: Capsule())
+                .padding(16)
+            }
+            .background(Color.black.ignoresSafeArea())
+        }
+        .sheet(isPresented: Binding(
+            get: { editingBlockId != nil },
+            set: { if !$0 { editingBlockId = nil } }
+        )) {
+            if let preset = activePreset, let bid = editingBlockId,
+               let fallback = preset.prompts.first(where: { $0.identifier == bid }) {
+                PresetBlockEditorSheet(
+                    block: presetBlockBinding(presetId: preset.id, blockId: bid, fallback: fallback),
+                    onClose: { editingBlockId = nil }
+                )
+            }
+        }
+        .sheet(isPresented: Binding(
+            get: { editingRegexTarget != nil },
+            set: { if !$0 { editingRegexTarget = nil } }
+        )) {
+            if let target = editingRegexTarget {
+                let binding: Binding<PresetRegexRule> = target.isGlobal || activePreset == nil
+                    ? globalRegexBinding(ruleId: target.rule.id, fallback: target.rule)
+                    : presetRegexBinding(presetId: activePreset!.id, ruleId: target.rule.id, fallback: target.rule)
+                RegexRuleEditorSheet(rule: binding, regexCodec: regexCodec, onClose: { editingRegexTarget = nil })
             }
         }
         .confirmationDialog(
@@ -335,11 +251,299 @@ public struct PresetsSettingsView: View {
                 }
                 Button("Cancel", role: .cancel) { pendingRegexPack = nil }
             }
-        } message: {
-            if let pack = pendingRegexPack {
-                Text("Detected \(pack.rules.count) regex script(s) from \(pack.label).")
+        }
+        .alert("Rename Preset", isPresented: $showRenameDialog) {
+            TextField("Name", text: $renameText)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") {
+                if let active = activePreset,
+                   let idx = settingsStore.chatPresets.firstIndex(where: { $0.id == active.id }) {
+                    settingsStore.chatPresets[idx].name = renameText
+                }
             }
         }
+    }
+
+    // MARK: - 4 Tabs
+
+    @ViewBuilder
+    private var promptsTabContent: some View {
+        if let preset = activePreset, let pIdx = settingsStore.chatPresets.firstIndex(where: { $0.id == preset.id }) {
+            DomChatSettingsGroup(title: "Prompt Blocks (\(preset.prompts.filter(\.enabled).count)/\(preset.prompts.count))") {
+                ForEach(Array(preset.prompts.enumerated()), id: \.element.id) { idx, block in
+                    DomChatSettingItem(
+                        title: block.name,
+                        subtitle: block.marker ? "Marker" : "\(block.role.rawValue.capitalized) · \(block.injectionPosition == .depth ? "Depth \(block.injectionDepth)" : "In Stack Order")",
+                        showDivider: idx < preset.prompts.count - 1,
+                        action: { editingBlockId = block.identifier }
+                    ) {
+                        DomChatGlassSwitch(
+                            isOn: Binding(
+                                get: { settingsStore.chatPresets[pIdx].prompts[idx].enabled },
+                                set: { settingsStore.chatPresets[pIdx].prompts[idx].enabled = $0 }
+                            )
+                        )
+                    }
+                    .contextMenu {
+                        Button("Delete Block", systemImage: "trash", role: .destructive) {
+                            settingsStore.chatPresets[pIdx].prompts.remove(at: idx)
+                        }
+                    }
+                }
+
+                Button("+ Add Custom Prompt Block") {
+                    let b = PresetPromptBlock(name: "Custom Block", role: .system, content: "")
+                    settingsStore.chatPresets[pIdx].prompts.append(b)
+                    editingBlockId = b.identifier
+                }
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, height: 40)
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+
+    @ViewBuilder
+    private var regexesTabContent: some View {
+        VStack(spacing: 14) {
+            if let preset = activePreset, let pIdx = settingsStore.chatPresets.firstIndex(where: { $0.id == preset.id }) {
+                DomChatSettingsGroup(title: "Preset Regex Scripts (\(preset.regexes.count))") {
+                    ForEach(Array(preset.regexes.enumerated()), id: \.element.id) { idx, rule in
+                        DomChatSettingItem(
+                            title: rule.scriptName,
+                            subtitle: rule.markdownOnly ? "Display Only" : (rule.promptOnly ? "Prompt Only" : "Persist"),
+                            showDivider: idx < preset.regexes.count - 1,
+                            action: { editingRegexTarget = (false, rule) }
+                        ) {
+                            DomChatGlassSwitch(
+                                isOn: Binding(
+                                    get: { settingsStore.chatPresets[pIdx].regexes[idx].enabled },
+                                    set: { settingsStore.chatPresets[pIdx].regexes[idx].enabled = $0 }
+                                )
+                            )
+                        }
+                        .contextMenu {
+                            Button("Delete Script", systemImage: "trash", role: .destructive) {
+                                settingsStore.chatPresets[pIdx].regexes.remove(at: idx)
+                            }
+                        }
+                    }
+
+                    HStack(spacing: 8) {
+                        actionPill("Import .json/.zip", icon: "doc.badge.plus") {
+                            importMode = .targetPresetRegexes
+                            showImporter = true
+                        }
+                        actionPill("Add Script", icon: "plus") {
+                            let r = PresetRegexRule(scriptName: "New Regex Script")
+                            settingsStore.chatPresets[pIdx].regexes.append(r)
+                            editingRegexTarget = (false, r)
+                        }
+                    }
+                    .padding(12)
+                }
+                .padding(.horizontal, 16)
+            }
+
+            globalRegexGroup
+        }
+    }
+
+    private var globalRegexGroup: some View {
+        DomChatSettingsGroup(title: "Global Regex Scripts (\(settingsStore.globalRegexes.count))") {
+            ForEach(Array(settingsStore.globalRegexes.enumerated()), id: \.element.id) { idx, rule in
+                DomChatSettingItem(
+                    title: rule.scriptName,
+                    subtitle: rule.markdownOnly ? "Display Only" : (rule.promptOnly ? "Prompt Only" : "Persist"),
+                    showDivider: idx < settingsStore.globalRegexes.count - 1,
+                    action: { editingRegexTarget = (true, rule) }
+                ) {
+                    DomChatGlassSwitch(
+                        isOn: Binding(
+                            get: { settingsStore.globalRegexes[idx].enabled },
+                            set: { settingsStore.globalRegexes[idx].enabled = $0 }
+                        )
+                    )
+                }
+                .contextMenu {
+                    Button("Delete", systemImage: "trash", role: .destructive) {
+                        settingsStore.globalRegexes.remove(at: idx)
+                    }
+                }
+            }
+            HStack(spacing: 8) {
+                actionPill("Import Global", icon: "doc.badge.plus") {
+                    importMode = .globalRegexes
+                    showImporter = true
+                }
+                actionPill("New Global", icon: "plus") {
+                    let r = PresetRegexRule(scriptName: "New Global Regex")
+                    settingsStore.globalRegexes.append(r)
+                    editingRegexTarget = (true, r)
+                }
+            }
+            .padding(12)
+        }
+        .padding(.horizontal, 16)
+    }
+
+    @ViewBuilder
+    private var samplersTabContent: some View {
+        if let preset = activePreset, let pIdx = settingsStore.chatPresets.firstIndex(where: { $0.id == preset.id }) {
+            let pBinding = presetBinding(presetId: preset.id, fallback: preset)
+            VStack(spacing: 14) {
+                DomChatSettingsGroup(title: "Preset Samplers") {
+                    DomChatSettingItem(title: "Override Character Samplers") {
+                        DomChatGlassSwitch(isOn: pBinding.samplers.enabled)
+                    }
+                    VStack(spacing: 10) {
+                        DomChatSlider(
+                            value: Binding(get: { settingsStore.chatPresets[pIdx].samplers.temperature ?? 0.85 }, set: { settingsStore.chatPresets[pIdx].samplers.temperature = $0 }),
+                            in: 0...2.0,
+                            step: 0.05,
+                            label: "Temperature",
+                            display: display,
+                            valueFormatter: { String(format: "%.2f", $0) }
+                        )
+                        DomChatSlider(
+                            value: Binding(get: { settingsStore.chatPresets[pIdx].samplers.topP ?? 0.95 }, set: { settingsStore.chatPresets[pIdx].samplers.topP = $0 }),
+                            in: 0...1.0,
+                            step: 0.05,
+                            label: "Top P",
+                            display: display,
+                            valueFormatter: { String(format: "%.2f", $0) }
+                        )
+                        DomChatSlider(
+                            value: Binding(get: { Double(settingsStore.chatPresets[pIdx].samplers.topK ?? 40) }, set: { settingsStore.chatPresets[pIdx].samplers.topK = Int($0) }),
+                            in: 1...100,
+                            step: 1,
+                            label: "Top K",
+                            display: display,
+                            valueFormatter: { "\(Int($0))" }
+                        )
+                        DomChatSlider(
+                            value: Binding(get: { settingsStore.chatPresets[pIdx].samplers.minP ?? 0.0 }, set: { settingsStore.chatPresets[pIdx].samplers.minP = $0 }),
+                            in: 0...1.0,
+                            step: 0.025,
+                            label: "Min P",
+                            display: display,
+                            valueFormatter: { String(format: "%.2f", $0) }
+                        )
+                        DomChatSlider(
+                            value: Binding(get: { settingsStore.chatPresets[pIdx].samplers.repetitionPenalty ?? 1.0 }, set: { settingsStore.chatPresets[pIdx].samplers.repetitionPenalty = $0 }),
+                            in: 1...2.0,
+                            step: 0.05,
+                            label: "Repetition Penalty",
+                            display: display,
+                            valueFormatter: { String(format: "%.2f", $0) }
+                        )
+                        DomChatSlider(
+                            value: Binding(get: { settingsStore.chatPresets[pIdx].samplers.frequencyPenalty ?? 0.0 }, set: { settingsStore.chatPresets[pIdx].samplers.frequencyPenalty = $0 }),
+                            in: -2...2.0,
+                            step: 0.1,
+                            label: "Frequency Penalty",
+                            display: display,
+                            valueFormatter: { String(format: "%.2f", $0) }
+                        )
+                        DomChatSlider(
+                            value: Binding(get: { settingsStore.chatPresets[pIdx].samplers.presencePenalty ?? 0.0 }, set: { settingsStore.chatPresets[pIdx].samplers.presencePenalty = $0 }),
+                            in: -2...2.0,
+                            step: 0.1,
+                            label: "Presence Penalty",
+                            display: display,
+                            valueFormatter: { String(format: "%.2f", $0) }
+                        )
+                    }
+                    .padding(14)
+                }
+
+                DomChatSettingsGroup(title: "Prompt Post-Processing & Prefill") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Picker("Post-Processing", selection: pBinding.formatting.postProcessing) {
+                            ForEach(PromptPostProcessingMode.allCases) { m in Text(m.displayName).tag(m) }
+                        }
+                        .tint(.white)
+                        Toggle("Squash System Messages", isOn: pBinding.formatting.squashSystemMessages)
+                            .tint(Color(rgbHex: 0x34C759))
+                            .foregroundStyle(.white)
+                        TextField("Assistant Prefill", text: pBinding.formatting.assistantPrefill, axis: .vertical)
+                            .lineLimit(2...5)
+                            .padding(10)
+                            .foregroundStyle(.white)
+                            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                    }
+                    .padding(14)
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+
+    @ViewBuilder
+    private var exportTabContent: some View {
+        if let preset = activePreset {
+            VStack(spacing: 14) {
+                DomChatSettingsGroup(title: "Preset Summary") {
+                    DomChatSettingItem(title: "Preset Name", subtitle: preset.name)
+                    DomChatSettingItem(title: "Prompt Blocks", subtitle: "\(preset.prompts.count) total · \(preset.prompts.filter(\.enabled).count) enabled")
+                    DomChatSettingItem(title: "Regex Scripts", subtitle: "\(preset.regexes.count) bundled")
+                    DomChatSettingItem(title: "Post-Processing", subtitle: preset.formatting.postProcessing.displayName)
+                    DomChatSettingItem(title: "Max Response Tokens", subtitle: "\(preset.samplers.maxResponseTokens ?? 4096)", showDivider: false)
+                }
+
+                if let exported = try? presetCodec.exportToSillyTavernJSON(preset: preset) {
+                    ShareLink(item: exported, preview: SharePreview("\(preset.name).json")) {
+                        Text("Export SillyTavern JSON")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(.black)
+                            .frame(maxWidth: .infinity, height: 46)
+                            .background(Color.white, in: Capsule())
+                    }
+                }
+
+                Button("Delete Preset", role: .destructive) {
+                    settingsStore.chatPresets.removeAll { $0.id == preset.id }
+                    settingsStore.updateDisplaySetting { $0.activeChatPresetId = nil }
+                    haptics.perform(.thud, enabled: display.enableUIHaptics)
+                }
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, height: 46)
+                .background(Color(rgbHex: 0xE53935), in: Capsule())
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+
+    // MARK: - Helpers
+
+    private func actionPill(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.caption2)
+                Text(title).font(.caption.weight(.bold))
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .frame(height: 36)
+            .background(Color.white.opacity(0.08), in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func createBlankPreset() {
+        let custom = ChatPreset(
+            name: "Custom RP Preset",
+            prompts: [
+                PresetPromptBlock(identifier: "main", name: "Main System Prompt", role: .system, content: "Stay in character at all times.", systemPrompt: true),
+                PresetPromptBlock(identifier: "charDescription", name: "Character Description", marker: true, systemPrompt: true),
+                PresetPromptBlock(identifier: "chatHistory", name: "Chat History", marker: true, systemPrompt: true),
+            ]
+        )
+        settingsStore.chatPresets.append(custom)
+        settingsStore.updateDisplaySetting { $0.activeChatPresetId = custom.id }
     }
 
     private func presetBinding(presetId: String, fallback: ChatPreset) -> Binding<ChatPreset> {
@@ -390,7 +594,6 @@ public struct PresetsSettingsView: View {
 
     private func handleImportedFiles(_ result: Result<[URL], Error>) {
         errorMessage = nil
-        statusMessage = nil
         do {
             let urls = try result.get()
             var loaded: [(name: String?, data: Data)] = []
@@ -413,14 +616,10 @@ public struct PresetsSettingsView: View {
 
             let parsedRules = try regexCodec.parseRegexes(from: loaded)
             switch importMode {
-            case .globalRegexes:
-                applyGlobalRegexes(parsedRules)
+            case .globalRegexes: applyGlobalRegexes(parsedRules)
             case .targetPresetRegexes:
-                if let active = activePreset {
-                    applyRegexesToPreset(presetId: active.id, rules: parsedRules)
-                } else {
-                    applyGlobalRegexes(parsedRules)
-                }
+                if let active = activePreset { applyRegexesToPreset(presetId: active.id, rules: parsedRules) }
+                else { applyGlobalRegexes(parsedRules) }
             case .smartAuto:
                 if activePreset != nil {
                     let label = loaded.count == 1 ? (loaded.first?.name ?? "pack") : "\(loaded.count) files"
@@ -438,182 +637,165 @@ public struct PresetsSettingsView: View {
     private func applyGlobalRegexes(_ rules: [PresetRegexRule]) {
         let merge = regexCodec.mergeRegexRules(existing: settingsStore.globalRegexes, incoming: rules)
         settingsStore.globalRegexes = merge.merged
-        statusMessage = "Global regexes: +\(merge.addedCount) added, \(merge.updatedCount) updated."
         haptics.perform(.success, enabled: display.enableUIHaptics)
+        DomChatToastCenter.shared.show("Global regexes: +\(merge.addedCount) added, \(merge.updatedCount) updated", style: .success)
     }
 
     private func applyRegexesToPreset(presetId: String, rules: [PresetRegexRule]) {
         guard let idx = settingsStore.chatPresets.firstIndex(where: { $0.id == presetId }) else { return }
         let merge = regexCodec.mergeRegexRules(existing: settingsStore.chatPresets[idx].regexes, incoming: rules)
         settingsStore.chatPresets[idx].regexes = merge.merged
-        statusMessage = "Preset regexes: +\(merge.addedCount) added, \(merge.updatedCount) updated."
         haptics.perform(.success, enabled: display.enableUIHaptics)
+        DomChatToastCenter.shared.show("Preset regexes: +\(merge.addedCount) added, \(merge.updatedCount) updated", style: .success)
     }
 }
 
-private struct PresetBlockEditorView: View {
+// MARK: - Block Editor & 4-Scope Regex Rule Editor Sheets
+
+private struct PresetBlockEditorSheet: View {
     @Binding var block: PresetPromptBlock
+    let onClose: () -> Void
 
     var body: some View {
-        Form {
-            Section("Block Info") {
-                TextField("Name", text: $block.name)
-                Toggle("Enabled", isOn: $block.enabled)
-                if !block.marker {
-                    Picker("Role", selection: $block.role) {
-                        Text("System").tag(PresetBlockRole.system)
-                        Text("User").tag(PresetBlockRole.user)
-                        Text("Assistant").tag(PresetBlockRole.assistant)
-                    }
-                    Picker("Position", selection: $block.injectionPosition) {
-                        Text("Relative Order").tag(PresetBlockPosition.relative)
-                        Text("In-Chat @ Depth").tag(PresetBlockPosition.depth)
-                    }
-                    if block.injectionPosition == .depth {
-                        Stepper("Depth: \(block.injectionDepth)", value: $block.injectionDepth, in: 0...25)
-                    }
-                }
-            }
-            if !block.marker {
-                Section("Prompt Content") {
-                    TextField("Content", text: $block.content, axis: .vertical)
-                        .lineLimit(6...18)
-                        .font(.subheadline.monospaced())
-                }
-            }
-        }
-        .navigationTitle(block.name)
-    }
-}
-
-private struct PresetSamplersAndFormattingSheet: View {
-    @Binding var preset: ChatPreset
-    let display: DisplaySetting
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("Core Samplers") {
-                    Toggle("Enable Preset Samplers", isOn: $preset.samplers.enabled)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(String(format: "Temperature (%.2f)", preset.samplers.temperature ?? 0.85))
-                        DomChatSlider(
-                            value: Binding(get: { preset.samplers.temperature ?? 0.85 }, set: { preset.samplers.temperature = $0 }),
-                            in: 0...2.0,
-                            step: 0.05,
-                            display: display,
-                            valueFormatter: { String(format: "%.2f", $0) }
-                        )
-                    }
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(String(format: "Top P (%.2f)", preset.samplers.topP ?? 0.95))
-                        DomChatSlider(
-                            value: Binding(get: { preset.samplers.topP ?? 0.95 }, set: { preset.samplers.topP = $0 }),
-                            in: 0.05...1.0,
-                            step: 0.05,
-                            display: display,
-                            valueFormatter: { String(format: "%.2f", $0) }
-                        )
-                    }
-                    Stepper("Top K: \(preset.samplers.topK ?? 0)", value: Binding(get: { preset.samplers.topK ?? 0 }, set: { preset.samplers.topK = $0 == 0 ? nil : $0 }), in: 0...200)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(String(format: "Frequency Penalty (%.2f)", preset.samplers.frequencyPenalty ?? 0))
-                        DomChatSlider(
-                            value: Binding(get: { preset.samplers.frequencyPenalty ?? 0 }, set: { preset.samplers.frequencyPenalty = $0 }),
-                            in: -2.0...2.0,
-                            step: 0.1,
-                            display: display,
-                            valueFormatter: { String(format: "%.2f", $0) }
-                        )
-                    }
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(String(format: "Presence Penalty (%.2f)", preset.samplers.presencePenalty ?? 0))
-                        DomChatSlider(
-                            value: Binding(get: { preset.samplers.presencePenalty ?? 0 }, set: { preset.samplers.presencePenalty = $0 }),
-                            in: -2.0...2.0,
-                            step: 0.1,
-                            display: display,
-                            valueFormatter: { String(format: "%.2f", $0) }
-                        )
-                    }
-                    Stepper(
-                        "Max Response Tokens: \(preset.samplers.maxResponseTokens ?? 4096)",
-                        value: Binding(get: { preset.samplers.maxResponseTokens ?? 4096 }, set: { preset.samplers.maxResponseTokens = $0 }),
-                        in: 256...32768,
-                        step: 256
-                    )
-                    Stepper(
-                        "Max Context Tokens: \(preset.samplers.maxContextTokens ?? 131072)",
-                        value: Binding(get: { preset.samplers.maxContextTokens ?? 131072 }, set: { preset.samplers.maxContextTokens = $0 }),
-                        in: 4096...262144,
-                        step: 4096
-                    )
-                }
-
-                Section("Formatting & Post-Processing") {
-                    Picker("Post-Processing", selection: $preset.formatting.postProcessing) {
-                        ForEach(PromptPostProcessingMode.allCases) { m in
-                            Text(m.displayName).tag(m)
+        VStack(spacing: 0) {
+            DomChatSheetHeader(title: block.name, subtitle: block.marker ? "Marker Block" : "Custom Prompt Block", onClose: onClose)
+            ScrollView {
+                VStack(spacing: 14) {
+                    DomChatSettingsGroup {
+                        DomChatSettingItem(title: "Include in prompt") {
+                            DomChatGlassSwitch(isOn: $block.enabled)
+                        }
+                        if !block.marker {
+                            VStack(spacing: 10) {
+                                TextField("Block Name", text: $block.name)
+                                    .padding(10).foregroundStyle(.white)
+                                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                                Picker("Role", selection: $block.role) {
+                                    Text("System").tag(PresetBlockRole.system)
+                                    Text("User").tag(PresetBlockRole.user)
+                                    Text("Assistant").tag(PresetBlockRole.assistant)
+                                }
+                                .pickerStyle(.segmented)
+                                Picker("Placement", selection: $block.injectionPosition) {
+                                    Text("In Stack Order").tag(PresetBlockPosition.relative)
+                                    Text("In-Chat @ Depth").tag(PresetBlockPosition.depth)
+                                }
+                                .pickerStyle(.segmented)
+                                if block.injectionPosition == .depth {
+                                    Stepper("Depth: \(block.injectionDepth)", value: $block.injectionDepth, in: 0...25)
+                                        .foregroundStyle(.white)
+                                }
+                                TextField("Prompt Content (supports {{char}}, {{user}})", text: $block.content, axis: .vertical)
+                                    .lineLimit(6...18)
+                                    .font(.caption.monospaced())
+                                    .padding(10)
+                                    .foregroundStyle(.white)
+                                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                            }
+                            .padding(14)
                         }
                     }
-                    Toggle("Squash System Messages", isOn: $preset.formatting.squashSystemMessages)
-                    TextField("World Info Format", text: $preset.formatting.wiFormat)
-                    TextField("Personality Format", text: $preset.formatting.personalityFormat)
-                    TextField("Scenario Format", text: $preset.formatting.scenarioFormat, axis: .vertical)
-                    TextField("Assistant Prefill", text: $preset.formatting.assistantPrefill, axis: .vertical)
-                        .lineLimit(2...5)
                 }
+                .padding(16)
             }
-            .navigationTitle("Samplers & Formatting")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-            }
+            Button("Done", action: onClose)
+                .font(.subheadline.weight(.bold)).foregroundStyle(.black)
+                .frame(maxWidth: .infinity, height: 46).background(Color.white, in: Capsule())
+                .padding(16)
         }
+        .background(Color.black.ignoresSafeArea())
+        .domChatKeyboardDoneToolbar()
     }
 }
 
-private struct RegexScriptEditorView: View {
+private struct RegexRuleEditorSheet: View {
     @Binding var rule: PresetRegexRule
     let regexCodec: any RegexCodecProtocol
+    let onClose: () -> Void
     @State private var testInput: String = "<think>example reasoning</think>\nHello *world*!"
 
+    private let scopes: [(name: String, placementId: Int)] = [
+        ("AI Output", 2),
+        ("User Input", 1),
+        ("World Info", 3),
+        ("Reasoning", 4),
+    ]
+
     var body: some View {
-        Form {
-            Section("Rule Details") {
-                TextField("Script Name", text: $rule.scriptName)
-                Toggle("Enabled", isOn: $rule.enabled)
-                Toggle("Display Only (markdownOnly)", isOn: $rule.markdownOnly)
-                Toggle("Prompt Only (promptOnly)", isOn: $rule.promptOnly)
-                Toggle("Run On Edit", isOn: $rule.runOnEdit)
+        VStack(spacing: 0) {
+            DomChatSheetHeader(title: rule.scriptName, subtitle: "Regex Script Editor", onClose: onClose)
+            ScrollView {
+                VStack(spacing: 14) {
+                    DomChatSettingsGroup(title: "Script Details") {
+                        DomChatSettingItem(title: "Enabled") { DomChatGlassSwitch(isOn: $rule.enabled) }
+                        DomChatSettingItem(title: "Display Only") { DomChatGlassSwitch(isOn: $rule.markdownOnly) }
+                        DomChatSettingItem(title: "Prompt Only") { DomChatGlassSwitch(isOn: $rule.promptOnly) }
+                        DomChatSettingItem(title: "Run on Edit", showDivider: false) { DomChatGlassSwitch(isOn: $rule.runOnEdit) }
+                    }
+
+                    // 4 Scope Pills (`AI Output`, `User Input`, `World Info`, `Reasoning`, NO Slash Command)
+                    DomChatSettingsGroup(title: "Applies To") {
+                        HStack(spacing: 6) {
+                            ForEach(scopes, id: \.placementId) { s in
+                                let active = rule.placement.contains(s.placementId)
+                                Button(s.name) {
+                                    if active { rule.placement.removeAll { $0 == s.placementId } }
+                                    else { rule.placement.append(s.placementId) }
+                                }
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(active ? .black : .white)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .background(active ? Color.white : Color.white.opacity(0.08), in: Capsule())
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(14)
+                    }
+
+                    DomChatSettingsGroup(title: "Pattern & Replace") {
+                        VStack(spacing: 10) {
+                            TextField("Script Name", text: $rule.scriptName)
+                                .padding(10).foregroundStyle(.white)
+                                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                            TextField("Find Regex (/pattern/flags)", text: $rule.findRegex)
+                                .font(.caption.monospaced())
+                                .autocorrectionDisabled()
+                                .textInputAutocapitalization(.never)
+                                .padding(10).foregroundStyle(.white)
+                                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                            TextField("Replace With", text: $rule.replaceString, axis: .vertical)
+                                .font(.caption.monospaced())
+                                .lineLimit(2...6)
+                                .padding(10).foregroundStyle(.white)
+                                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                        }
+                        .padding(14)
+                    }
+
+                    DomChatSettingsGroup(title: "Live Tester") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            TextField("Sample text...", text: $testInput, axis: .vertical)
+                                .lineLimit(2...4)
+                                .padding(10).foregroundStyle(.white)
+                                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                            let stage: RegexApplyStage = rule.markdownOnly ? .display : (rule.promptOnly ? .prompt : .persist)
+                            let output = regexCodec.applyRegexRules(text: testInput, rules: [rule], placement: rule.placement.first ?? 2, stage: stage, depth: 0, charName: "Vexa", userName: "User")
+                            Text(output.isEmpty ? "(empty output)" : output)
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.white.opacity(0.75))
+                        }
+                        .padding(14)
+                    }
+                }
+                .padding(16)
             }
-            Section("Pattern & Replacement") {
-                TextField("Find Regex (/pattern/flags)", text: $rule.findRegex)
-                    .font(.subheadline.monospaced())
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                TextField("Replace String", text: $rule.replaceString, axis: .vertical)
-                    .font(.subheadline.monospaced())
-                    .lineLimit(2...6)
-            }
-            Section("Live Tester") {
-                TextField("Sample input...", text: $testInput, axis: .vertical)
-                    .lineLimit(2...5)
-                let stage: RegexApplyStage = rule.markdownOnly ? .display : (rule.promptOnly ? .prompt : .persist)
-                let output = regexCodec.applyRegexRules(
-                    text: testInput,
-                    rules: [rule],
-                    placement: rule.placement.first ?? 2,
-                    stage: stage,
-                    depth: 0,
-                    charName: "Vexa",
-                    userName: "User"
-                )
-                Text(output.isEmpty ? "(empty output)" : output)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-            }
+            Button("Save", action: onClose)
+                .font(.subheadline.weight(.bold)).foregroundStyle(.black)
+                .frame(maxWidth: .infinity, height: 46).background(Color.white, in: Capsule())
+                .padding(16)
         }
-        .navigationTitle(rule.scriptName)
+        .background(Color.black.ignoresSafeArea())
+        .domChatKeyboardDoneToolbar()
     }
 }

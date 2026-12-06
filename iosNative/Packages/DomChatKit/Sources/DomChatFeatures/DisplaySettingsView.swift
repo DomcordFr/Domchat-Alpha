@@ -6,11 +6,21 @@ import CoreText
 import DomChatContracts
 import DomChatDesignSystem
 
+// MARK: - 1. Display & Theme Settings (`SettingDisplayPage`, Spec §8.2)
+
 public struct DisplaySettingsView: View {
     private let settingsStore: any SettingsStoring
     private let haptics: any HapticPerforming
 
-    @State private var selectedWallpaperItem: PhotosPickerItem? = nil
+    @State private var openSubPage: DisplaySubRoute? = nil
+
+    private enum DisplaySubRoute: Hashable, Identifiable {
+        case surfaceOptics
+        case chatBubbles
+        case wallpaper
+        case fonts
+        var id: Self { self }
+    }
 
     public init(settingsStore: any SettingsStoring, haptics: any HapticPerforming) {
         self.settingsStore = settingsStore
@@ -18,414 +28,602 @@ public struct DisplaySettingsView: View {
     }
 
     private var display: DisplaySetting { settingsStore.displaySetting }
-    private var palette: DomChatThemePalette {
-        DomChatThemePalette.resolve(
-            id: display.themeId,
-            dark: display.colorScheme != .light,
-            isOled: display.uiSurfaceTier == .oled
-        )
-    }
 
     public var body: some View {
-        ScrollView {
-            VStack(spacing: 18) {
-                previewCard
-
-                // Color Scheme & Surface Tiers
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Color Scheme & Surface Style")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(palette.onSurface)
-
-                    Picker("Appearance", selection: Binding(
-                        get: { display.colorScheme },
-                        set: { scheme in
-                            settingsStore.updateDisplaySetting { $0.colorScheme = scheme }
-                        }
-                    )) {
-                        Text("System").tag(ColorSchemePreference.system)
-                        Text("Dark").tag(ColorSchemePreference.dark)
-                        Text("Light").tag(ColorSchemePreference.light)
+        DomChatOneUIScaffold(title: "Display & Theme", bottomChinHeight: 72) {
+            VStack(spacing: 16) {
+                // Interactive 232pt RootLiveThemeStage (`Seraphina`)
+                ZStack {
+                    Color.black
+                    if let wp = display.globalBackgroundPath {
+                        DomChatLocalImageView(pathOrURL: wp, maxPixelDimension: 720, contentMode: .fill)
+                            .blur(radius: display.globalBackgroundBlur * 0.25)
                     }
-                    .pickerStyle(.segmented)
+                    Color.black.opacity(max(0.25, display.globalBackgroundDim))
 
-                    Picker("UI Surface", selection: Binding(
+                    VStack(spacing: 10) {
+                        // Tapping Top Bar -> Surface Optics
+                        HStack {
+                            Image(systemName: "line.3.horizontal").font(.caption)
+                            Spacer()
+                            Text("Seraphina").font(.caption.weight(.bold))
+                            Spacer()
+                            Circle().stroke(Color.white.opacity(0.6), lineWidth: 2).frame(width: 12, height: 12)
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(Color.black.opacity(0.75), in: Capsule())
+                        .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                        .onTapGesture { openSubPage = .surfaceOptics }
+
+                        Spacer(minLength: 4)
+
+                        // Tapping Bubbles -> Chat Bubbles
+                        VStack(spacing: 6) {
+                            HStack {
+                                Text("*The candlelight flickers across the obsidian table.*")
+                                    .font(.caption)
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .background(Color.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 16))
+                                    .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                                Spacer()
+                            }
+                            HStack {
+                                Spacer()
+                                Text("\"Ready whenever you are.\"")
+                                    .font(.caption)
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 16))
+                                    .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                            }
+                        }
+                        .onTapGesture { openSubPage = .chatBubbles }
+
+                        Spacer(minLength: 4)
+
+                        Text("Tap top bar, bubbles, or backdrop to edit")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.white.opacity(0.48))
+                    }
+                    .padding(14)
+                }
+                .frame(height: 232)
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                .contentShape(Rectangle())
+                .onTapGesture { openSubPage = .wallpaper }
+
+                // Link UI & Bubbles Card
+                DomChatSettingsGroup {
+                    DomChatSettingItem(
+                        icon: "link",
+                        iconColor: .cyan,
+                        title: "Link UI & Bubbles",
+                        subtitle: "Share glass optics across chrome and chat bubbles",
+                        showDivider: false
+                    ) {
+                        DomChatGlassSwitch(isOn: Binding(
+                            get: { display.linkUiAndBubbleStyle },
+                            set: { linked in
+                                settingsStore.updateDisplaySetting { d in
+                                    d.linkUiAndBubbleStyle = linked
+                                    if linked { d.bubbleSurfaceTier = d.uiSurfaceTier }
+                                }
+                            }
+                        ))
+                    }
+                }
+
+                // Appearance & Behavior Navigation Group
+                DomChatSettingsGroup(title: "Appearance & Behavior") {
+                    DomChatSettingItem(
+                        icon: "drop.halffull",
+                        iconColor: .mint,
+                        title: "Surface & Bar Optics",
+                        subtitle: "\(display.uiSurfaceTier.displayName) · Alpha \(Int(display.glassAlpha * 100))%",
+                        action: { openSubPage = .surfaceOptics }
+                    ) { chevron }
+
+                    DomChatSettingItem(
+                        icon: "bubble.left.and.bubble.right.fill",
+                        iconColor: .blue,
+                        title: "Chat Bubbles",
+                        subtitle: display.chatMessageStyle.displayName,
+                        action: { openSubPage = .chatBubbles }
+                    ) { chevron }
+
+                    DomChatSettingItem(
+                        icon: "photo.artframe",
+                        iconColor: .purple,
+                        title: "Wallpaper & Atmosphere",
+                        subtitle: display.globalBackgroundPath == nil ? "None configured" : "Custom Image Active",
+                        action: { openSubPage = .wallpaper }
+                    ) { chevron }
+
+                    DomChatSettingItem(
+                        icon: "textformat.size",
+                        iconColor: .orange,
+                        title: "Fonts & Typography",
+                        subtitle: display.useSystemFont ? "System Font" : (display.customFontName ?? "Custom Font"),
+                        showDivider: false,
+                        action: { openSubPage = .fonts }
+                    ) { chevron }
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+        .navigationDestination(item: $openSubPage) { route in
+            switch route {
+            case .surfaceOptics:
+                SurfaceOpticsSubPage(settingsStore: settingsStore, haptics: haptics)
+            case .chatBubbles:
+                ChatBubblesSubPage(settingsStore: settingsStore, haptics: haptics)
+            case .wallpaper:
+                WallpaperSubPage(settingsStore: settingsStore)
+            case .fonts:
+                FontsAndTypographyView(settingsStore: settingsStore, haptics: haptics)
+            }
+        }
+    }
+
+    private var chevron: some View {
+        Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.45))
+    }
+}
+
+// MARK: - Surface & Bar Optics SubPage (`MaterialModeDeck`)
+
+private struct SurfaceOpticsSubPage: View {
+    let settingsStore: any SettingsStoring
+    let haptics: any HapticPerforming
+
+    private var display: DisplaySetting { settingsStore.displaySetting }
+
+    var body: some View {
+        DomChatOneUIScaffold(title: "Surface & Bar Optics") {
+            VStack(spacing: 16) {
+                DomChatSegmentedTabs(
+                    tabs: SurfaceTier.allCases,
+                    selection: Binding(
                         get: { display.uiSurfaceTier },
                         set: { tier in
                             haptics.perform(.pop, enabled: display.enableUIHaptics)
                             settingsStore.updateDisplaySetting { d in
                                 d.uiSurfaceTier = tier
-                                if d.linkUiAndBubbleStyle {
-                                    d.bubbleSurfaceTier = tier
-                                }
+                                if d.linkUiAndBubbleStyle { d.bubbleSurfaceTier = tier }
                             }
+                            DomChatToastCenter.shared.show("Applied \(tier.displayName) surface", style: .restart)
                         }
-                    )) {
-                        ForEach(SurfaceTier.allCases) { tier in
-                            Text(tier.displayName).tag(tier)
-                        }
+                    ),
+                    label: { $0.displayName }
+                )
+
+                if display.uiSurfaceTier == .oled {
+                    DomChatSettingsGroup {
+                        DomChatSettingItem(
+                            icon: "moon.stars.fill",
+                            iconColor: .white,
+                            title: "Pure OLED Active",
+                            subtitle: "True #000000 black surfaces with crisp 0.5pt hairline specular borders for peak contrast & 120fps speed.",
+                            showDivider: false
+                        )
                     }
-                    .pickerStyle(.segmented)
-
-                    Toggle("Link UI & Chat Bubble Style", isOn: Binding(
-                        get: { display.linkUiAndBubbleStyle },
-                        set: { linked in
-                            settingsStore.updateDisplaySetting { d in
-                                d.linkUiAndBubbleStyle = linked
-                                if linked { d.bubbleSurfaceTier = d.uiSurfaceTier }
-                            }
-                        }
-                    ))
-                    .foregroundStyle(palette.onSurface)
-
-                    if !display.linkUiAndBubbleStyle {
-                        Text("Chat Bubble Style")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(palette.onSurface)
-                        Picker("Bubble Style", selection: Binding(
-                            get: { display.bubbleSurfaceTier },
-                            set: { tier in
-                                haptics.perform(.pop, enabled: display.enableUIHaptics)
-                                settingsStore.updateDisplaySetting { $0.bubbleSurfaceTier = tier }
-                            }
-                        )) {
-                            ForEach(SurfaceTier.allCases) { tier in
-                                Text(tier.displayName).tag(tier)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                    }
-                }
-                .padding(16)
-                .adaptiveGlassSurface(in: RoundedRectangle(cornerRadius: 20), display: display)
-
-                // Theme Palettes
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Color Theme")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(palette.onSurface)
-
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 10)], spacing: 10) {
-                        ForEach(ThemePaletteID.allCases) { theme in
-                            let itemPalette = DomChatThemePalette.resolve(id: theme, dark: true, isOled: false)
-                            let selected = display.themeId == theme
-                            Button {
-                                haptics.perform(.pop, enabled: display.enableUIHaptics)
-                                settingsStore.updateDisplaySetting { $0.themeId = theme }
-                            } label: {
-                                HStack(spacing: 8) {
-                                    Circle()
-                                        .fill(itemPalette.primary)
-                                        .frame(width: 16, height: 16)
-                                    Text(theme.displayName)
-                                        .font(.caption.weight(.medium))
-                                        .foregroundStyle(palette.onSurface)
-                                        .lineLimit(1)
-                                    Spacer()
-                                }
-                                .padding(10)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 12)
-                                        .fill(itemPalette.surfaceContainer)
-                                        .overlay {
-                                            if selected {
-                                                RoundedRectangle(cornerRadius: 12)
-                                                    .strokeBorder(palette.primary, lineWidth: 1.5)
-                                            } else {
-                                                RoundedRectangle(cornerRadius: 12)
-                                                    .strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5)
-                                            }
-                                        }
+                } else {
+                    DomChatSettingsGroup(title: "Glass Tunables") {
+                        VStack(spacing: 12) {
+                            DomChatSlider(
+                                value: Binding(get: { display.glassAlpha }, set: { v in settingsStore.updateDisplaySetting { $0.glassAlpha = v } }),
+                                in: 0...1,
+                                step: 0.05,
+                                label: "UI Glass Opacity",
+                                display: display
+                            )
+                            DomChatSlider(
+                                value: Binding(get: { display.glassBlur }, set: { v in settingsStore.updateDisplaySetting { $0.glassBlur = v } }),
+                                in: 0...100,
+                                step: 2,
+                                label: "UI Glass Blur Radius",
+                                display: display,
+                                valueFormatter: { "\(Int($0)) pt" }
+                            )
+                            if display.uiSurfaceTier == .liquidGlass {
+                                DomChatSlider(
+                                    value: Binding(get: { display.glassDepthScale }, set: { v in settingsStore.updateDisplaySetting { $0.glassDepthScale = v } }),
+                                    in: 0...3.0,
+                                    step: 0.1,
+                                    label: "Glass Depth / Refraction",
+                                    display: display,
+                                    valueFormatter: { String(format: "%.1fx", $0) }
+                                )
+                                DomChatSlider(
+                                    value: Binding(get: { display.glassSpecularIntensity }, set: { v in settingsStore.updateDisplaySetting { $0.glassSpecularIntensity = v } }),
+                                    in: 0...1,
+                                    step: 0.05,
+                                    label: "Specular Highlight",
+                                    display: display
                                 )
                             }
                         }
+                        .padding(14)
                     }
                 }
-                .padding(16)
-                .adaptiveGlassSurface(in: RoundedRectangle(cornerRadius: 20), display: display)
 
-                // Display Sub-Pages (Clean larger icons, no background/border boxes)
-                VStack(spacing: 4) {
-                    NavigationLink {
-                        GlassOpticsSubPage(settingsStore: settingsStore, haptics: haptics)
-                    } label: {
-                        subPageRow(icon: "drop.halffull", title: "Liquid Glass Optics & Tint", subtitle: "Opacity, blur, specular & tint presets")
+                DomChatSettingsGroup(title: "Top & Bottom Fade Bars") {
+                    VStack(spacing: 12) {
+                        DomChatSlider(
+                            value: Binding(get: { display.barGradientDensity }, set: { v in settingsStore.updateDisplaySetting { $0.barGradientDensity = v } }),
+                            in: 0...1,
+                            step: 0.05,
+                            label: "Bar Gradient Density",
+                            display: display
+                        )
+                        DomChatSlider(
+                            value: Binding(get: { display.barGradientBlur }, set: { v in settingsStore.updateDisplaySetting { $0.barGradientBlur = v } }),
+                            in: 0...60,
+                            step: 2,
+                            label: "Bar Gradient Blur",
+                            display: display,
+                            valueFormatter: { "\(Int($0)) pt" }
+                        )
                     }
-                    Divider().opacity(0.15)
-                    NavigationLink {
-                        TypographySubPage(settingsStore: settingsStore, haptics: haptics)
-                    } label: {
-                        subPageRow(icon: "textformat.size", title: "Typography, Fonts & RP Colors", subtitle: display.customFontName ?? "System Dynamic Type")
-                    }
-                    Divider().opacity(0.15)
-                    NavigationLink {
-                        WallpaperSubPage(settingsStore: settingsStore, selectedWallpaperItem: $selectedWallpaperItem)
-                    } label: {
-                        subPageRow(icon: "photo.on.rectangle.angled", title: "Chat Wallpaper & Backdrop", subtitle: display.globalBackgroundPath == nil ? "None" : "Custom Image")
+                    .padding(14)
+
+                    if display.uiSurfaceTier == .liquidGlass {
+                        DomChatSettingItem(title: "Chromatic Dispersion", showDivider: false) {
+                            DomChatGlassSwitch(isOn: Binding(
+                                get: { display.glassChromaticDispersion },
+                                set: { v in settingsStore.updateDisplaySetting { $0.glassChromaticDispersion = v } }
+                            ))
+                        }
                     }
                 }
-                .padding(14)
-                .adaptiveGlassSurface(in: RoundedRectangle(cornerRadius: 20), display: display)
+
+                DomChatSettingsGroup(title: "Theme Accent & Motion") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Palette")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.white.opacity(0.65))
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 8)], spacing: 8) {
+                            ForEach(ThemePaletteID.allCases) { theme in
+                                let itemPalette = DomChatThemePalette.resolve(id: theme, dark: true, isOled: false)
+                                let selected = display.themeId == theme
+                                Button {
+                                    settingsStore.updateDisplaySetting { $0.themeId = theme }
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Circle().fill(itemPalette.primary).frame(width: 14, height: 14)
+                                        Text(theme.displayName).font(.caption).foregroundStyle(.white).lineLimit(1)
+                                        Spacer()
+                                    }
+                                    .padding(10)
+                                    .background(Color.black, in: RoundedRectangle(cornerRadius: 12))
+                                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? itemPalette.primary : Color.white.opacity(0.16), lineWidth: selected ? 1.2 : 0.5))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .padding(14)
+
+                    DomChatSettingItem(title: "New Chat on Start") {
+                        DomChatGlassSwitch(isOn: Binding(
+                            get: { settingsStore.createNewConversationOnStart },
+                            set: { settingsStore.createNewConversationOnStart = $0 }
+                        ))
+                    }
+                    DomChatSettingItem(title: "Notification on Completion") {
+                        DomChatGlassSwitch(isOn: Binding(
+                            get: { display.enableNotificationOnCompletion },
+                            set: { v in settingsStore.updateDisplaySetting { $0.enableNotificationOnCompletion = v } }
+                        ))
+                    }
+                    DomChatSettingItem(title: "Chat Switching Animation", showDivider: false) {
+                        DomChatGlassSwitch(isOn: Binding(
+                            get: { display.enableChatSwitchingAnimation },
+                            set: { v in settingsStore.updateDisplaySetting { $0.enableChatSwitchingAnimation = v } }
+                        ))
+                    }
+                }
             }
-            .padding(16)
+            .padding(.horizontal, 16)
         }
-        .background(palette.background.ignoresSafeArea())
-        .navigationTitle("Appearance & Liquid Glass")
-        .navigationBarTitleDisplayMode(.inline)
-        .onChange(of: selectedWallpaperItem) { _, item in
+    }
+}
+
+// MARK: - Chat Bubbles SubPage
+
+private struct ChatBubblesSubPage: View {
+    let settingsStore: any SettingsStoring
+    let haptics: any HapticPerforming
+
+    private var display: DisplaySetting { settingsStore.displaySetting }
+
+    var body: some View {
+        DomChatOneUIScaffold(title: "Chat Bubbles") {
+            VStack(spacing: 16) {
+                DomChatSegmentedTabs(
+                    tabs: ChatMessageStyle.allCases,
+                    selection: Binding(
+                        get: { display.chatMessageStyle },
+                        set: { style in
+                            haptics.perform(.pop, enabled: display.enableUIHaptics)
+                            settingsStore.updateDisplaySetting { $0.chatMessageStyle = style }
+                        }
+                    ),
+                    label: { $0.displayName }
+                )
+
+                if !display.linkUiAndBubbleStyle {
+                    DomChatSettingsGroup(title: "Bubble Surface Material") {
+                        DomChatSegmentedTabs(
+                            tabs: SurfaceTier.allCases,
+                            selection: Binding(
+                                get: { display.bubbleSurfaceTier },
+                                set: { tier in settingsStore.updateDisplaySetting { $0.bubbleSurfaceTier = tier } }
+                            ),
+                            label: { $0.displayName }
+                        )
+                        .padding(12)
+
+                        VStack(spacing: 12) {
+                            DomChatSlider(
+                                value: Binding(get: { display.chatBubbleAlpha }, set: { v in settingsStore.updateDisplaySetting { $0.chatBubbleAlpha = v } }),
+                                in: 0...1,
+                                step: 0.05,
+                                label: "Bubble Opacity",
+                                display: display
+                            )
+                            DomChatSlider(
+                                value: Binding(get: { display.chatBubbleBlur }, set: { v in settingsStore.updateDisplaySetting { $0.chatBubbleBlur = v } }),
+                                in: 0...100,
+                                step: 2,
+                                label: "Bubble Blur Radius",
+                                display: display,
+                                valueFormatter: { "\(Int($0)) pt" }
+                            )
+                            DomChatSlider(
+                                value: Binding(get: { display.bubbleSpecularIntensity }, set: { v in settingsStore.updateDisplaySetting { $0.bubbleSpecularIntensity = v } }),
+                                in: 0...1,
+                                step: 0.05,
+                                label: "Bubble Specular Intensity",
+                                display: display
+                            )
+                        }
+                        .padding(14)
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+}
+
+// MARK: - Wallpaper & Atmosphere SubPage (188pt Seraphina Preview)
+
+private struct WallpaperSubPage: View {
+    let settingsStore: any SettingsStoring
+    @State private var pickedItem: PhotosPickerItem? = nil
+    @State private var showPicker = false
+
+    private var display: DisplaySetting { settingsStore.displaySetting }
+
+    var body: some View {
+        DomChatOneUIScaffold(title: "Wallpaper & Atmosphere") {
+            VStack(spacing: 16) {
+                ZStack {
+                    Color.black
+                    if let path = display.globalBackgroundPath {
+                        DomChatLocalImageView(pathOrURL: path, maxPixelDimension: 720, contentMode: .fill)
+                            .blur(radius: display.globalBackgroundBlur * 0.35)
+                    }
+                    Color.black.opacity(display.globalBackgroundDim)
+                    Text("Seraphina · Live Backdrop Preview")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.85))
+                }
+                .frame(height: 188)
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+
+                DomChatSettingsGroup(title: "Global Wallpaper") {
+                    DomChatSettingItem(
+                        icon: "photo.on.rectangle",
+                        title: display.globalBackgroundPath == nil ? "Choose Wallpaper" : "Change Wallpaper",
+                        subtitle: display.globalBackgroundPath == nil ? "Pick an image from Photos" : "Tap to replace current backdrop",
+                        showDivider: display.globalBackgroundPath != nil,
+                        action: { showPicker = true }
+                    )
+                    if display.globalBackgroundPath != nil {
+                        DomChatSettingItem(
+                            icon: "trash",
+                            iconColor: .red,
+                            title: "Remove Wallpaper",
+                            showDivider: false,
+                            action: { settingsStore.updateDisplaySetting { $0.globalBackgroundPath = nil } }
+                        )
+                    }
+                }
+
+                DomChatSettingsGroup(title: "Blur & Dimming") {
+                    VStack(spacing: 12) {
+                        DomChatSegmentedTabs(
+                            tabs: BlurStylePreference.allCases,
+                            selection: Binding(
+                                get: { display.globalBackgroundBlurStyle },
+                                set: { v in settingsStore.updateDisplaySetting { $0.globalBackgroundBlurStyle = v } }
+                            ),
+                            label: { $0.displayName }
+                        )
+                        DomChatSlider(
+                            value: Binding(get: { display.globalBackgroundDim }, set: { v in settingsStore.updateDisplaySetting { $0.globalBackgroundDim = v } }),
+                            in: 0...0.95,
+                            step: 0.05,
+                            label: "Wallpaper Dimming",
+                            display: display
+                        )
+                        DomChatSlider(
+                            value: Binding(get: { display.globalBackgroundBlur }, set: { v in settingsStore.updateDisplaySetting { $0.globalBackgroundBlur = v } }),
+                            in: 0...100,
+                            step: 2,
+                            label: "Wallpaper Blur",
+                            display: display,
+                            valueFormatter: { "\(Int($0)) pt" }
+                        )
+                        if display.globalBackgroundBlurStyle == .bottomFade {
+                            DomChatSlider(
+                                value: Binding(get: { display.globalBackgroundBlurHeightFraction }, set: { v in settingsStore.updateDisplaySetting { $0.globalBackgroundBlurHeightFraction = v } }),
+                                in: 0.1...1.0,
+                                step: 0.05,
+                                label: "Fade Blur Height",
+                                display: display
+                            )
+                        }
+                    }
+                    .padding(14)
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+        .photosPicker(isPresented: $showPicker, selection: $pickedItem, matching: .images)
+        .onChange(of: pickedItem) { _, item in
             guard let item else { return }
             Task {
                 if let data = try? await item.loadTransferable(type: Data.self),
                    let saved = settingsStore.saveLocalAssetImage(data: data, folder: "wallpapers", fileExtension: "jpg") {
                     settingsStore.updateDisplaySetting { $0.globalBackgroundPath = saved }
                 }
-                selectedWallpaperItem = nil
+                pickedItem = nil
             }
         }
-    }
-
-    private func subPageRow(icon: String, title: String, subtitle: String) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: icon)
-                .font(.system(size: 22, weight: .medium))
-                .foregroundStyle(palette.primary)
-                .frame(width: 30, height: 30)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(palette.onSurface)
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(palette.onSurfaceVariant)
-            }
-            Spacer()
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(palette.onSurfaceVariant)
-        }
-        .padding(.vertical, 8)
-    }
-
-    private var previewCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Live Preview")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(palette.onSurfaceVariant)
-
-            VStack(spacing: 10) {
-                HStack {
-                    Text("\"Notice how the edges dissolve cleanly.\"")
-                        .font(.caption)
-                        .foregroundStyle(palette.onSurface)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .adaptiveGlassSurface(
-                            in: RoundedRectangle(cornerRadius: 16),
-                            kind: .chatBubble,
-                            display: display
-                        )
-                    Spacer()
-                }
-                HStack {
-                    Spacer()
-                    Text("Looks sharp on \(display.resolvedBubbleTier.displayName)!")
-                        .font(.caption)
-                        .foregroundStyle(palette.onSurface)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .adaptiveGlassSurface(
-                            in: RoundedRectangle(cornerRadius: 16),
-                            kind: .chatBubble,
-                            display: display
-                        )
-                }
-            }
-            .padding(12)
-            .background(
-                LinearGradient(
-                    colors: [palette.primary.opacity(0.28), palette.surfaceContainer, Color.black],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
-        }
-        .padding(14)
-        .adaptiveGlassSurface(in: RoundedRectangle(cornerRadius: 20), display: display)
     }
 }
 
-// MARK: - Display Sub-Pages (Optics, Typography & Fonts, Wallpaper)
+// MARK: - 2. Fonts & Typography View (`SettingFontsPage`, Spec §8.3)
 
-private struct GlassOpticsSubPage: View {
-    let settingsStore: any SettingsStoring
-    let haptics: any HapticPerforming
+public struct FontsAndTypographyView: View {
+    private let settingsStore: any SettingsStoring
+    private let haptics: any HapticPerforming
 
-    private var display: DisplaySetting { settingsStore.displaySetting }
-    private var palette: DomChatThemePalette {
-        DomChatThemePalette.resolve(id: display.themeId, dark: display.colorScheme != .light, isOled: display.uiSurfaceTier == .oled)
-    }
-
-    private let tintOptions: [(name: String, hex: UInt64)] = [
-        ("Clear", 0x00000000),
-        ("Obsidian", 0x7E000000),
-        ("Midnight", 0x60101826),
-        ("Seafoam", 0x450E3A30),
-        ("Rose", 0x453B1622),
-    ]
-
-    var body: some View {
-        List {
-            Section("Quick Glass Presets") {
-                HStack(spacing: 8) {
-                    presetBtn("Clear") { d in d.glassAlpha = 0.08; d.chatBubbleAlpha = 0.05; d.glassTintHex = 0; d.glassPresetName = "clear" }
-                    presetBtn("Dark") { d in d.glassAlpha = 0.42; d.chatBubbleAlpha = 0.16; d.glassTintHex = 0x7E000000; d.glassPresetName = "dark" }
-                    presetBtn("Frosted") { d in d.uiSurfaceTier = .frosted; d.glassAlpha = 0.55; d.glassPresetName = "frosted" }
-                }
-            }
-
-            Section("Optics Sliders") {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("UI Surface Opacity (\(Int(display.glassAlpha * 100))%)")
-                    DomChatSlider(
-                        value: Binding(get: { display.glassAlpha }, set: { v in settingsStore.updateDisplaySetting { $0.glassAlpha = v } }),
-                        in: 0...1,
-                        accent: palette.primary,
-                        display: display
-                    )
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Chat Bubble Opacity (\(Int(display.chatBubbleAlpha * 100))%)")
-                    DomChatSlider(
-                        value: Binding(get: { display.chatBubbleAlpha }, set: { v in settingsStore.updateDisplaySetting { $0.chatBubbleAlpha = v } }),
-                        in: 0...1,
-                        accent: palette.primary,
-                        display: display
-                    )
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Specular Rim Intensity (\(Int(display.glassSpecularIntensity * 100))%)")
-                    DomChatSlider(
-                        value: Binding(get: { display.glassSpecularIntensity }, set: { v in settingsStore.updateDisplaySetting { $0.glassSpecularIntensity = v } }),
-                        in: 0...1,
-                        accent: palette.primary,
-                        display: display
-                    )
-                }
-                Toggle("Interactive Glass Physics", isOn: Binding(
-                    get: { display.interactiveGlassPhysics },
-                    set: { v in settingsStore.updateDisplaySetting { $0.interactiveGlassPhysics = v } }
-                ))
-                Toggle("Haptic Feedback", isOn: Binding(
-                    get: { display.enableUIHaptics },
-                    set: { v in settingsStore.updateDisplaySetting { $0.enableUIHaptics = v } }
-                ))
-            }
-
-            Section("Glass Tint") {
-                ForEach(tintOptions, id: \.name) { opt in
-                    Button {
-                        haptics.perform(.tick, enabled: display.enableUIHaptics)
-                        settingsStore.updateDisplaySetting { $0.glassTintHex = opt.hex }
-                    } label: {
-                        HStack {
-                            Circle().fill(opt.hex == 0 ? Color.clear : Color(argbHex: opt.hex))
-                                .frame(width: 20, height: 20)
-                                .overlay(Circle().strokeBorder(.secondary, lineWidth: 0.5))
-                            Text(opt.name).foregroundStyle(.primary)
-                            Spacer()
-                            if display.glassTintHex == opt.hex {
-                                Image(systemName: "checkmark").foregroundStyle(.tint)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        .navigationTitle("Liquid Glass Optics")
-    }
-
-    private func presetBtn(_ title: String, apply: @escaping (inout DisplaySetting) -> Void) -> some View {
-        Button(title) {
-            haptics.perform(.pop, enabled: display.enableUIHaptics)
-            settingsStore.updateDisplaySetting(apply)
-        }
-        .buttonStyle(.bordered)
-    }
-}
-
-private struct TypographySubPage: View {
-    let settingsStore: any SettingsStoring
-    let haptics: any HapticPerforming
-
+    @State private var previewMode = "App"
     @State private var showFontImporter = false
     @State private var fontError: String? = nil
 
+    private let builtInFonts = ["", "Georgia", "Palatino", "Baskerville", "Avenir Next", "Menlo"]
+
+    public init(settingsStore: any SettingsStoring, haptics: any HapticPerforming) {
+        self.settingsStore = settingsStore
+        self.haptics = haptics
+    }
+
     private var display: DisplaySetting { settingsStore.displaySetting }
-    private let presetFonts = ["", "Georgia", "Palatino", "Baskerville", "Avenir Next", "Menlo"]
 
-    var body: some View {
-        List {
-            if let fontError {
-                Section { Text(fontError).foregroundStyle(.red).font(.caption) }
-            }
+    public var body: some View {
+        DomChatOneUIScaffold(title: "Fonts & Typography", bottomChinHeight: 52) {
+            VStack(spacing: 16) {
+                // AnimatedFontPreviewCard (`App` & `Code` pills)
+                DomChatSettingsGroup {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 8) {
+                            ForEach(["App", "Code"], id: \.self) { m in
+                                Button(m) { previewMode = m }
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(previewMode == m ? .black : .white)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(previewMode == m ? Color.white : Color.white.opacity(0.08), in: Capsule())
+                                    .buttonStyle(.plain)
+                            }
+                        }
 
-            Section("Scale") {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(String(format: "Message Font Scale (%.2fx)", display.fontSizeRatio))
-                    DomChatSlider(
-                        value: Binding(get: { display.fontSizeRatio }, set: { v in settingsStore.updateDisplaySetting { $0.fontSizeRatio = v } }),
-                        in: 0.75...1.45,
-                        step: 0.05,
-                        display: display,
-                        valueFormatter: { String(format: "%.2fx", $0) }
-                    )
+                        if previewMode == "App" {
+                            Text("\"The lantern flickered across the rain-slicked cobblestones.\"")
+                                .font(display.useSystemFont || display.customFontName == nil ? .system(size: 16 * display.fontSizeRatio) : .custom(display.customFontName!, size: 16 * display.fontSizeRatio))
+                                .tracking(display.typographyLetterSpacing * 2.0)
+                                .lineSpacing(max(0, (display.typographyLineSpacing - 0.85) * 14.0))
+                                .foregroundStyle(.white)
+                        } else {
+                            Text("let roleplay = DomChat.render(markdown: \"**Hello**\")")
+                                .font(.custom(display.codeFontName ?? "Menlo", size: 13.5 * display.fontSizeRatio))
+                                .foregroundStyle(Color(rgbHex: 0x7EC8E3))
+                        }
+                    }
+                    .padding(16)
                 }
-            }
 
-            Section("Font Family") {
-                ForEach(presetFonts, id: \.self) { fontName in
-                    Button {
-                        settingsStore.updateDisplaySetting { $0.customFontName = fontName.isEmpty ? nil : fontName }
-                        haptics.perform(.tick, enabled: display.enableUIHaptics)
-                    } label: {
-                        HStack {
-                            Text(fontName.isEmpty ? "System Default (SF Pro)" : fontName)
-                                .font(fontName.isEmpty ? .body : .custom(fontName, size: 16))
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            if (display.customFontName ?? "") == fontName {
-                                Image(systemName: "checkmark").foregroundStyle(.tint)
+                DomChatSettingsGroup(title: "General") {
+                    DomChatSettingItem(title: "Use Phone System Font") {
+                        DomChatGlassSwitch(isOn: Binding(
+                            get: { display.useSystemFont },
+                            set: { v in settingsStore.updateDisplaySetting { $0.useSystemFont = v } }
+                        ))
+                    }
+                    ForEach(builtInFonts, id: \.self) { fname in
+                        DomChatSettingItem(
+                            title: fname.isEmpty ? "System Neutral Rounded" : fname,
+                            showDivider: true,
+                            action: {
+                                settingsStore.updateDisplaySetting { d in
+                                    d.useSystemFont = fname.isEmpty
+                                    d.customFontName = fname.isEmpty ? nil : fname
+                                }
+                                haptics.perform(.tick, enabled: display.enableUIHaptics)
+                            }
+                        ) {
+                            if (display.customFontName ?? "") == fname && (fname.isEmpty == display.useSystemFont) {
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(rgbHex: 0x34D399))
                             }
                         }
                     }
+                    DomChatSettingItem(
+                        icon: "plus.circle.fill",
+                        iconColor: .cyan,
+                        title: "Import Custom Font (.ttf / .otf)",
+                        subtitle: fontError,
+                        showDivider: false,
+                        action: { showFontImporter = true }
+                    )
                 }
 
-                Button {
-                    showFontImporter = true
-                } label: {
-                    Label("Import Custom Font (.ttf / .otf)", systemImage: "text.badge.plus")
+                DomChatSettingsGroup(title: "Typography Fine-Tuning") {
+                    VStack(spacing: 12) {
+                        DomChatSlider(
+                            value: Binding(get: { display.fontSizeRatio }, set: { v in settingsStore.updateDisplaySetting { $0.fontSizeRatio = v } }),
+                            in: 0.85...1.35,
+                            step: 0.05,
+                            label: "Font Size",
+                            stickyPoints: [1.0],
+                            display: display,
+                            valueFormatter: { String(format: "%.2fx", $0) }
+                        )
+                        DomChatSlider(
+                            value: Binding(get: { display.typographyLineSpacing }, set: { v in settingsStore.updateDisplaySetting { $0.typographyLineSpacing = v } }),
+                            in: 0.90...1.35,
+                            step: 0.05,
+                            label: "Line Spacing",
+                            stickyPoints: [1.0],
+                            display: display,
+                            valueFormatter: { String(format: "%.2fx", $0) }
+                        )
+                        DomChatSlider(
+                            value: Binding(get: { display.typographyLetterSpacing }, set: { v in settingsStore.updateDisplaySetting { $0.typographyLetterSpacing = v } }),
+                            in: -0.03...0.08,
+                            step: 0.01,
+                            label: "Letter Spacing",
+                            stickyPoints: [0.0],
+                            display: display,
+                            valueFormatter: { String(format: "%.2f", $0) }
+                        )
+                    }
+                    .padding(14)
                 }
             }
-
-            Section("Roleplay Color Overrides") {
-                TextField("Dialogue Color Hex (e.g. #86D6BE)", text: Binding(
-                    get: { display.customDialogueColorHex ?? "" },
-                    set: { val in settingsStore.updateDisplaySetting { $0.customDialogueColorHex = val.isEmpty ? nil : val } }
-                ))
-                TextField("Action *...* Color Hex (e.g. #A5A5B0)", text: Binding(
-                    get: { display.customActionColorHex ?? "" },
-                    set: { val in settingsStore.updateDisplaySetting { $0.customActionColorHex = val.isEmpty ? nil : val } }
-                ))
-                TextField("User Message Color Hex", text: Binding(
-                    get: { display.customUserTextColorHex ?? "" },
-                    set: { val in settingsStore.updateDisplaySetting { $0.customUserTextColorHex = val.isEmpty ? nil : val } }
-                ))
-            }
+            .padding(.horizontal, 16)
         }
-        .navigationTitle("Typography & Colors")
         .fileImporter(isPresented: $showFontImporter, allowedContentTypes: [.font, .data], allowsMultipleSelection: false) { result in
             fontError = nil
             do {
@@ -438,65 +636,17 @@ private struct TypographySubPage: View {
                     CTFontManagerRegisterFontsForURL(savedURL, .process, nil)
                     if let provider = CGDataProvider(url: savedURL),
                        let cgFont = CGFont(provider),
-                       let postScriptName = cgFont.postScriptName as String? {
-                        settingsStore.updateDisplaySetting { $0.customFontName = postScriptName }
+                       let ps = cgFont.postScriptName as String? {
+                        settingsStore.updateDisplaySetting {
+                            $0.useSystemFont = false
+                            $0.customFontName = ps
+                        }
+                        DomChatToastCenter.shared.show("Loaded font \(ps)", style: .success)
                     }
                 }
             } catch {
                 fontError = error.localizedDescription
             }
         }
-    }
-}
-
-private struct WallpaperSubPage: View {
-    let settingsStore: any SettingsStoring
-    @Binding var selectedWallpaperItem: PhotosPickerItem?
-
-    private var display: DisplaySetting { settingsStore.displaySetting }
-
-    var body: some View {
-        List {
-            Section("Global Wallpaper") {
-                PhotosPicker(selection: $selectedWallpaperItem, matching: .images) {
-                    Label("Choose Wallpaper from Photos", systemImage: "photo.on.rectangle")
-                }
-
-                if let path = display.globalBackgroundPath {
-                    if let uiImg = UIImage(contentsOfFile: path) {
-                        Image(uiImage: uiImg)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(height: 150)
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
-                    }
-                    Button("Clear Wallpaper", role: .destructive) {
-                        settingsStore.updateDisplaySetting { $0.globalBackgroundPath = nil }
-                    }
-                }
-            }
-
-            Section("Wallpaper Blending") {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Dim Overlay (\(Int(display.globalBackgroundDim * 100))%)")
-                    DomChatSlider(
-                        value: Binding(get: { display.globalBackgroundDim }, set: { v in settingsStore.updateDisplaySetting { $0.globalBackgroundDim = v } }),
-                        in: 0...0.92,
-                        display: display
-                    )
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Wallpaper Blur (\(Int(display.globalBackgroundBlur))pt)")
-                    DomChatSlider(
-                        value: Binding(get: { display.globalBackgroundBlur }, set: { v in settingsStore.updateDisplaySetting { $0.globalBackgroundBlur = v } }),
-                        in: 0...40,
-                        step: 1,
-                        display: display,
-                        valueFormatter: { "\(Int($0))pt" }
-                    )
-                }
-            }
-        }
-        .navigationTitle("Chat Wallpaper")
     }
 }

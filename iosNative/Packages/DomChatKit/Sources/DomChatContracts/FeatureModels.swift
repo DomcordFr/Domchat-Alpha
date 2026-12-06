@@ -27,7 +27,19 @@ public enum LorebookSelectiveLogic: String, Codable, Sendable, CaseIterable {
 public enum LorebookInjectionPosition: String, Codable, Sendable, CaseIterable {
     case beforeSystem
     case afterSystem
+    case topOfChat
+    case beforeLatest
     case atDepth
+
+    public var displayName: String {
+        switch self {
+        case .beforeSystem: "Before System"
+        case .afterSystem: "After System"
+        case .topOfChat: "Top of Chat"
+        case .beforeLatest: "Before Latest"
+        case .atDepth: "At Depth"
+        }
+    }
 }
 
 public struct LorebookEntry: Codable, Equatable, Sendable, Identifiable {
@@ -45,10 +57,17 @@ public struct LorebookEntry: Codable, Equatable, Sendable, Identifiable {
     public var scanDepth: Int
     public var insertionOrder: Int
     public var injectionPosition: LorebookInjectionPosition
+    public var role: PresetBlockRole
     public var depth: Int
     public var tokenBudget: Int
+    public var unlimitedBudget: Bool
     public var probability: Int
+    public var sticky: Int
+    public var cooldown: Int
     public var delay: Int
+    public var excludeRecursion: Bool
+    public var preventRecursion: Bool
+    public var delayUntilRecursion: Bool
 
     public init(
         id: UUID = UUID(),
@@ -65,10 +84,17 @@ public struct LorebookEntry: Codable, Equatable, Sendable, Identifiable {
         scanDepth: Int = 10,
         insertionOrder: Int = 100,
         injectionPosition: LorebookInjectionPosition = .afterSystem,
+        role: PresetBlockRole = .system,
         depth: Int = 4,
         tokenBudget: Int = 1000,
+        unlimitedBudget: Bool = false,
         probability: Int = 100,
-        delay: Int = 0
+        sticky: Int = 0,
+        cooldown: Int = 0,
+        delay: Int = 0,
+        excludeRecursion: Bool = false,
+        preventRecursion: Bool = false,
+        delayUntilRecursion: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -84,10 +110,46 @@ public struct LorebookEntry: Codable, Equatable, Sendable, Identifiable {
         self.scanDepth = scanDepth
         self.insertionOrder = insertionOrder
         self.injectionPosition = injectionPosition
+        self.role = role
         self.depth = depth
         self.tokenBudget = tokenBudget
+        self.unlimitedBudget = unlimitedBudget
         self.probability = probability
+        self.sticky = sticky
+        self.cooldown = cooldown
         self.delay = delay
+        self.excludeRecursion = excludeRecursion
+        self.preventRecursion = preventRecursion
+        self.delayUntilRecursion = delayUntilRecursion
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        prompt = try c.decodeIfPresent(String.self, forKey: .prompt) ?? ""
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        activationType = try c.decodeIfPresent(LorebookActivationType.self, forKey: .activationType) ?? .keywords
+        keywords = try c.decodeIfPresent([String].self, forKey: .keywords) ?? []
+        secondaryKeywords = try c.decodeIfPresent([String].self, forKey: .secondaryKeywords) ?? []
+        selectiveLogic = try c.decodeIfPresent(LorebookSelectiveLogic.self, forKey: .selectiveLogic) ?? .andAny
+        caseSensitive = try c.decodeIfPresent(Bool.self, forKey: .caseSensitive) ?? false
+        matchWholeWords = try c.decodeIfPresent(Bool.self, forKey: .matchWholeWords) ?? false
+        useRegex = try c.decodeIfPresent(Bool.self, forKey: .useRegex) ?? false
+        scanDepth = try c.decodeIfPresent(Int.self, forKey: .scanDepth) ?? 10
+        insertionOrder = try c.decodeIfPresent(Int.self, forKey: .insertionOrder) ?? 100
+        injectionPosition = try c.decodeIfPresent(LorebookInjectionPosition.self, forKey: .injectionPosition) ?? .afterSystem
+        role = try c.decodeIfPresent(PresetBlockRole.self, forKey: .role) ?? .system
+        depth = try c.decodeIfPresent(Int.self, forKey: .depth) ?? 4
+        tokenBudget = try c.decodeIfPresent(Int.self, forKey: .tokenBudget) ?? 1000
+        unlimitedBudget = try c.decodeIfPresent(Bool.self, forKey: .unlimitedBudget) ?? (tokenBudget == 0)
+        probability = try c.decodeIfPresent(Int.self, forKey: .probability) ?? 100
+        sticky = try c.decodeIfPresent(Int.self, forKey: .sticky) ?? 0
+        cooldown = try c.decodeIfPresent(Int.self, forKey: .cooldown) ?? 0
+        delay = try c.decodeIfPresent(Int.self, forKey: .delay) ?? 0
+        excludeRecursion = try c.decodeIfPresent(Bool.self, forKey: .excludeRecursion) ?? false
+        preventRecursion = try c.decodeIfPresent(Bool.self, forKey: .preventRecursion) ?? false
+        delayUntilRecursion = try c.decodeIfPresent(Bool.self, forKey: .delayUntilRecursion) ?? false
     }
 }
 
@@ -459,19 +521,81 @@ public enum TTSProviderKind: String, Codable, Sendable, CaseIterable, Identifiab
     case cartesia = "cartesia"
     case minimax = "minimax"
     case qwen = "qwen"
+    case playht = "playht"
+    case groq = "groq"
+    case openrouter = "openrouter"
 
     public var id: String { rawValue }
     public var displayName: String {
         switch self {
-        case .system: "Apple System Voice"
-        case .openai: "OpenAI Audio"
-        case .gemini: "Google Gemini TTS"
+        case .system: "System TTS"
+        case .openai: "OpenAI"
+        case .gemini: "Gemini"
         case .elevenlabs: "ElevenLabs"
         case .fishAudio: "Fish Audio"
         case .cartesia: "Cartesia"
         case .minimax: "MiniMax"
-        case .qwen: "Qwen TTS"
+        case .qwen: "Qwen"
+        case .playht: "PlayHT"
+        case .groq: "Groq"
+        case .openrouter: "OpenRouter"
         }
+    }
+}
+
+public struct TTSVoiceItem: Codable, Equatable, Sendable, Identifiable {
+    public var id: UUID
+    public var name: String
+    public var providerVoiceId: String
+    public var locale: String
+    public var speed: Double
+    public var pitch: Double
+    public var modelOverride: String
+    public var emotion: String
+    public var languageType: String
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        providerVoiceId: String,
+        locale: String = "en-US",
+        speed: Double = 1.0,
+        pitch: Double = 1.0,
+        modelOverride: String = "",
+        emotion: String = "",
+        languageType: String = ""
+    ) {
+        self.id = id
+        self.name = name
+        self.providerVoiceId = providerVoiceId
+        self.locale = locale
+        self.speed = speed
+        self.pitch = pitch
+        self.modelOverride = modelOverride
+        self.emotion = emotion
+        self.languageType = languageType
+    }
+}
+
+public struct TtsFilterRule: Codable, Equatable, Sendable, Identifiable {
+    public var id: UUID
+    public var pattern: String
+    public var replacement: String
+    public var isReadOnlyScope: Bool
+    public var enabled: Bool
+
+    public init(
+        id: UUID = UUID(),
+        pattern: String,
+        replacement: String = "",
+        isReadOnlyScope: Bool = false,
+        enabled: Bool = true
+    ) {
+        self.id = id
+        self.pattern = pattern
+        self.replacement = replacement
+        self.isReadOnlyScope = isReadOnlyScope
+        self.enabled = enabled
     }
 }
 
@@ -482,6 +606,7 @@ public struct TTSProviderConfig: Codable, Equatable, Sendable, Identifiable {
     public var baseURL: String
     public var modelId: String
     public var voiceId: String
+    public var voices: [TTSVoiceItem]
     public var enabled: Bool
 
     public init(
@@ -491,6 +616,7 @@ public struct TTSProviderConfig: Codable, Equatable, Sendable, Identifiable {
         baseURL: String = "",
         modelId: String = "",
         voiceId: String = "",
+        voices: [TTSVoiceItem] = [],
         enabled: Bool = true
     ) {
         self.id = id
@@ -499,7 +625,20 @@ public struct TTSProviderConfig: Codable, Equatable, Sendable, Identifiable {
         self.baseURL = baseURL
         self.modelId = modelId
         self.voiceId = voiceId
+        self.voices = voices
         self.enabled = enabled
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        kind = try c.decodeIfPresent(TTSProviderKind.self, forKey: .kind) ?? .system
+        name = try c.decode(String.self, forKey: .name)
+        baseURL = try c.decodeIfPresent(String.self, forKey: .baseURL) ?? ""
+        modelId = try c.decodeIfPresent(String.self, forKey: .modelId) ?? ""
+        voiceId = try c.decodeIfPresent(String.self, forKey: .voiceId) ?? ""
+        voices = try c.decodeIfPresent([TTSVoiceItem].self, forKey: .voices) ?? []
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
     }
 }
 

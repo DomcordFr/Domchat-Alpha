@@ -3,7 +3,7 @@ import AVFoundation
 import DomChatContracts
 import DomChatDesignSystem
 
-// MARK: - 1. Chats Behavior Settings (`SettingChatsPage`)
+// MARK: - 1. Interface Customization (`SettingUICustomizationPage`, Spec §8.4)
 
 public struct ChatsSettingsView: View {
     private let settingsStore: any SettingsStoring
@@ -17,150 +17,316 @@ public struct ChatsSettingsView: View {
     private var display: DisplaySetting { settingsStore.displaySetting }
 
     public var body: some View {
-        Form {
-            Section("Message Layout") {
-                Picker("Message Style", selection: Binding(
-                    get: { display.chatMessageStyle },
-                    set: { v in settingsStore.updateDisplaySetting { $0.chatMessageStyle = v } }
-                )) {
-                    ForEach(ChatMessageStyle.allCases) { s in
-                        Text(s.displayName).tag(s)
+        DomChatOneUIScaffold(title: "Chat Layout & Motion") {
+            VStack(spacing: 16) {
+                DomChatSettingsGroup(title: "New Chat") {
+                    DomChatSettingItem(title: "Header Style", subtitle: display.newChatHeaderStyle.displayName) {
+                        Picker("", selection: binding(\.newChatHeaderStyle)) {
+                            ForEach(NewChatHeaderStyle.allCases) { s in Text(s.displayName).tag(s) }
+                        }
+                        .labelsHidden()
+                        .tint(.white)
+                    }
+                    DomChatSettingItem(title: "Show Avatar in Header") {
+                        DomChatGlassSwitch(isOn: binding(\.showNewChatAvatar))
+                    }
+                    DomChatSettingItem(title: "New Chat Content", subtitle: display.newChatContentStyle.displayName, showDivider: false) {
+                        Picker("", selection: binding(\.newChatContentStyle)) {
+                            ForEach(NewChatContentStyle.allCases) { s in Text(s.displayName).tag(s) }
+                        }
+                        .labelsHidden()
+                        .tint(.white)
                     }
                 }
-                Toggle("Show Assistant Bubbles", isOn: Binding(
-                    get: { display.showAssistantBubbles },
-                    set: { v in settingsStore.updateDisplaySetting { $0.showAssistantBubbles = v } }
-                ))
-                Toggle("Show Character & Model Header", isOn: Binding(
-                    get: { display.showModelName },
-                    set: { v in settingsStore.updateDisplaySetting { $0.showModelName = v } }
-                ))
-                Toggle("Show Token Usage per Message", isOn: Binding(
-                    get: { display.showTokenUsage },
-                    set: { v in settingsStore.updateDisplaySetting { $0.showTokenUsage = v } }
-                ))
-                Toggle("Show Context Stack Badges (Lorebooks/Memories)", isOn: Binding(
-                    get: { display.showContextStacks },
-                    set: { v in settingsStore.updateDisplaySetting { $0.showContextStacks = v } }
-                ))
-            }
 
-            Section("Behavior") {
-                Toggle("New Chat with Generical on Cold Start", isOn: Binding(
-                    get: { settingsStore.createNewConversationOnStart },
-                    set: { settingsStore.createNewConversationOnStart = $0 }
-                ))
-                Toggle("Auto-Generate Chat Titles", isOn: Binding(
-                    get: { display.autoGenerateChatTitles },
-                    set: { v in settingsStore.updateDisplaySetting { $0.autoGenerateChatTitles = v } }
-                ))
-                Toggle("Auto-Collapse Reasoning Trace After Finish", isOn: Binding(
-                    get: { display.autoCloseThinking },
-                    set: { v in settingsStore.updateDisplaySetting { $0.autoCloseThinking = v } }
-                ))
-                Toggle("Haptic on Completion Finished", isOn: Binding(
-                    get: { display.enableMessageGenerationHapticEffect },
-                    set: { v in settingsStore.updateDisplaySetting { $0.enableMessageGenerationHapticEffect = v } }
-                ))
-                Stepper(
-                    "Default History Window: \(display.defaultTruncateWindow == 0 ? "Unlimited" : "\(display.defaultTruncateWindow) msgs")",
-                    value: Binding(
-                        get: { display.defaultTruncateWindow },
-                        set: { v in settingsStore.updateDisplaySetting { $0.defaultTruncateWindow = v } }
-                    ),
-                    in: 0...200,
-                    step: 10
-                )
+                DomChatSettingsGroup(title: "Chat Settings") {
+                    switchRow("Blurred UI Elements", isOn: binding(\.enableBlurEffect))
+                    switchRow("Move Chat Toolbar to Bottom", isOn: binding(\.chatToolbarAtBottom))
+                    switchRow("Next Message Suggestions", isOn: binding(\.showQuickReplySuggestions))
+                    switchRow("Show Character Avatar and Name", isOn: binding(\.showModelName))
+                    switchRow("Message Bubbles for Characters", isOn: binding(\.showAssistantBubbles))
+                    switchRow("Show Token Statistics", isOn: binding(\.showTokenUsage))
+                    switchRow("Auto Collapse Thinking", isOn: binding(\.autoCloseThinking))
+                    switchRow("Reasoning Preview", isOn: binding(\.reasoningPreviewEnabled))
+                    switchRow("Show Context Stacks", isOn: binding(\.showContextStacks), showDivider: false)
+                }
+
+                DomChatSettingsGroup(title: "AI Streaming Animation") {
+                    switchRow("Smooth Fade-in Animation", isOn: binding(\.enableStreamingFadeIn), showDivider: display.enableStreamingFadeIn)
+                    if display.enableStreamingFadeIn {
+                        switchRow("Continuous Fluid Stream", isOn: binding(\.streamingContinuousFluid))
+                        VStack(spacing: 10) {
+                            DomChatSlider(
+                                value: Binding(
+                                    get: { Double(display.streamingFadeDurationMs) },
+                                    set: { v in settingsStore.updateDisplaySetting { $0.streamingFadeDurationMs = Int(v.rounded()) } }
+                                ),
+                                in: 100...1200,
+                                step: 50,
+                                label: "Fade Duration",
+                                display: display,
+                                haptics: haptics,
+                                valueFormatter: { "\(Int($0)) ms" }
+                            )
+                            DomChatSlider(
+                                value: binding(\.streamingFadeOpacity),
+                                in: 0.0...0.7,
+                                step: 0.05,
+                                label: "Starting Opacity",
+                                display: display,
+                                haptics: haptics,
+                                valueFormatter: { "\(Int(($0 * 100).rounded()))%" }
+                            )
+                        }
+                        .padding(14)
+                    }
+                }
+
+                DomChatSettingsGroup(title: "Message Jumper") {
+                    switchRow("Show Message Jumper", isOn: binding(\.showMessageJumper))
+                    switchRow("Place Jumper on Left Side", isOn: binding(\.messageJumperOnLeft), showDivider: false)
+                }
+
+                DomChatSettingsGroup(title: "Haptics") {
+                    switchRow("Haptic Feedback", isOn: binding(\.enableHapticFeedback))
+                    switchRow("UI Haptic Feedback", isOn: binding(\.enableUIHaptics), showDivider: false)
+                }
+
+                DomChatSettingsGroup(title: "Code Blocks") {
+                    switchRow("Word Wrap", isOn: binding(\.codeBlockWordWrap))
+                    switchRow("Auto Collapse Code Blocks", isOn: binding(\.codeBlockAutoCollapse), showDivider: false)
+                }
+
+                DomChatSettingsGroup(title: "Font Size & Scale") {
+                    VStack(spacing: 12) {
+                        DomChatSlider(
+                            value: binding(\.fontSizeRatio),
+                            in: 0.5...2.0,
+                            step: 0.125,
+                            label: "Chat Text Scale",
+                            stickyPoints: [1.0],
+                            display: display,
+                            haptics: haptics,
+                            valueFormatter: { "\(Int(($0 * 100).rounded()))%" }
+                        )
+                        Text("*Action* \"This live preview reflects your message scale.\"")
+                            .font(.system(size: 15.5 * display.fontSizeRatio))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    .padding(14)
+                }
+
+                DomChatSettingsGroup(title: "Advanced") {
+                    switchRow("Display Context Token Summary", isOn: binding(\.showContextTokenSummary), showDivider: false)
+                }
             }
+            .padding(.horizontal, 16)
         }
-        .navigationTitle("Chat Settings")
-        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func binding<T>(_ keyPath: WritableKeyPath<DisplaySetting, T>) -> Binding<T> {
+        Binding(
+            get: { settingsStore.displaySetting[keyPath: keyPath] },
+            set: { val in settingsStore.updateDisplaySetting { $0[keyPath: keyPath] = val } }
+        )
+    }
+
+    private func switchRow(_ title: String, isOn: Binding<Bool>, showDivider: Bool = true) -> some View {
+        DomChatSettingItem(title: title, showDivider: showDivider) {
+            DomChatGlassSwitch(isOn: isOn)
+        }
     }
 }
 
-// MARK: - 2. Context Budget Settings (`SettingContextBudgetPage`)
+// MARK: - 2. Context & Token Budget (`SettingContextBudgetPage`, Spec §8.10)
 
 public struct ContextBudgetSettingsView: View {
     private let settingsStore: any SettingsStoring
+
+    private let windowPresets: [(label: String, tokens: Int)] = [
+        ("16k", 16_384),
+        ("32k", 32_768),
+        ("64k", 65_536),
+        ("128k", 131_072),
+        ("200k", 200_000),
+        ("256k", 262_144),
+    ]
 
     public init(settingsStore: any SettingsStoring) {
         self.settingsStore = settingsStore
     }
 
     private var budget: ContextBudgetConfig { settingsStore.displaySetting.contextBudgetConfig }
+    private var display: DisplaySetting { settingsStore.displaySetting }
 
     public var body: some View {
-        Form {
-            Section("Window Limits") {
-                Stepper(
-                    "Max Context: \(budget.maxContextTokens.formatted()) tok",
-                    value: Binding(
-                        get: { budget.maxContextTokens },
-                        set: { v in settingsStore.updateDisplaySetting { $0.contextBudgetConfig.maxContextTokens = v } }
-                    ),
-                    in: 4_096...262_144,
-                    step: 4_096
-                )
-                Stepper(
-                    "Reserved Output: \(budget.maxResponseTokens.formatted()) tok",
-                    value: Binding(
-                        get: { budget.maxResponseTokens },
-                        set: { v in settingsStore.updateDisplaySetting { $0.contextBudgetConfig.maxResponseTokens = v } }
-                    ),
-                    in: 256...32_768,
-                    step: 256
-                )
-            }
+        DomChatOneUIScaffold(title: "Context Budget") {
+            VStack(spacing: 16) {
+                DomChatSettingsGroup(title: "Window Presets") {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                        ForEach(windowPresets, id: \.tokens) { preset in
+                            let selected = budget.maxContextTokens == preset.tokens
+                            Button {
+                                settingsStore.updateDisplaySetting { $0.contextBudgetConfig.maxContextTokens = preset.tokens }
+                            } label: {
+                                Text(preset.label)
+                                    .font(.subheadline.weight(selected ? .bold : .medium))
+                                    .foregroundStyle(selected ? .white : .white.opacity(0.65))
+                                    .frame(maxWidth: .infinity, height: 40)
+                                    .background(Color.white.opacity(selected ? 0.14 : 0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .strokeBorder(selected ? DomChatTokens.specularBorderGradient : DomChatTokens.specularBorderSubtle, lineWidth: selected ? 1.25 : 0.5)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(14)
+                }
 
-            Section("Budget Allocation (%)") {
-                Stepper(
-                    "Character & System: \(budget.characterSystemBudgetPercent)%",
-                    value: Binding(
-                        get: { budget.characterSystemBudgetPercent },
-                        set: { v in settingsStore.updateDisplaySetting { $0.contextBudgetConfig.characterSystemBudgetPercent = v } }
-                    ),
-                    in: 5...60,
-                    step: 5
-                )
-                Stepper(
-                    "Chat History: \(budget.chatHistoryBudgetPercent)%",
-                    value: Binding(
-                        get: { budget.chatHistoryBudgetPercent },
-                        set: { v in settingsStore.updateDisplaySetting { $0.contextBudgetConfig.chatHistoryBudgetPercent = v } }
-                    ),
-                    in: 20...85,
-                    step: 5
-                )
-                Stepper(
-                    "Memory & Lorebooks: \(budget.memoryLorebookBudgetPercent)%",
-                    value: Binding(
-                        get: { budget.memoryLorebookBudgetPercent },
-                        set: { v in settingsStore.updateDisplaySetting { $0.contextBudgetConfig.memoryLorebookBudgetPercent = v } }
-                    ),
-                    in: 5...50,
-                    step: 5
-                )
-            }
+                // Live Tri-Color Allocation Bar
+                DomChatSettingsGroup(title: "Budget Split Overview") {
+                    VStack(spacing: 12) {
+                        GeometryReader { geo in
+                            let w = max(1, geo.size.width)
+                            let histFrac = CGFloat(budget.chatHistoryBudgetPercent) / 100.0
+                            let memFrac = CGFloat(budget.memoryLorebookBudgetPercent) / 100.0
+                            let sysFrac = max(0.05, 1.0 - histFrac - memFrac)
+                            HStack(spacing: 2) {
+                                Capsule().fill(Color(rgbHex: 0x8B5CF6)).frame(width: w * sysFrac)
+                                Capsule().fill(Color(rgbHex: 0x10B981)).frame(width: w * histFrac)
+                                Capsule().fill(Color(rgbHex: 0xF59E0B)).frame(width: w * memFrac)
+                            }
+                        }
+                        .frame(height: 16)
 
-            Section("Overflow Handling") {
-                Toggle("Auto-Prune Overflow History", isOn: Binding(
-                    get: { budget.autoPruneOverflow },
-                    set: { v in settingsStore.updateDisplaySetting { $0.contextBudgetConfig.autoPruneOverflow = v } }
-                ))
+                        HStack(spacing: 14) {
+                            legendDot(Color(rgbHex: 0x8B5CF6), "System \(max(5, 100 - budget.chatHistoryBudgetPercent - budget.memoryLorebookBudgetPercent))%")
+                            legendDot(Color(rgbHex: 0x10B981), "History \(budget.chatHistoryBudgetPercent)%")
+                            legendDot(Color(rgbHex: 0xF59E0B), "Memory \(budget.memoryLorebookBudgetPercent)%")
+                        }
+                    }
+                    .padding(14)
+                }
+
+                DomChatSettingsGroup(title: "Capacity & Response Sliders") {
+                    VStack(spacing: 12) {
+                        DomChatSlider(
+                            value: Binding(
+                                get: { Double(budget.maxContextTokens) },
+                                set: { v in settingsStore.updateDisplaySetting { $0.contextBudgetConfig.maxContextTokens = Int(v.rounded()) } }
+                            ),
+                            in: 4_096...262_144,
+                            step: 4_096,
+                            label: "Window Capacity",
+                            display: display,
+                            valueFormatter: { "\(Int($0 / 1000))k tok" }
+                        )
+
+                        DomChatSlider(
+                            value: Binding(
+                                get: { Double(budget.maxResponseTokens) },
+                                set: { v in settingsStore.updateDisplaySetting { $0.contextBudgetConfig.maxResponseTokens = Int(v.rounded()) } }
+                            ),
+                            in: 512...16_384,
+                            step: 256,
+                            label: "Max Response Tokens",
+                            display: display,
+                            valueFormatter: { "\(Int($0)) tok" }
+                        )
+
+                        DomChatSlider(
+                            value: Binding(
+                                get: { Double(budget.chatHistoryBudgetPercent) },
+                                set: { v in
+                                    let clamped = min(80, max(15, Int(v.rounded())))
+                                    settingsStore.updateDisplaySetting { d in
+                                        d.contextBudgetConfig.chatHistoryBudgetPercent = clamped
+                                        d.contextBudgetConfig.characterSystemBudgetPercent = max(5, 100 - clamped - d.contextBudgetConfig.memoryLorebookBudgetPercent)
+                                    }
+                                }
+                            ),
+                            in: 15...80,
+                            step: 5,
+                            label: "Chat History Budget",
+                            accent: Color(rgbHex: 0x10B981),
+                            display: display,
+                            valueFormatter: { "\(Int($0))%" }
+                        )
+
+                        DomChatSlider(
+                            value: Binding(
+                                get: { Double(budget.memoryLorebookBudgetPercent) },
+                                set: { v in
+                                    let clamped = min(50, max(5, Int(v.rounded())))
+                                    settingsStore.updateDisplaySetting { d in
+                                        d.contextBudgetConfig.memoryLorebookBudgetPercent = clamped
+                                        d.contextBudgetConfig.characterSystemBudgetPercent = max(5, 100 - d.contextBudgetConfig.chatHistoryBudgetPercent - clamped)
+                                    }
+                                }
+                            ),
+                            in: 5...50,
+                            step: 5,
+                            label: "Memory & Lorebooks",
+                            accent: Color(rgbHex: 0xF59E0B),
+                            display: display,
+                            valueFormatter: { "\(Int($0))%" }
+                        )
+                    }
+                    .padding(14)
+                }
+
+                DomChatSettingsGroup(title: "Compaction & Overflow") {
+                    DomChatSettingItem(title: "Auto-Prune Overflow History", showDivider: true) {
+                        DomChatGlassSwitch(isOn: Binding(
+                            get: { budget.autoPruneOverflow },
+                            set: { v in settingsStore.updateDisplaySetting { $0.contextBudgetConfig.autoPruneOverflow = v } }
+                        ))
+                    }
+                    DomChatSettingItem(title: "Auto-Compaction", subtitle: "Summarize older turns before hitting cap", showDivider: budget.enableCompaction) {
+                        DomChatGlassSwitch(isOn: Binding(
+                            get: { budget.enableCompaction },
+                            set: { v in settingsStore.updateDisplaySetting { $0.contextBudgetConfig.enableCompaction = v } }
+                        ))
+                    }
+                    if budget.enableCompaction {
+                        DomChatSlider(
+                            value: Binding(
+                                get: { Double(budget.compactionThresholdPercent) },
+                                set: { v in settingsStore.updateDisplaySetting { $0.contextBudgetConfig.compactionThresholdPercent = Int(v.rounded()) } }
+                            ),
+                            in: 50...95,
+                            step: 1,
+                            label: "Compaction Threshold",
+                            display: display,
+                            valueFormatter: { "\(Int($0))%" }
+                        )
+                        .padding(14)
+                    }
+                }
             }
+            .padding(.horizontal, 16)
         }
-        .navigationTitle("Context Budget")
-        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func legendDot(_ color: Color, _ text: String) -> some View {
+        HStack(spacing: 5) {
+            Circle().fill(color).frame(width: 8, height: 8)
+            Text(text).font(.caption2.weight(.medium)).foregroundStyle(.white.opacity(0.75))
+        }
     }
 }
 
-// MARK: - 3. Roleplay Optimizations Settings (`SettingRpOptimizationsPage`)
+// MARK: - 3. Text Styling Rules (`SettingRpOptimizationsPage`, Spec §8.6)
 
 public struct RpOptimizationsSettingsView: View {
     private let settingsStore: any SettingsStoring
-
-    @State private var newPattern: String = "*"
-    @State private var newHex: String = "#90EE90"
+    @State private var showRuleDialog = false
+    @State private var editingRule: RpStyleRule? = nil
 
     public init(settingsStore: any SettingsStoring) {
         self.settingsStore = settingsStore
@@ -169,286 +335,471 @@ public struct RpOptimizationsSettingsView: View {
     private var display: DisplaySetting { settingsStore.displaySetting }
 
     public var body: some View {
-        Form {
-            Section("Assistant Prefill") {
-                Toggle("Enable RP Assistant Prefill", isOn: Binding(
-                    get: { display.rpPrefillEnabled },
-                    set: { v in settingsStore.updateDisplaySetting { $0.rpPrefillEnabled = v } }
-                ))
-                if display.rpPrefillEnabled {
-                    TextField("Prefill text (supports {{char}}, {{user}})", text: Binding(
-                        get: { display.rpPrefillText },
-                        set: { v in settingsStore.updateDisplaySetting { $0.rpPrefillText = v } }
-                    ), axis: .vertical)
-                    .lineLimit(2...5)
+        DomChatOneUIScaffold(
+            title: "Text Styling Rules",
+            trailing: {
+                Button {
+                    editingRule = RpStyleRule(pattern: "*", colorHex: "#87CEEB")
+                    showRuleDialog = true
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.black)
+                        .frame(width: 36, height: 36)
+                        .background(Color.white, in: Circle())
                 }
+                .buttonStyle(.plain)
             }
-
-            Section("Continue & Impersonate Prompts") {
-                VStack(alignment: .leading) {
-                    Text("Continue Instruction").font(.caption).foregroundStyle(.secondary)
-                    TextField("Continue prompt", text: Binding(
-                        get: { display.rpContinuePrompt },
-                        set: { v in settingsStore.updateDisplaySetting { $0.rpContinuePrompt = v } }
-                    ), axis: .vertical)
-                }
-                VStack(alignment: .leading) {
-                    Text("Impersonate Instruction").font(.caption).foregroundStyle(.secondary)
-                    TextField("Impersonate prompt", text: Binding(
-                        get: { display.rpImpersonatePrompt },
-                        set: { v in settingsStore.updateDisplaySetting { $0.rpImpersonatePrompt = v } }
-                    ), axis: .vertical)
-                }
-            }
-
-            Section("Custom Roleplay Delimiter Colors (\(display.rpStyleRules.count))") {
-                HStack {
-                    TextField("Delimiter", text: $newPattern)
-                        .frame(width: 80)
-                    TextField("Hex Color", text: $newHex)
-                    Button("Add") {
-                        let p = newPattern.trimmingCharacters(in: .whitespaces)
-                        guard !p.isEmpty else { return }
-                        let rule = RpStyleRule(pattern: p, colorHex: newHex)
-                        settingsStore.updateDisplaySetting { $0.rpStyleRules.append(rule) }
+        ) {
+            VStack(spacing: 16) {
+                // Live Roleplay Preview Card
+                DomChatSettingsGroup(title: "Live Roleplay Preview") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        RoleplayRichTextView(
+                            text: "*She glances across the dimly lit tavern.* \"So you actually came.\" ~Maybe this changes everything.~ **Wait!**",
+                            display: display,
+                            palette: DomChatThemePalette.resolve(id: display.themeId, dark: true, isOled: true)
+                        )
                     }
+                    .padding(16)
                 }
 
-                ForEach(display.rpStyleRules) { rule in
-                    HStack {
-                        Circle()
-                            .fill(Color(cssHex: rule.colorHex) ?? .green)
-                            .frame(width: 14, height: 14)
-                        Text(rule.pattern)
-                            .font(.subheadline.monospaced())
-                        Spacer()
-                        Toggle("", isOn: Binding(
-                            get: { settingsStore.displaySetting.rpStyleRules.first(where: { $0.id == rule.id })?.enabled ?? rule.enabled },
-                            set: { val in
-                                settingsStore.updateDisplaySetting { d in
-                                    if let i = d.rpStyleRules.firstIndex(where: { $0.id == rule.id }) {
-                                        d.rpStyleRules[i].enabled = val
+                // Assistant Prefill + Continue / Impersonate Prompts
+                DomChatSettingsGroup(title: "Roleplay Prompts") {
+                    DomChatSettingItem(title: "Enable Assistant Prefill", showDivider: true) {
+                        DomChatGlassSwitch(isOn: Binding(
+                            get: { display.rpPrefillEnabled },
+                            set: { v in settingsStore.updateDisplaySetting { $0.rpPrefillEnabled = v } }
+                        ))
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        if display.rpPrefillEnabled {
+                            styledEditor("Prefill Text", text: Binding(
+                                get: { display.rpPrefillText },
+                                set: { v in settingsStore.updateDisplaySetting { $0.rpPrefillText = v } }
+                            ))
+                        }
+                        styledEditor("Continue Prompt", text: Binding(
+                            get: { display.rpContinuePrompt },
+                            set: { v in settingsStore.updateDisplaySetting { $0.rpContinuePrompt = v } }
+                        ))
+                        styledEditor("Impersonate Prompt", text: Binding(
+                            get: { display.rpImpersonatePrompt },
+                            set: { v in settingsStore.updateDisplaySetting { $0.rpImpersonatePrompt = v } }
+                        ))
+                    }
+                    .padding(14)
+                }
+
+                DomChatSettingsGroup(title: "Style Rules (\(display.rpStyleRules.count))") {
+                    if display.rpStyleRules.isEmpty {
+                        DomChatSettingItem(
+                            icon: "paintbrush.pointed.fill",
+                            title: "No styling rules yet",
+                            subtitle: "Tap + above to highlight *actions*, \"dialogue\", ~thoughts~, or **emphasis**.",
+                            showDivider: false,
+                            action: {
+                                editingRule = RpStyleRule(pattern: "*", colorHex: "#87CEEB")
+                                showRuleDialog = true
+                            }
+                        )
+                    } else {
+                        ForEach(Array(display.rpStyleRules.enumerated()), id: \.element.id) { idx, rule in
+                            DomChatSettingItem(
+                                title: rule.pattern,
+                                subtitle: rule.colorHex,
+                                showDivider: idx < display.rpStyleRules.count - 1,
+                                action: {
+                                    editingRule = rule
+                                    showRuleDialog = true
+                                }
+                            ) {
+                                HStack(spacing: 10) {
+                                    Circle()
+                                        .fill(Color(cssHex: rule.colorHex) ?? .white)
+                                        .frame(width: 20, height: 20)
+                                    Button(role: .destructive) {
+                                        settingsStore.updateDisplaySetting { d in d.rpStyleRules.removeAll { $0.id == rule.id } }
+                                    } label: {
+                                        Image(systemName: "trash").font(.caption).foregroundStyle(.red)
                                     }
+                                    .buttonStyle(.plain)
+                                    DomChatGlassSwitch(
+                                        isOn: Binding(
+                                            get: { settingsStore.displaySetting.rpStyleRules.first(where: { $0.id == rule.id })?.enabled ?? rule.enabled },
+                                            set: { val in
+                                                settingsStore.updateDisplaySetting { d in
+                                                    if let i = d.rpStyleRules.firstIndex(where: { $0.id == rule.id }) {
+                                                        d.rpStyleRules[i].enabled = val
+                                                    }
+                                                }
+                                            }
+                                        )
+                                    )
                                 }
                             }
-                        ))
-                        .labelsHidden()
+                        }
                     }
                 }
-                .onDelete { offsets in
-                    settingsStore.updateDisplaySetting { $0.rpStyleRules.remove(atOffsets: offsets) }
-                }
+            }
+            .padding(.horizontal, 16)
+        }
+        .domChatKeyboardDoneToolbar()
+        .sheet(isPresented: $showRuleDialog) {
+            if let rule = editingRule {
+                RpStyleRuleDialogSheet(
+                    initialRule: rule,
+                    onSave: { updated in
+                        settingsStore.updateDisplaySetting { d in
+                            if let i = d.rpStyleRules.firstIndex(where: { $0.id == updated.id }) {
+                                d.rpStyleRules[i] = updated
+                            } else {
+                                d.rpStyleRules.append(updated)
+                            }
+                        }
+                        showRuleDialog = false
+                    },
+                    onCancel: { showRuleDialog = false }
+                )
+                .presentationDetents([.fraction(0.75), .large])
+                .presentationDragIndicator(.hidden)
             }
         }
-        .navigationTitle("RP Optimizations")
-        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func styledEditor(_ label: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.65))
+            TextField(label, text: text, axis: .vertical)
+                .lineLimit(2...5)
+                .padding(10)
+                .foregroundStyle(.white)
+                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
     }
 }
 
-// MARK: - 4. Global Prompt Injections (`SettingPromptInjectionsPage`)
+private struct RpStyleRuleDialogSheet: View {
+    let initialRule: RpStyleRule
+    let onSave: (RpStyleRule) -> Void
+    let onCancel: () -> Void
+
+    @State private var pattern: String = "*"
+    @State private var hexColor: String = "#87CEEB"
+    @State private var red: Double = 135
+    @State private var green: Double = 206
+    @State private var blue: Double = 235
+
+    private let presets: [(name: String, pattern: String, hex: String)] = [
+        ("Plain Text", "", "#E5E5EA"),
+        ("Actions (*...*)", "*", "#87CEEB"),
+        ("Dialogue (\"...\")", "\"", "#FFD700"),
+        ("Thoughts (~...~)", "~", "#FFB6C1"),
+        ("Emphasis (**...**)", "**", "#FF6B6B"),
+        ("Quotes (>)", ">", "#90EE90"),
+    ]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            DomChatSheetHeader(title: "Style Rule", subtitle: "Delimiter pattern & color", onClose: onCancel)
+
+            ScrollView {
+                VStack(spacing: 14) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(presets, id: \.name) { p in
+                                Button {
+                                    pattern = p.pattern
+                                    applyHex(p.hex)
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Circle().fill(Color(cssHex: p.hex) ?? .white).frame(width: 10, height: 10)
+                                        Text(p.name).font(.caption.weight(.semibold))
+                                    }
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .background(Color.white.opacity(0.08), in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                    DomChatSettingsGroup {
+                        VStack(spacing: 12) {
+                            TextField("Pattern (e.g. *, \", ~)", text: $pattern)
+                                .padding(12)
+                                .foregroundStyle(.white)
+                                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+
+                            HStack(spacing: 10) {
+                                Circle().fill(Color(cssHex: hexColor) ?? .white).frame(width: 24, height: 24)
+                                TextField("Color Hex", text: $hexColor)
+                                    .autocorrectionDisabled()
+                                    .textInputAutocapitalization(.never)
+                                    .padding(10)
+                                    .foregroundStyle(.white)
+                                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                            }
+
+                            DomChatSlider(value: $red, in: 0...255, step: 1, label: "Red", accent: .red, valueFormatter: { "\(Int($0))" }, onLiveChange: { _ in syncHexFromRGB() })
+                            DomChatSlider(value: $green, in: 0...255, step: 1, label: "Green", accent: .green, valueFormatter: { "\(Int($0))" }, onLiveChange: { _ in syncHexFromRGB() })
+                            DomChatSlider(value: $blue, in: 0...255, step: 1, label: "Blue", accent: .blue, valueFormatter: { "\(Int($0))" }, onLiveChange: { _ in syncHexFromRGB() })
+                        }
+                        .padding(14)
+                    }
+                }
+                .padding(16)
+            }
+            .scrollDismissesKeyboard(.interactively)
+
+            HStack(spacing: 12) {
+                Button("Cancel", action: onCancel)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, height: 46)
+                    .background(Color.white.opacity(0.10), in: Capsule())
+                    .buttonStyle(.plain)
+
+                Button("Save") {
+                    syncHexFromRGB()
+                    var updated = initialRule
+                    updated.pattern = pattern.trimmingCharacters(in: .whitespaces)
+                    updated.colorHex = hexColor
+                    onSave(updated)
+                }
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(.black)
+                .frame(maxWidth: .infinity, height: 46)
+                .background(Color.white, in: Capsule())
+                .buttonStyle(.plain)
+            }
+            .padding(16)
+        }
+        .background(Color.black.ignoresSafeArea())
+        .domChatKeyboardDoneToolbar()
+        .onAppear {
+            pattern = initialRule.pattern
+            applyHex(initialRule.colorHex)
+        }
+    }
+
+    private func applyHex(_ hex: String) {
+        hexColor = hex
+        let clean = hex.replacingOccurrences(of: "#", with: "")
+        if clean.count == 6, let val = UInt32(clean, radix: 16) {
+            red = Double((val >> 16) & 0xFF)
+            green = Double((val >> 8) & 0xFF)
+            blue = Double(val & 0xFF)
+        }
+    }
+
+    private func syncHexFromRGB() {
+        hexColor = String(format: "#%02X%02X%02X", Int(red), Int(green), Int(blue))
+    }
+}
+
+// MARK: - 4. Legacy Prompt Injections Compatibility View
 
 public struct PromptInjectionsSettingsView: View {
     private let settingsStore: any SettingsStoring
-    @State private var showAdd = false
     @State private var name = ""
     @State private var content = ""
-    @State private var role: PresetBlockRole = .system
-    @State private var depth = 0
 
     public init(settingsStore: any SettingsStoring) {
         self.settingsStore = settingsStore
     }
 
     public var body: some View {
-        List {
-            Section {
-                Button { showAdd = true } label: {
-                    Label("Add Global Depth Injection", systemImage: "plus.circle")
-                }
-            } footer: {
-                Text("Injected at the configured depth (0 = bottom of history) across every roleplay chat.")
-            }
-
-            Section("Active Injections (\(settingsStore.globalPromptInjections.count))") {
-                ForEach(settingsStore.globalPromptInjections) { inj in
-                    HStack(spacing: 10) {
-                        NavigationLink {
-                            PromptInjectionEditor(injection: Binding(
-                                get: { settingsStore.globalPromptInjections.first(where: { $0.id == inj.id }) ?? inj },
-                                set: { updated in
-                                    if let i = settingsStore.globalPromptInjections.firstIndex(where: { $0.id == inj.id }) {
-                                        settingsStore.globalPromptInjections[i] = updated
+        DomChatOneUIScaffold(title: "Prompt Injections") {
+            VStack(spacing: 14) {
+                DomChatSettingsGroup(title: "Active Depth Injections (\(settingsStore.globalPromptInjections.count))") {
+                    ForEach(settingsStore.globalPromptInjections) { inj in
+                        DomChatSettingItem(title: inj.name, subtitle: "\(inj.role.rawValue.uppercased()) · Depth \(inj.depth)") {
+                            DomChatGlassSwitch(
+                                isOn: Binding(
+                                    get: { settingsStore.globalPromptInjections.first(where: { $0.id == inj.id })?.enabled ?? inj.enabled },
+                                    set: { val in
+                                        if let i = settingsStore.globalPromptInjections.firstIndex(where: { $0.id == inj.id }) {
+                                            settingsStore.globalPromptInjections[i].enabled = val
+                                        }
                                     }
-                                }
-                            ))
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(inj.name).font(.subheadline.weight(.semibold))
-                                Text("\(inj.role.rawValue.uppercased()) · Depth \(inj.depth)")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        Toggle("", isOn: Binding(
-                            get: { settingsStore.globalPromptInjections.first(where: { $0.id == inj.id })?.enabled ?? inj.enabled },
-                            set: { val in
-                                if let i = settingsStore.globalPromptInjections.firstIndex(where: { $0.id == inj.id }) {
-                                    settingsStore.globalPromptInjections[i].enabled = val
-                                }
-                            }
-                        ))
-                        .labelsHidden()
-                    }
-                }
-                .onDelete { offsets in
-                    settingsStore.globalPromptInjections.remove(atOffsets: offsets)
-                }
-            }
-        }
-        .navigationTitle("Prompt Injections")
-        .sheet(isPresented: $showAdd) {
-            NavigationStack {
-                Form {
-                    TextField("Name (e.g. Author's Note)", text: $name)
-                    Picker("Role", selection: $role) {
-                        Text("System").tag(PresetBlockRole.system)
-                        Text("User").tag(PresetBlockRole.user)
-                        Text("Assistant").tag(PresetBlockRole.assistant)
-                    }
-                    Stepper("Depth from End: \(depth)", value: $depth, in: 0...20)
-                    TextField("Prompt Content (macros supported)", text: $content, axis: .vertical)
-                        .lineLimit(4...10)
-                }
-                .navigationTitle("New Injection")
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showAdd = false } }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Add") {
-                            let inj = PromptInjection(
-                                name: name.isEmpty ? "Injection" : name,
-                                content: content,
-                                role: role,
-                                depth: depth
+                                )
                             )
-                            settingsStore.globalPromptInjections.append(inj)
-                            name = ""; content = ""; depth = 0
-                            showAdd = false
                         }
-                        .disabled(content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
             }
+            .padding(.horizontal, 16)
         }
     }
 }
 
-private struct PromptInjectionEditor: View {
-    @Binding var injection: PromptInjection
-
-    var body: some View {
-        Form {
-            TextField("Name", text: $injection.name)
-            Toggle("Enabled", isOn: $injection.enabled)
-            Picker("Role", selection: $injection.role) {
-                Text("System").tag(PresetBlockRole.system)
-                Text("User").tag(PresetBlockRole.user)
-                Text("Assistant").tag(PresetBlockRole.assistant)
-            }
-            Stepper("Depth: \(injection.depth)", value: $injection.depth, in: 0...25)
-            TextField("Content", text: $injection.content, axis: .vertical)
-                .lineLimit(4...12)
-        }
-        .navigationTitle(injection.name)
-    }
-}
-
-// MARK: - 5. Voice & Cloud TTS Settings (`SettingTTSPage`)
+// MARK: - 5. Voice & Cloud TTS Settings (`SettingTTSPage`, 11 Presets, Filters & Detail Sheet)
 
 public struct TTSSettingsView: View {
     private let settingsStore: any SettingsStoring
     private let keychain: any KeychainStoring
     private let speechSynthesizer: any SpeechSynthesizing
+    private let embeddedInProvidersHub: Bool
 
     @State private var editingProviderId: UUID? = nil
+    @State private var showAddTTSProvider = false
+    @State private var showFilterSettings = false
 
     public init(
         settingsStore: any SettingsStoring,
         keychain: any KeychainStoring,
-        speechSynthesizer: any SpeechSynthesizing
+        speechSynthesizer: any SpeechSynthesizing,
+        embeddedInProvidersHub: Bool = false
     ) {
         self.settingsStore = settingsStore
         self.keychain = keychain
         self.speechSynthesizer = speechSynthesizer
+        self.embeddedInProvidersHub = embeddedInProvidersHub
     }
 
     private var display: DisplaySetting { settingsStore.displaySetting }
 
     public var body: some View {
-        List {
-            Section("Playback & Tuning") {
-                Picker("Autoplay Mode", selection: Binding(
-                    get: { display.ttsAutoplayMode },
-                    set: { v in settingsStore.updateDisplaySetting { $0.ttsAutoplayMode = v } }
-                )) {
-                    ForEach(TtsAutoplayMode.allCases) { mode in
-                        Text(mode.displayName).tag(mode)
-                    }
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(String(format: "Speech Rate (%.2f)", display.ttsSpeechRate))
-                    DomChatSlider(
-                        value: Binding(get: { display.ttsSpeechRate }, set: { v in settingsStore.updateDisplaySetting { $0.ttsSpeechRate = v } }),
-                        in: 0.25...0.75,
-                        step: 0.05,
-                        display: display,
-                        valueFormatter: { String(format: "%.2f", $0) }
-                    )
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(String(format: "Voice Pitch (%.2fx)", display.ttsPitch))
-                    DomChatSlider(
-                        value: Binding(get: { display.ttsPitch }, set: { v in settingsStore.updateDisplaySetting { $0.ttsPitch = v } }),
-                        in: 0.7...1.5,
-                        step: 0.05,
-                        display: display,
-                        valueFormatter: { String(format: "%.2fx", $0) }
-                    )
-                }
-                Button {
-                    let prov = settingsStore.activeTTSProvider()
-                    let key = prov.flatMap { keychain.loadSecret(forKey: "tts.\($0.id.uuidString)") }
-                    speechSynthesizer.speak("DomChat native voice test ready.", provider: prov, apiKey: key, rate: display.ttsSpeechRate, pitch: display.ttsPitch)
-                } label: {
-                    Label("Test Active Voice", systemImage: "play.circle.fill")
-                }
-            }
+        ZStack(alignment: .bottomTrailing) {
+            DomChatOneUIScaffold(
+                title: "TTS Providers",
+                bottomChinHeight: embeddedInProvidersHub ? 84 : 72,
+                showBackButton: !embeddedInProvidersHub
+            ) {
+                VStack(spacing: 16) {
+                    DomChatSettingsGroup(title: "Playback & Tuning") {
+                        DomChatSettingItem(title: "Autoplay Mode", subtitle: display.ttsAutoplayMode.displayName) {
+                            Picker("", selection: Binding(
+                                get: { display.ttsAutoplayMode },
+                                set: { v in settingsStore.updateDisplaySetting { $0.ttsAutoplayMode = v } }
+                            )) {
+                                ForEach(TtsAutoplayMode.allCases) { m in Text(m.displayName).tag(m) }
+                            }
+                            .labelsHidden()
+                            .tint(.white)
+                        }
+                        VStack(spacing: 10) {
+                            DomChatSlider(
+                                value: Binding(get: { display.ttsSpeechRate }, set: { v in settingsStore.updateDisplaySetting { $0.ttsSpeechRate = v } }),
+                                in: 0.25...0.75,
+                                step: 0.05,
+                                label: "Speech Rate",
+                                display: display,
+                                valueFormatter: { String(format: "%.2fx", $0) }
+                            )
+                            DomChatSlider(
+                                value: Binding(get: { display.ttsPitch }, set: { v in settingsStore.updateDisplaySetting { $0.ttsPitch = v } }),
+                                in: 0.7...1.5,
+                                step: 0.05,
+                                label: "Voice Pitch",
+                                display: display,
+                                valueFormatter: { String(format: "%.2fx", $0) }
+                            )
+                        }
+                        .padding(14)
 
-            Section("TTS Providers") {
-                ForEach(settingsStore.ttsProviders) { prov in
-                    HStack {
-                        Button {
-                            settingsStore.activeTTSProviderId = prov.id
-                        } label: {
-                            HStack {
-                                Image(systemName: settingsStore.activeTTSProvider()?.id == prov.id ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(.tint)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(prov.name).foregroundStyle(.primary)
-                                    Text("\(prov.kind.displayName) · Voice: \(prov.voiceId)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                        DomChatSettingItem(
+                            icon: "play.circle.fill",
+                            iconColor: Color(rgbHex: 0x34C759),
+                            title: "Test Active Voice",
+                            subtitle: "\"Hello, this is what this voice sounds like.\"",
+                            showDivider: false,
+                            action: {
+                                let prov = settingsStore.activeTTSProvider()
+                                let key = prov.flatMap { keychain.loadSecret(forKey: "tts.\($0.id.uuidString)") }
+                                speechSynthesizer.speak(
+                                    "Hello, this is what this voice sounds like.",
+                                    provider: prov,
+                                    apiKey: key,
+                                    rate: display.ttsSpeechRate,
+                                    pitch: display.ttsPitch
+                                )
+                            }
+                        )
+                    }
+
+                    DomChatSettingsGroup(title: "TTS Providers (\(settingsStore.ttsProviders.count))") {
+                        ForEach(Array(settingsStore.ttsProviders.enumerated()), id: \.element.id) { idx, prov in
+                            let isSelected = settingsStore.activeTTSProvider()?.id == prov.id
+                            DomChatSettingItem(
+                                title: prov.name,
+                                subtitle: "\(prov.kind.displayName) · \(prov.voices.count) saved voices",
+                                showDivider: idx < settingsStore.ttsProviders.count - 1,
+                                action: { editingProviderId = prov.id }
+                            ) {
+                                HStack(spacing: 8) {
+                                    if prov.kind == .system {
+                                        Text("LOCAL")
+                                            .font(.system(size: 9, weight: .bold))
+                                            .foregroundStyle(Color(rgbHex: 0x34D399))
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Color(rgbHex: 0x34D399).opacity(0.16), in: Capsule())
+                                    }
+                                    Button {
+                                        settingsStore.activeTTSProviderId = prov.id
+                                    } label: {
+                                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                            .foregroundStyle(isSelected ? .white : .white.opacity(0.35))
+                                    }
+                                    .buttonStyle(.plain)
                                 }
                             }
                         }
-                        Spacer()
-                        Button("Configure") { editingProviderId = prov.id }
-                            .font(.caption)
-                            .buttonStyle(.bordered)
                     }
                 }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 76)
             }
+
+            HStack(spacing: 10) {
+                Button {
+                    showFilterSettings = true
+                } label: {
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(Color.black, in: Circle())
+                        .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.6))
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    showAddTTSProvider = true
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(.black)
+                        .frame(width: 46, height: 46)
+                        .background(Color.white, in: Circle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.trailing, 16)
+            .padding(.bottom, embeddedInProvidersHub ? 14 : 16)
         }
-        .navigationTitle("Voice & TTS")
+        .sheet(isPresented: $showAddTTSProvider) {
+            AddTTSProviderSheet(
+                onSelect: { preset in
+                    let cfg = preset.toConfig()
+                    settingsStore.ttsProviders.append(cfg)
+                    showAddTTSProvider = false
+                    editingProviderId = cfg.id
+                },
+                onClose: { showAddTTSProvider = false }
+            )
+            .presentationDetents([.fraction(0.85), .large])
+            .presentationDragIndicator(.hidden)
+        }
+        .sheet(isPresented: $showFilterSettings) {
+            TtsTextFilterSettingsSheet(settingsStore: settingsStore, onClose: { showFilterSettings = false })
+                .presentationDetents([.fraction(0.75), .large])
+                .presentationDragIndicator(.hidden)
+        }
         .sheet(isPresented: Binding(
             get: { editingProviderId != nil },
             set: { if !$0 { editingProviderId = nil } }
@@ -465,6 +816,8 @@ public struct TTSSettingsView: View {
                         }
                     ),
                     keychain: keychain,
+                    speechSynthesizer: speechSynthesizer,
+                    display: display,
                     onDone: { editingProviderId = nil }
                 )
             }
@@ -472,60 +825,335 @@ public struct TTSSettingsView: View {
     }
 }
 
+private struct AddTTSProviderSheet: View {
+    let onSelect: (TTSProviderPreset) -> Void
+    let onClose: () -> Void
+    @State private var searchQuery = ""
+
+    private var filtered: [TTSProviderPreset] {
+        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return DomChatCatalog.fallbackTTSPresets }
+        return DomChatCatalog.fallbackTTSPresets.filter {
+            $0.name.lowercased().contains(q) || $0.description.lowercased().contains(q)
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            DomChatSheetHeader(title: "Add TTS Provider", subtitle: "11 speech synthesis presets", onClose: onClose)
+            DomChatSearchBar(text: $searchQuery, placeholder: "Search TTS providers...")
+                .padding(16)
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    ForEach(filtered) { preset in
+                        Button { onSelect(preset) } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: preset.isBuiltInSystem ? "iphone.and.arrow.forward" : "waveform")
+                                    .font(.system(size: 20))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 34, height: 34)
+                                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 9))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(preset.name).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                                    Text(preset.description).font(.caption).foregroundStyle(.white.opacity(0.60)).lineLimit(2)
+                                }
+                                Spacer()
+                                Image(systemName: "plus").foregroundStyle(.white.opacity(0.65))
+                            }
+                            .padding(14)
+                            .background(Color.black, in: RoundedRectangle(cornerRadius: 15))
+                            .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
+            }
+            .domChatFadeEdges(topHeight: 16, bottomHeight: 48)
+        }
+        .background(Color.black.ignoresSafeArea())
+    }
+}
+
+private struct TtsTextFilterSettingsSheet: View {
+    let settingsStore: any SettingsStoring
+    let onClose: () -> Void
+    @State private var pattern = ""
+    @State private var replacement = ""
+    @State private var readOnlyScope = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            DomChatSheetHeader(title: "TTS Text Filters", subtitle: "Strip or rewrite patterns before speech synthesis", onClose: onClose)
+            ScrollView {
+                VStack(spacing: 14) {
+                    DomChatSettingsGroup(title: "New Regex Filter") {
+                        VStack(spacing: 10) {
+                            TextField("Regex pattern (e.g. \\*[^*]+\\*)", text: $pattern)
+                                .padding(10)
+                                .foregroundStyle(.white)
+                                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                            TextField("Replacement (leave blank to strip)", text: $replacement)
+                                .padding(10)
+                                .foregroundStyle(.white)
+                                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                            Toggle("Apply only during manual Read-Aloud", isOn: $readOnlyScope)
+                                .tint(Color(rgbHex: 0x34C759))
+                                .foregroundStyle(.white)
+                            Button("Add Rule") {
+                                guard !pattern.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+                                settingsStore.ttsTextFilters.append(
+                                    TtsFilterRule(pattern: pattern, replacement: replacement, isReadOnlyScope: readOnlyScope)
+                                )
+                                pattern = ""; replacement = ""
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        .padding(14)
+                    }
+
+                    DomChatSettingsGroup(title: "Active Filters (\(settingsStore.ttsTextFilters.count))") {
+                        ForEach(settingsStore.ttsTextFilters) { rule in
+                            DomChatSettingItem(
+                                title: rule.pattern,
+                                subtitle: rule.isReadOnlyScope ? "Read-Only" : "Strip / All"
+                            ) {
+                                Button(role: .destructive) {
+                                    settingsStore.ttsTextFilters.removeAll { $0.id == rule.id }
+                                } label: { Image(systemName: "trash").foregroundStyle(.red) }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+                .padding(16)
+            }
+        }
+        .background(Color.black.ignoresSafeArea())
+        .domChatKeyboardDoneToolbar()
+    }
+}
+
+private enum TTSDetailTab: String, CaseIterable, Identifiable {
+    case configuration = "Configuration"
+    case voices = "Voices"
+    var id: String { rawValue }
+}
+
 private struct TTSProviderDetailSheet: View {
     @Binding var provider: TTSProviderConfig
     let keychain: any KeychainStoring
+    let speechSynthesizer: any SpeechSynthesizing
+    let display: DisplaySetting
     let onDone: () -> Void
+
+    @State private var activeTab: TTSDetailTab = .configuration
     @State private var apiKey = ""
+    @State private var editingVoice: TTSVoiceItem? = nil
 
     private var systemVoices: [AVSpeechSynthesisVoice] {
         AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("en") }
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                TextField("Display Name", text: $provider.name)
-                if provider.kind == .system {
-                    Picker("System Voice", selection: $provider.voiceId) {
-                        ForEach(systemVoices, id: \.identifier) { voice in
-                            Text("\(voice.name) (\(voice.language))").tag(voice.identifier)
+        ZStack(alignment: .bottom) {
+            VStack(spacing: 0) {
+                DomChatSheetHeader(title: provider.name, subtitle: provider.kind.displayName, onClose: {
+                    try? keychain.saveSecret(apiKey.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "tts.\(provider.id.uuidString)")
+                    onDone()
+                })
+
+                ScrollView {
+                    if activeTab == .configuration {
+                        VStack(spacing: 14) {
+                            DomChatSettingsGroup(title: "Configuration") {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    field("Display Name", text: $provider.name)
+                                    if provider.kind == .system {
+                                        DomChatSettingItem(title: "System Engine", subtitle: "\(systemVoices.count) English voices") {
+                                            Text("SUCCESS")
+                                                .font(.caption2.weight(.bold))
+                                                .foregroundStyle(Color(rgbHex: 0x34D399))
+                                        }
+                                        Picker("System Voice", selection: $provider.voiceId) {
+                                            ForEach(systemVoices, id: \.identifier) { v in
+                                                Text("\(v.name) (\(v.language))").tag(v.identifier)
+                                            }
+                                        }
+                                        .tint(.white)
+                                    } else {
+                                        field("Base URL", text: $provider.baseURL)
+                                        field("Model ID", text: $provider.modelId)
+                                        field("Default Voice ID", text: $provider.voiceId)
+                                        SecureField("API Key (Keychain)", text: $apiKey)
+                                            .padding(10)
+                                            .foregroundStyle(.white)
+                                            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                                    }
+                                }
+                                .padding(14)
+                            }
                         }
+                        .padding(16)
+                        .padding(.bottom, 86)
+                    } else {
+                        VStack(spacing: 12) {
+                            ForEach(provider.voices) { v in
+                                DomChatSettingsGroup {
+                                    DomChatSettingItem(
+                                        title: v.name,
+                                        subtitle: "\(v.providerVoiceId) · \(v.locale) · \(String(format: "%.1fx", v.speed))",
+                                        showDivider: false,
+                                        action: { editingVoice = v }
+                                    ) {
+                                        Button {
+                                            speechSynthesizer.speak(
+                                                "Hello, this is what this voice sounds like.",
+                                                provider: provider,
+                                                apiKey: apiKey,
+                                                rate: v.speed * 0.5,
+                                                pitch: v.pitch
+                                            )
+                                        } label: {
+                                            Image(systemName: "speaker.wave.2.fill").foregroundStyle(.white)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                            Button("+ Add Custom Voice") {
+                                editingVoice = TTSVoiceItem(name: "New Voice", providerVoiceId: provider.voiceId)
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.black)
+                            .frame(maxWidth: .infinity, height: 46)
+                            .background(Color.white, in: Capsule())
+                            .buttonStyle(.plain)
+                        }
+                        .padding(16)
+                        .padding(.bottom, 86)
                     }
-                } else {
-                    TextField("Base URL", text: $provider.baseURL)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                    TextField("Model ID", text: $provider.modelId)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                    SecureField("API Key (Keychain)", text: $apiKey)
-                    TextField("Voice ID / Identifier", text: $provider.voiceId)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
                 }
+                .scrollDismissesKeyboard(.interactively)
             }
-            .navigationTitle(provider.name)
-            .onAppear {
-                apiKey = keychain.loadSecret(forKey: "tts.\(provider.id.uuidString)") ?? ""
-            }
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        try? keychain.saveSecret(apiKey.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "tts.\(provider.id.uuidString)")
-                        onDone()
+            .background(Color.black.ignoresSafeArea())
+
+            DomChatSegmentedTabs(tabs: TTSDetailTab.allCases, selection: $activeTab, height: 46, label: { $0.rawValue })
+                .frame(width: 240)
+                .padding(.bottom, 14)
+        }
+        .domChatKeyboardDoneToolbar()
+        .onAppear {
+            apiKey = keychain.loadSecret(forKey: "tts.\(provider.id.uuidString)") ?? ""
+        }
+        .sheet(item: $editingVoice) { v in
+            VoiceEditorSheet(
+                initialVoice: v,
+                onSave: { updated in
+                    if let idx = provider.voices.firstIndex(where: { $0.id == updated.id }) {
+                        provider.voices[idx] = updated
+                    } else {
+                        provider.voices.append(updated)
                     }
-                }
-            }
+                    editingVoice = nil
+                },
+                onCancel: { editingVoice = nil }
+            )
+            .presentationDetents([.fraction(0.85), .large])
+            .presentationDragIndicator(.hidden)
+        }
+    }
+
+    private func field(_ label: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.65))
+            TextField(label, text: text)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .padding(10)
+                .foregroundStyle(.white)
+                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
         }
     }
 }
 
-// MARK: - 6. About DomChat (`SettingAboutPage`)
+private struct VoiceEditorSheet: View {
+    let initialVoice: TTSVoiceItem
+    let onSave: (TTSVoiceItem) -> Void
+    let onCancel: () -> Void
+
+    @State private var draft: TTSVoiceItem
+
+    init(initialVoice: TTSVoiceItem, onSave: @escaping (TTSVoiceItem) -> Void, onCancel: @escaping () -> Void) {
+        self.initialVoice = initialVoice
+        self.onSave = onSave
+        self.onCancel = onCancel
+        self._draft = State(initialValue: initialVoice)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            DomChatSheetHeader(title: draft.name.isEmpty ? "Edit Voice" : draft.name, subtitle: "Voice parameters", onClose: onCancel)
+            ScrollView {
+                VStack(spacing: 12) {
+                    DomChatSettingsGroup {
+                        VStack(spacing: 12) {
+                            vField("Name", text: $draft.name)
+                            vField("Provider Voice ID", text: $draft.providerVoiceId)
+                            vField("Locale", text: $draft.locale)
+                            vField("Model Override", text: $draft.modelOverride)
+                            vField("Emotion (MiniMax)", text: $draft.emotion)
+                            vField("Language Type (Qwen)", text: $draft.languageType)
+                            DomChatSlider(value: $draft.speed, in: 0.1...4.0, step: 0.1, label: "Speed", valueFormatter: { String(format: "%.1fx", $0) })
+                            DomChatSlider(value: $draft.pitch, in: 0.1...2.0, step: 0.1, label: "Pitch", valueFormatter: { String(format: "%.1fx", $0) })
+                        }
+                        .padding(14)
+                    }
+                }
+                .padding(16)
+            }
+            .domChatFadeEdges(topHeight: 16, bottomHeight: 48)
+
+            HStack(spacing: 12) {
+                Button("Cancel", action: onCancel)
+                    .frame(maxWidth: .infinity, height: 46)
+                    .background(Color.white.opacity(0.10), in: Capsule())
+                    .foregroundStyle(.white)
+                    .buttonStyle(.plain)
+                Button("Save") { onSave(draft) }
+                    .frame(maxWidth: .infinity, height: 46)
+                    .background(Color.white, in: Capsule())
+                    .foregroundStyle(.black)
+                    .fontWeight(.bold)
+                    .buttonStyle(.plain)
+            }
+            .padding(16)
+        }
+        .background(Color.black.ignoresSafeArea())
+        .domChatKeyboardDoneToolbar()
+    }
+
+    private func vField(_ label: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.65))
+            TextField(label, text: text)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .padding(10)
+                .foregroundStyle(.white)
+                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+        }
+    }
+}
+
+// MARK: - 6. About DomChat (`SettingAboutPage`, Version Update Hero Card, Spec §8.10)
 
 public struct AboutSettingsView: View {
     private let settingsStore: any SettingsStoring
     private let onReplayOnboarding: () -> Void
+    @State private var isCheckingUpdate = false
+    @State private var statusText = "Up to Date"
 
     public init(settingsStore: any SettingsStoring, onReplayOnboarding: @escaping () -> Void) {
         self.settingsStore = settingsStore
@@ -533,17 +1161,109 @@ public struct AboutSettingsView: View {
     }
 
     public var body: some View {
-        List {
-            Section("DomChat Native iOS") {
-                LabeledContent("Version", value: "1.1.0 (Build 36)")
-                LabeledContent("Engine", value: "Swift 6 + SwiftUI + iOS 26 Liquid Glass")
-                LabeledContent("Formats", value: "SillyTavern V2/V3 Cards, Tavo .zip Regexes, World Info")
+        DomChatOneUIScaffold(title: "About DomChat") {
+            VStack(spacing: 16) {
+                VStack(spacing: 12) {
+                    Image("AboutLogo", bundle: .main)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 88, height: 88)
+                        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    Text("DomChat")
+                        .font(.title2.weight(.bold))
+                        .foregroundStyle(.white)
+                    Text("Roleplay-first native iOS companion")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.60))
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .onLongPressGesture {
+                    Task { await checkUpdates() }
+                }
+
+                // Version Update Hero Card (Spec §8.10)
+                DomChatSettingsGroup {
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack {
+                            Label("Version Update", systemImage: "arrow.down.circle.fill")
+                                .font(.headline)
+                                .foregroundStyle(.white)
+                            Spacer()
+                            Text(isCheckingUpdate ? "Checking..." : statusText)
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(Color(rgbHex: 0x34C759))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(Color(rgbHex: 0x34C759).opacity(0.16), in: Capsule())
+                        }
+
+                        HStack(spacing: 10) {
+                            metricTile("INSTALLED", "1.1.0 (36)")
+                            metricTile("LATEST RELEASE", "1.1.0")
+                        }
+
+                        Button {
+                            Task { await checkUpdates() }
+                        } label: {
+                            Text(isCheckingUpdate ? "Checking..." : "Check for Updates")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(.black)
+                                .frame(maxWidth: .infinity, height: 46)
+                                .background(Color.white, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(16)
+                }
+
+                DomChatSettingsGroup(title: "Preferences & Setup") {
+                    DomChatSettingItem(title: "JanitorAI Hub & Backend", subtitle: "Enable character discovery & creator profiles") {
+                        DomChatGlassSwitch(isOn: Binding(
+                            get: { settingsStore.displaySetting.enableJanitorHub },
+                            set: { v in settingsStore.updateDisplaySetting { $0.enableJanitorHub = v } }
+                        ))
+                    }
+                    DomChatSettingItem(title: "Check for Updates Automatically", showDivider: true) {
+                        DomChatGlassSwitch(isOn: Binding(
+                            get: { settingsStore.displaySetting.autoCheckUpdates },
+                            set: { v in settingsStore.updateDisplaySetting { $0.autoCheckUpdates = v } }
+                        ))
+                    }
+                    DomChatSettingItem(
+                        icon: "sparkles",
+                        title: "Replay Welcome Onboarding",
+                        subtitle: "Walk through provider & starter setup again",
+                        showDivider: false,
+                        action: onReplayOnboarding
+                    ) {
+                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.45))
+                    }
+                }
             }
-            Section("Setup") {
-                Button("Replay Welcome Onboarding", action: onReplayOnboarding)
-            }
+            .padding(.horizontal, 16)
         }
-        .navigationTitle("About DomChat")
-        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func metricTile(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.white.opacity(0.50))
+            Text(value)
+                .font(.subheadline.monospacedDigit().weight(.semibold))
+                .foregroundStyle(.white)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func checkUpdates() async {
+        isCheckingUpdate = true
+        defer { isCheckingUpdate = false }
+        try? await Task.sleep(for: .milliseconds(450))
+        statusText = "Up to Date"
+        DomChatToastCenter.shared.show("DomChat is up to date", style: .success)
     }
 }

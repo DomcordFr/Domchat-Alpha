@@ -85,8 +85,16 @@ public protocol SettingsStoring: AnyObject {
     var providers: [AIProviderConfig] { get set }
     var selectedChatModelId: UUID? { get set }
     var titleModelId: UUID? { get set }
+    var summarizerModelId: UUID? { get set }
+    var subagentModelId: UUID? { get set }
+    var suggestionModelId: UUID? { get set }
+    var ocrModelId: UUID? { get set }
     var embeddingModelId: UUID? { get set }
     var imageGenerationModelId: UUID? { get set }
+    var titlePrompt: String { get set }
+    var suggestionPrompt: String { get set }
+    var ocrPrompt: String { get set }
+    var ttsTextFilters: [TtsFilterRule] { get set }
     var assistants: [AssistantProfile] { get set }
     var selectedAssistantId: UUID { get set }
     var personas: [UserPersona] { get set }
