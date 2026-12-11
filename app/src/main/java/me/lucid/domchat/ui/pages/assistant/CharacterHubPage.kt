@@ -2912,9 +2912,11 @@ fun CharacterInspectorSheet(
                                         // Smooth liquid-wave prepare phase matching Import/Follow/Block cadence
                                         delay(520)
                                         startChatStage = 2
-                                        // Let the radial emerald bloom & micro sparks play out richly before entering chat
-                                        delay(680)
+                                        // Let the radial emerald bloom & micro sparks finish before firing the end haptic
+                                        delay(620)
                                         haptics.perform(HapticPattern.Success)
+                                        // Let the end-of-animation haptic complete on the button before entering chat
+                                        delay(220)
                                         onStartChat()
                                     }
                                 },
