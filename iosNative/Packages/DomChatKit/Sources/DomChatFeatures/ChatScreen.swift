@@ -522,7 +522,7 @@ public struct ChatScreen: View {
 
     private var chatToolbar: some View {
         let dark = effectivePalette.isDark
-        AdaptiveGlassContainer(spacing: 10) {
+        return AdaptiveGlassContainer(spacing: 10) {
             HStack(spacing: 8) {
                 Button {
                     DomChatKeyboard.dismiss()
@@ -737,7 +737,7 @@ public struct ChatScreen: View {
             ZStack(alignment: display.messageJumperOnLeft ? .leading : .trailing) {
                 ScrollView {
                     LazyVStack(spacing: 14) {
-                        if display.enableCompaction, let summary = chatService.activeConversation.compactedSummary, !summary.isEmpty {
+                        if let summary = chatService.activeConversation.compactedSummary, !summary.isEmpty {
                             compactionBadgeCard(summary: summary)
                         }
 
@@ -1300,7 +1300,7 @@ private struct MessageNodeBubbleView: View {
                     Text(formattedTimestamp(message.createdAt))
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(palette.onSurfaceVariant)
-                    if display.showModelIcon, let modelName = message.modelDisplayName {
+                    if let modelName = message.modelDisplayName {
                         Text(modelName)
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(palette.onSurfaceVariant)
