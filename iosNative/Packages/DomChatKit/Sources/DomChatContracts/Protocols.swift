@@ -6,6 +6,13 @@ public enum HapticPattern: Sendable {
     case tick
     case pop
     case thud
+    case buildup
+    case dragStart
+    case dragEnd
+    case send
+    case scrollEdge
+    case selection
+    case cancel
     case success
     case error
 }

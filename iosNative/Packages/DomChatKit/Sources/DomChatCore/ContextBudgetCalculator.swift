@@ -79,7 +79,7 @@ public enum ContextBudgetCalculator {
         let lorebookTokens = triggeredLore.reduce(0) { $0 + estimateTokens($1.prompt) }
 
         // Author's note & injections
-        let authorNoteTokens = estimateTokens(conversation.authorNote ?? "")
+        let authorNoteTokens = estimateTokens(conversation.authorNote)
         let injectionTokens = (promptInjections + assistant.promptInjections)
             .filter(\.enabled)
             .reduce(0) { $0 + estimateTokens($1.content) }

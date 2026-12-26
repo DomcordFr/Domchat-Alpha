@@ -22,6 +22,22 @@
     <string>$(CURRENT_PROJECT_VERSION)</string>
     <key>LSRequiresIPhoneOS</key>
     <true/>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>com.domchat.app.ios</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>domchat</string>
+            </array>
+        </dict>
+    </array>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsArbitraryLoads</key>
+        <true/>
+    </dict>
     <key>BGTaskSchedulerPermittedIdentifiers</key>
     <array>
         <string>com.domchat.app.ios.memory.refresh</string>
@@ -32,12 +48,31 @@
         <string>fetch</string>
         <string>audio</string>
     </array>
+    <key>NSCameraUsageDescription</key>
+    <string>DomChat uses the camera when you capture photos to attach to chats or character cards.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>DomChat uses the microphone for speech-to-text voice input.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>DomChat uses speech recognition to transcribe your voice messages.</string>
     <key>NSPhotoLibraryUsageDescription</key>
     <string>DomChat accesses photos when you attach images or import character cards.</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>DomChat saves exported images, avatars, and generated artwork to your Photos library.</string>
+    <key>UIAppFonts</key>
+    <array>
+        <string>geist.ttf</string>
+        <string>geist_mono.ttf</string>
+        <string>geist_serif.ttf</string>
+        <string>google_sans_code.ttf</string>
+        <string>google_sans_flex.ttf</string>
+        <string>instrument_serif.ttf</string>
+        <string>new_york.ttf</string>
+        <string>sf_mono_regular.otf</string>
+        <string>sf_mono_medium.otf</string>
+        <string>sf_mono_semibold.otf</string>
+        <string>sf_mono_bold.otf</string>
+        <string>sf_pro.ttf</string>
+    </array>
     <key>UILaunchScreen</key>
     <dict/>
     <key>UISupportedInterfaceOrientations</key>

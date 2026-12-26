@@ -136,11 +136,13 @@ public struct DomChatAvatarView: View {
 
     @State private var localUIImage: UIImage?
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.domChatPalette) private var palette
+    @Environment(\.colorScheme) private var colorScheme
 
     public init(
         source: AvatarSource,
         fallbackName: String,
-        size: CGFloat = 36,
+        size: CGFloat = 32,
         tint: Color = .accentColor,
         cornerRadius: CGFloat? = nil
     ) {
@@ -171,6 +173,10 @@ public struct DomChatAvatarView: View {
                         }
                     }
                     .processors([ImageProcessors.Resize(size: CGSize(width: size, height: size), contentMode: .aspectFill)])
+                } else if let cached = DomChatImageCache.shared.cachedImage(forKey: "\(path)#\(max(64, Int(ceil(targetPixels))))") {
+                    Image(uiImage: cached)
+                        .resizable()
+                        .scaledToFill()
                 } else if let localUIImage {
                     Image(uiImage: localUIImage)
                         .resizable()
@@ -199,16 +205,22 @@ public struct DomChatAvatarView: View {
         }
         .frame(width: size, height: size)
         .clipShape(clipShape)
-        .overlay(clipShape.strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+        .overlay(
+            clipShape.strokeBorder(
+                colorScheme == .dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder,
+                lineWidth: 0.5
+            )
+        )
     }
 
     private var monogramView: some View {
-        Rectangle()
-            .fill(tint.opacity(0.22))
+        let initial = fallbackName.trimmingCharacters(in: .whitespacesAndNewlines).first.map { String($0).uppercased() } ?? "A"
+        return Rectangle()
+            .fill(colorScheme == .dark ? Color.black : palette.surfaceContainerHigh)
             .overlay {
-                Text(String(fallbackName.prefix(1)).uppercased())
+                Text(initial)
                     .font(.system(size: max(10, size * 0.42), weight: .bold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(palette.onSurface)
             }
     }
 }

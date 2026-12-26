@@ -56,11 +56,19 @@ public struct DomChatRootView: View {
         self._navPath = State(initialValue: initialRoute.map { [$0] } ?? [])
     }
 
+    @Environment(\.colorScheme) private var systemColorScheme
     private var display: DisplaySetting { container.settingsStore.displaySetting }
+    private var isDarkEffective: Bool {
+        switch display.colorScheme {
+        case .light: return false
+        case .dark: return true
+        case .system: return systemColorScheme == .dark
+        }
+    }
     private var palette: DomChatThemePalette {
         DomChatThemePalette.resolve(
             id: display.themeId,
-            dark: display.colorScheme != .light,
+            dark: isDarkEffective,
             isOled: display.uiSurfaceTier == .oled
         )
     }
@@ -354,6 +362,9 @@ public struct DomChatRootView: View {
             )
             await container.chatService.checkSpontaneousMessages()
         }
+        .environment(\.domChatPalette, palette)
+        .environment(\.domChatAnimationSpeed, display.animationSpeedMultiplier)
+        .environment(\.domChatHapticsEnabled, display.enableUIHaptics)
         .preferredColorScheme(
             display.colorScheme == .light ? .light : (display.colorScheme == .dark ? .dark : nil)
         )

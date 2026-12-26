@@ -951,34 +951,35 @@ public final class ChatService: ChatServiceProtocol {
         )
 
         var combinedInjections = settingsStore.globalPromptInjections + assistant.promptInjections
-        if let note = activeConversation.authorNote?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+        let note = activeConversation.authorNote.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !note.isEmpty {
             combinedInjections.append(PromptInjection(
                 id: "author_note",
                 name: "Author's Note",
-                role: .system,
                 content: note,
-                enabled: true,
-                depth: max(0, activeConversation.authorNoteDepth)
+                role: .system,
+                depth: max(0, activeConversation.authorNoteDepth),
+                enabled: true
             ))
         }
         for entry in loreBeforeLatestEntries {
             combinedInjections.append(PromptInjection(
                 id: "wi_latest_\(entry.id.uuidString)",
                 name: entry.name,
-                role: entry.role,
                 content: entry.prompt,
-                enabled: true,
-                depth: 1
+                role: entry.role,
+                depth: 1,
+                enabled: true
             ))
         }
         for entry in loreAtDepthEntries {
             combinedInjections.append(PromptInjection(
                 id: "wi_depth_\(entry.id.uuidString)",
                 name: entry.name,
-                role: entry.role,
                 content: entry.prompt,
-                enabled: true,
-                depth: max(0, entry.depth)
+                role: entry.role,
+                depth: max(0, entry.depth),
+                enabled: true
             ))
         }
 

@@ -29,13 +29,31 @@ public enum DomChatTokens {
 
     public static let lightSpecularBorder = LinearGradient(
         colors: [
-            Color.black.opacity(0.12),
-            Color.black.opacity(0.04),
+            Color.black.opacity(0.14),
+            Color.black.opacity(0.05),
             Color.clear,
         ],
         startPoint: .top,
         endPoint: .bottom
     )
+
+    public static func chromaticRim(intensity: Double, dispersion: Double) -> LinearGradient {
+        let s = max(0, min(1.5, intensity))
+        let d = max(0, min(1.0, dispersion))
+        if d <= 0.02 {
+            return specularBorderGradient
+        }
+        return LinearGradient(
+            colors: [
+                Color(rgbHex: 0x9BE7FF).opacity(0.32 * s * d + 0.14 * s),
+                Color.white.opacity(0.36 * s),
+                Color(rgbHex: 0xFFC2E8).opacity(0.24 * s * d),
+                Color.clear,
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
 }
 
 public enum DomChatSurfaceKind: Sendable {
@@ -43,10 +61,11 @@ public enum DomChatSurfaceKind: Sendable {
     case chatBubble
 }
 
-/// Three-tier native surface modifier:
-/// - **Liquid Glass**: Native iOS 26 `.glassEffect(...)` with `.interactive()` physics, or iOS 18 `.ultraThinMaterial` + specular rim fallback.
-/// - **Frosted Glass**: `.ultraThinMaterial` + dark Porter-Duff compositing (never milky white fills on dark mode) + `0.5pt` subtle rim.
-/// - **Pure OLED**: Pitch `#000000` fill + `0.5pt` vertical-gradient `specularBorderSubtle` rim.
+/// Four-tier native surface modifier matching Android `LiquidGlass.kt`:
+/// - **Balanced Glass (`liquidGlass`)**: Native iOS 26 `.glassEffect(...)` or `.ultraThinMaterial` + tuned tint/luminance/specular rim.
+/// - **Full Water Lens (`fullWaterLens`)**: Higher-depth refractive lens with chromatic edge dispersion & stronger specular highlight.
+/// - **Frosted Glass (`frosted`)**: `.ultraThinMaterial` + dark/light compositing driven by `glassBlur`/`chatBubbleBlur` & `enableBlurEffect`.
+/// - **Pure OLED (`oled`)**: Pitch `#000000` fill (preserving chromatic accents like red Stop buttons) + `0.5pt` rim.
 public struct AdaptiveGlassModifier<S: InsettableShape>: ViewModifier {
     let shape: S
     let kind: DomChatSurfaceKind
@@ -55,6 +74,7 @@ public struct AdaptiveGlassModifier<S: InsettableShape>: ViewModifier {
     let subtleBorderInLiquid: Bool
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.domChatPalette) private var palette
 
     public init(
         shape: S,
@@ -77,73 +97,145 @@ public struct AdaptiveGlassModifier<S: InsettableShape>: ViewModifier {
         }
     }
 
-    private var effectiveTint: Color {
-        let hex = kind == .uiChrome ? display.glassTintHex : display.chatBubbleTintHex
-        let raw = Color(argbHex: hex)
-        let alpha = kind == .uiChrome ? display.glassAlpha : display.chatBubbleAlpha
-        if hex == 0 {
-            return colorScheme == .dark ? Color.black.opacity(alpha) : Color.white.opacity(alpha)
-        }
-        return raw.opacity(max(0.05, min(0.85, Double((hex >> 24) & 0xFF) / 255.0 * 0.6 + alpha * 0.4)))
+    private var useLinkedChrome: Bool {
+        kind == .chatBubble && display.linkChromeToGlass
+    }
+
+    private var rawTintHex: UInt64 {
+        (kind == .uiChrome || useLinkedChrome) ? display.glassTintHex : display.chatBubbleTintHex
+    }
+
+    private var baseAlpha: Double {
+        let a = (kind == .uiChrome || useLinkedChrome) ? display.glassAlpha : display.chatBubbleAlpha
+        return max(0.0, min(0.95, a))
+    }
+
+    private var blurAmount: Double {
+        guard display.enableBlurEffect else { return 0 }
+        return (kind == .uiChrome || useLinkedChrome) ? display.glassBlur : display.chatBubbleBlur
+    }
+
+    private var depthScale: Double {
+        (kind == .uiChrome || useLinkedChrome) ? display.glassDepthScale : display.bubbleDepthScale
     }
 
     private var specularIntensity: Double {
-        kind == .uiChrome ? display.glassSpecularIntensity : display.bubbleSpecularIntensity
+        (kind == .uiChrome || useLinkedChrome) ? display.glassSpecularIntensity : display.bubbleSpecularIntensity
+    }
+
+    private var effectiveTint: Color {
+        let hex = rawTintHex
+        if hex == 0 {
+            let lumOffset = max(-0.15, min(0.15, (display.glassBaseLuminance - 0.5) * 0.25))
+            if colorScheme == .dark {
+                return Color(white: max(0, min(1, 0.04 + lumOffset))).opacity(baseAlpha)
+            } else {
+                return Color(white: max(0, min(1, 0.96 + lumOffset))).opacity(baseAlpha)
+            }
+        }
+        let raw = Color(argbHex: hex)
+        let tintAlpha = Double((hex >> 24) & 0xFF) / 255.0
+        let combined = tintAlpha * 0.6 + baseAlpha * 0.4
+        return raw.opacity(max(0.0, min(0.90, combined)))
+    }
+
+    private var isChromaticTint: Bool {
+        guard rawTintHex != 0 else { return false }
+        let r = Double((rawTintHex >> 16) & 0xFF) / 255.0
+        let g = Double((rawTintHex >> 8) & 0xFF) / 255.0
+        let b = Double(rawTintHex & 0xFF) / 255.0
+        return max(r, max(g, b)) > 0.20
+    }
+
+    private var materialForBlur: Material {
+        if !display.enableBlurEffect || blurAmount <= 0.5 {
+            return .ultraThinMaterial
+        } else if blurAmount < 6 {
+            return .ultraThinMaterial
+        } else if blurAmount < 16 {
+            return .thinMaterial
+        } else {
+            return .regularMaterial
+        }
     }
 
     @ViewBuilder
     public func body(content: Content) -> some View {
+        let dark = colorScheme == .dark
+        let subtleBorder = dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder
+
         switch activeTier {
         case .oled:
             content
-                .background(Color.black, in: shape)
+                .background {
+                    if dark {
+                        (isChromaticTint ? effectiveTint : Color.black).clipShape(shape)
+                    } else {
+                        palette.surfaceContainer.clipShape(shape)
+                    }
+                }
                 .overlay(
-                    shape.strokeBorder(
-                        colorScheme == .dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder,
-                        lineWidth: 0.5
-                    )
+                    shape.strokeBorder(subtleBorder, lineWidth: 0.5)
+                        .opacity(specularIntensity > 0 ? max(0.25, min(1.0, specularIntensity)) : 0)
                 )
 
         case .frosted:
-            let border = colorScheme == .dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder
             content
                 .background {
-                    shape
-                        .fill(.ultraThinMaterial)
-                        .overlay(shape.fill(effectiveTint))
+                    if display.enableBlurEffect && blurAmount > 0 {
+                        shape
+                            .fill(materialForBlur)
+                            .overlay(shape.fill(effectiveTint))
+                    } else {
+                        shape.fill(dark ? Color(rgbHex: 0x101014).opacity(max(0.75, baseAlpha)) : palette.surfaceContainer)
+                    }
                 }
                 .overlay {
                     if specularIntensity > 0 {
-                        shape.strokeBorder(border, lineWidth: 0.5)
+                        shape.strokeBorder(subtleBorder, lineWidth: 0.5)
+                            .opacity(max(0.2, min(1.0, specularIntensity)))
                     }
                 }
 
-        case .liquidGlass:
+        case .liquidGlass, .fullWaterLens:
+            let isFullLens = activeTier == .fullWaterLens
+            let lensRim = DomChatTokens.chromaticRim(
+                intensity: specularIntensity * (isFullLens ? 1.25 : 1.0),
+                dispersion: isFullLens ? max(0.45, display.glassChromaticDispersion) : display.glassChromaticDispersion
+            )
+            let rimWidth: CGFloat = isFullLens ? min(1.5, 0.7 + CGFloat(depthScale) * 0.14) : 0.75
+
             if #available(iOS 26, *) {
-                let glassBase: Glass = .regular.tint(effectiveTint.opacity(0.65))
+                let glassBase: Glass = .regular.tint(effectiveTint)
                 let configuredGlass = (interactive && display.interactiveGlassPhysics) ? glassBase.interactive() : glassBase
                 content
                     .glassEffect(configuredGlass, in: shape)
                     .overlay {
-                        if subtleBorderInLiquid && specularIntensity > 0 {
-                            shape.strokeBorder(DomChatTokens.specularBorderGradient, lineWidth: 0.75)
-                                .opacity(specularIntensity)
+                        if (subtleBorderInLiquid || isFullLens || !dark) && specularIntensity > 0 {
+                            shape.strokeBorder(dark ? lensRim : DomChatTokens.lightSpecularBorder, lineWidth: rimWidth)
+                                .opacity(min(1.0, specularIntensity))
                         }
                     }
             } else {
-                let border = subtleBorderInLiquid
-                    ? DomChatTokens.specularBorderGradient
-                    : (colorScheme == .dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder)
                 content
                     .background {
-                        shape
-                            .fill(.ultraThinMaterial)
-                            .overlay(shape.fill(effectiveTint))
+                        if display.enableBlurEffect && blurAmount > 0 {
+                            shape
+                                .fill(materialForBlur)
+                                .overlay(shape.fill(effectiveTint))
+                        } else {
+                            shape.fill(dark ? Color(rgbHex: 0x111116).opacity(max(0.72, baseAlpha)) : palette.surfaceContainer)
+                        }
                     }
                     .overlay {
-                        if (subtleBorderInLiquid || colorScheme == .dark) && specularIntensity > 0 {
-                            shape.strokeBorder(border, lineWidth: subtleBorderInLiquid ? 0.75 : 0.5)
-                                .opacity(subtleBorderInLiquid ? specularIntensity : 1.0)
+                        if specularIntensity > 0 {
+                            shape.strokeBorder(
+                                (subtleBorderInLiquid || isFullLens)
+                                    ? (dark ? lensRim : DomChatTokens.lightSpecularBorder)
+                                    : subtleBorder,
+                                lineWidth: (subtleBorderInLiquid || isFullLens) ? rimWidth : 0.5
+                            )
+                            .opacity(min(1.0, specularIntensity))
                         }
                     }
             }

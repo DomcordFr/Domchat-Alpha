@@ -509,17 +509,17 @@ public struct ChatScreen: View {
         let wpBlur = conv.overrideWallpaperBlur ?? display.globalBackgroundBlur
         let wpDim = conv.overrideWallpaperDim ?? display.globalBackgroundDim
         ZStack(alignment: .bottom) {
-            Color.black.ignoresSafeArea()
+            effectivePalette.background.ignoresSafeArea()
             if let wpPath {
                 DomChatLocalImageView(pathOrURL: wpPath, maxPixelDimension: 1400, contentMode: .fill)
                     .ignoresSafeArea()
                     .blur(radius: wpBlur * 0.45)
-                    .overlay(Color.black.opacity(wpDim).ignoresSafeArea())
+                    .overlay(effectivePalette.background.opacity(wpDim).ignoresSafeArea())
             }
             // Bottom 200pt fade behind composer when not transparent-bottom-blur
             if display.chatMessageStyle != .transparentBottomBlur {
                 LinearGradient(
-                    colors: [.clear, Color.black.opacity(0.92 * display.barGradientDensity)],
+                    colors: [.clear, effectivePalette.background.opacity(0.92 * display.barGradientDensity)],
                     startPoint: .top,
                     endPoint: .bottom
                 )

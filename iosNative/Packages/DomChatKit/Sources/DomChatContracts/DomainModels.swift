@@ -4,6 +4,7 @@ import Foundation
 
 public enum SurfaceTier: String, Codable, Sendable, CaseIterable, Identifiable {
     case liquidGlass = "liquid_glass"
+    case fullWaterLens = "full_water_lens"
     case frosted = "frosted"
     case oled = "oled"
 
@@ -11,7 +12,8 @@ public enum SurfaceTier: String, Codable, Sendable, CaseIterable, Identifiable {
 
     public var displayName: String {
         switch self {
-        case .liquidGlass: "Liquid Glass"
+        case .liquidGlass: "Balanced Glass"
+        case .fullWaterLens: "Full Water Lens"
         case .frosted: "Frosted Glass"
         case .oled: "Pure OLED"
         }
@@ -30,6 +32,15 @@ public enum ThemePaletteID: String, Codable, Sendable, CaseIterable, Identifiabl
 
     public var id: String { rawValue }
 
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        if raw == "nightsky_blue" {
+            self = .seafoamMint
+        } else {
+            self = ThemePaletteID(rawValue: raw) ?? .oledLiquidGlass
+        }
+    }
+
     public var displayName: String {
         switch self {
         case .oledLiquidGlass: "OLED Liquid Glass"
@@ -39,7 +50,7 @@ public enum ThemePaletteID: String, Codable, Sendable, CaseIterable, Identifiabl
         case .sakura: "Sakura"
         case .spring: "Spring"
         case .autumn: "Autumn"
-        case .black: "Monochrome"
+        case .black: "Neutral Black"
         }
     }
 }

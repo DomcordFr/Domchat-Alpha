@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 @testable import DomChatContracts
 @testable import DomChatCore
 @testable import DomChatDesignSystem
@@ -798,6 +799,39 @@ final class DomChatCoreTests: XCTestCase {
 
         let filtered = ChatService.applyTtsTextFilters("Hello *waves* world", rules: [TtsFilterRule(pattern: #"\*[^*]+\*"#, replacement: "")])
         XCTAssertEqual(filtered, "Hello  world")
+    }
+
+    // MARK: - Phase 3 Regression Tests
+
+    func testThemePaletteOutlinesLegacyMigrationAndMotionScaling() throws {
+        // Legacy nightsky_blue migrates cleanly to seafoam_mint
+        let migrated = try JSONDecoder().decode(ThemePaletteID.self, from: Data(#""nightsky_blue""#.utf8))
+        XCTAssertEqual(migrated, .seafoamMint)
+
+        // All 8 presets resolve distinct light/dark palettes with non-zero outline
+        for id in ThemePaletteID.allCases {
+            let dark = DomChatThemePalette.resolve(id: id, dark: true, isOled: true)
+            let light = DomChatThemePalette.resolve(id: id, dark: false, isOled: false)
+            XCTAssertTrue(dark.isDark)
+            XCTAssertFalse(light.isDark)
+            XCTAssertNotEqual(dark.outline, Color.clear)
+            XCTAssertNotEqual(light.outline, Color.clear)
+        }
+
+        // Neutral Black display name parity
+        XCTAssertEqual(ThemePaletteID.black.displayName, "Neutral Black")
+
+        // 4 surface tiers including fullWaterLens
+        XCTAssertEqual(SurfaceTier.allCases.count, 4)
+        XCTAssertTrue(SurfaceTier.allCases.contains(.fullWaterLens))
+
+        // Motion scaling & Reduce Motion
+        XCTAssertEqual(DomChatMotion.scaledDuration(0.30, speed: 2.0, reduceMotion: false), 0.15, accuracy: 0.001)
+        XCTAssertEqual(DomChatMotion.scaledDuration(0.30, speed: 1.0, reduceMotion: true), 0.01, accuracy: 0.001)
+
+        // sRGB linearized luminance check: white > 0.9, black < 0.01
+        XCTAssertGreaterThan(Color.white.relativeLuminance, 0.95)
+        XCTAssertLessThan(Color.black.relativeLuminance, 0.01)
     }
 }
 

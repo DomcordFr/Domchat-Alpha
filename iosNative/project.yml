@@ -25,6 +25,8 @@ targets:
     sources:
       - path: App
       - path: Resources/Assets.xcassets
+      - path: Resources/Fonts
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.domchat.app.ios
