@@ -605,12 +605,24 @@ public struct PresetsSettingsView: View {
             }
 
             if importMode == .smartAuto {
-                for (name, data) in loaded where !regexCodec.isZipPayload(data, fileName: name) {
-                    if let raw = String(data: data, encoding: .utf8),
-                       let parsedPreset = try? presetCodec.parseSillyTavernPreset(rawJSON: raw, fileName: name) {
-                        previewPreset = parsedPreset
-                        return
+                var foundPreset: ChatPreset? = nil
+                var presetSourceIndex: Int? = nil
+                for (idx, item) in loaded.enumerated() where !regexCodec.isZipPayload(item.data, fileName: item.name) {
+                    if let raw = String(data: item.data, encoding: .utf8),
+                       let parsedPreset = try? presetCodec.parseSillyTavernPreset(rawJSON: raw, fileName: item.name) {
+                        foundPreset = parsedPreset
+                        presetSourceIndex = idx
+                        break
                     }
+                }
+                if var preset = foundPreset {
+                    let remaining = loaded.enumerated().filter { $0.offset != presetSourceIndex }.map(\.element)
+                    if !remaining.isEmpty, let coRegexes = try? regexCodec.parseRegexes(from: remaining), !coRegexes.isEmpty {
+                        let merged = regexCodec.mergeRegexRules(existing: preset.regexes, incoming: coRegexes)
+                        preset.regexes = merged.merged
+                    }
+                    previewPreset = preset
+                    return
                 }
             }
 

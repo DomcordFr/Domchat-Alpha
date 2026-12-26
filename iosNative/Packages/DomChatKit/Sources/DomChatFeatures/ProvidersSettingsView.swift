@@ -1308,8 +1308,9 @@ private struct RemoteModelDiscoverSheet: View {
 
             HStack(spacing: 10) {
                 DomChatSearchBar(text: $searchQuery, placeholder: "Search models...")
-                Button(filtered.allSatisfy { selectedIds.contains($0.modelId) } ? "Deselect" : "Select All") {
+                Button(!filtered.isEmpty && filtered.allSatisfy { selectedIds.contains($0.modelId) } ? "Deselect" : "Select All") {
                     let filteredIds = Set(filtered.map(\.modelId))
+                    guard !filteredIds.isEmpty else { return }
                     if filteredIds.isSubset(of: selectedIds) {
                         selectedIds.subtract(filteredIds)
                     } else {
@@ -1553,8 +1554,9 @@ private struct EditModelSheet: View {
                                         .foregroundStyle(.white)
                                         .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
                                     Button("Add") {
-                                        guard !headerK.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-                                        model.customHeaders[headerK] = headerV
+                                        let trimmedKey = headerK.trimmingCharacters(in: .whitespacesAndNewlines)
+                                        guard !trimmedKey.isEmpty else { return }
+                                        model.customHeaders[trimmedKey] = headerV.trimmingCharacters(in: .whitespacesAndNewlines)
                                         headerK = ""; headerV = ""
                                     }
                                     .buttonStyle(.bordered)
@@ -1659,6 +1661,8 @@ public enum ModelPickerSortOrder: String, CaseIterable, Sendable {
 public struct ChatModelPickerSheet: View {
     private let settingsStore: any SettingsStoring
     private let selectedModelId: UUID?
+    private let requiredModelType: ModelType?
+    private let allowBackendModels: Bool
     private let title: String
     private let subtitle: String
     private let onSelect: (AIProviderConfig, AIModel) -> Void
@@ -1670,6 +1674,8 @@ public struct ChatModelPickerSheet: View {
     public init(
         settingsStore: any SettingsStoring,
         selectedModelId: UUID?,
+        requiredModelType: ModelType? = .chat,
+        allowBackendModels: Bool = false,
         title: String = "Select Model",
         subtitle: String = "Choose AI model for current conversation",
         onSelect: @escaping (AIProviderConfig, AIModel) -> Void,
@@ -1677,6 +1683,8 @@ public struct ChatModelPickerSheet: View {
     ) {
         self.settingsStore = settingsStore
         self.selectedModelId = selectedModelId
+        self.requiredModelType = requiredModelType
+        self.allowBackendModels = allowBackendModels
         self.title = title
         self.subtitle = subtitle
         self.onSelect = onSelect
@@ -1688,7 +1696,9 @@ public struct ChatModelPickerSheet: View {
     }
 
     private var allPairs: [(provider: AIProviderConfig, model: AIModel)] {
-        enabledProviders.flatMap { p in p.models.map { (p, $0) } }
+        enabledProviders.flatMap { p in
+            filterAndSort(p.models).map { (p, $0) }
+        }
     }
 
     private var favoritePairs: [(provider: AIProviderConfig, model: AIModel)] {
@@ -1704,7 +1714,12 @@ public struct ChatModelPickerSheet: View {
     private func filterAndSort(_ models: [AIModel]) -> [AIModel] {
         let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let terms = q.split(separator: " ")
-        let filtered = q.isEmpty ? models : models.filter { m in
+        let typeFiltered = models.filter { m in
+            if !allowBackendModels && m.isBackendModel { return false }
+            if let requiredModelType, m.type != requiredModelType { return false }
+            return true
+        }
+        let filtered = q.isEmpty ? typeFiltered : typeFiltered.filter { m in
             let hay = "\(m.displayName) \(m.modelId)".lowercased()
             return terms.allSatisfy { hay.contains($0) }
         }
@@ -1779,8 +1794,8 @@ public struct ChatModelPickerSheet: View {
                                             .font(.caption.weight(.bold))
                                             .foregroundStyle(.white.opacity(0.90))
                                         Spacer()
-                                        if provider.balanceEnabled {
-                                            Text("Credits Active")
+                                        if provider.balanceEnabled && !provider.balanceApiPath.isEmpty {
+                                            Text("Balance API")
                                                 .font(.caption2)
                                                 .foregroundStyle(.white.opacity(0.55))
                                         }
@@ -2028,6 +2043,8 @@ public struct DefaultModelsSettingsView: View {
             ChatModelPickerSheet(
                 settingsStore: settingsStore,
                 selectedModelId: currentId(for: role),
+                requiredModelType: requiredModelType(for: role),
+                allowBackendModels: role == .image || role == .embedding || role == .ocr,
                 title: role.rawValue,
                 subtitle: "Assign model across configured providers",
                 onSelect: { _, model in
@@ -2078,6 +2095,14 @@ public struct DefaultModelsSettingsView: View {
                     .background(Color.white.opacity(0.08), in: Circle())
             }
             .buttonStyle(.plain)
+        }
+    }
+
+    private func requiredModelType(for role: DefaultModelRole) -> ModelType? {
+        switch role {
+        case .image: return .image
+        case .embedding: return .embedding
+        case .chat, .title, .summarizer, .subagent, .suggestion, .ocr: return .chat
         }
     }
 
@@ -2147,12 +2172,10 @@ private struct HelperModelPromptModal: View {
                     } else {
                         DomChatSettingsGroup(title: "Reasoning Behavior") {
                             DomChatSettingItem(
-                                title: "Prefer Lightweight Reasoning",
-                                subtitle: "Use minimal thinking tokens for speed",
+                                title: "Managed Automatically",
+                                subtitle: "Per-model reasoning controls are configured in Providers → Edit Model.",
                                 showDivider: false
-                            ) {
-                                DomChatGlassSwitch(isOn: .constant(true))
-                            }
+                            )
                         }
                     }
                 }
@@ -2260,6 +2283,9 @@ public struct VoiceSelectorSheet: View {
                                             Text("\(v.providerVoiceId) · \(v.locale)").font(.caption2).foregroundStyle(.white.opacity(0.55))
                                         }
                                         Spacer()
+                                        if settingsStore.activeTTSProviderId == tts.id && tts.voiceId == v.providerVoiceId {
+                                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(rgbHex: 0x34D399))
+                                        }
                                     }
                                     .padding(12)
                                     .background(Color.black, in: RoundedRectangle(cornerRadius: 14, style: .continuous))

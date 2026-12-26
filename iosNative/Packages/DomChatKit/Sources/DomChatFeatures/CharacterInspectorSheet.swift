@@ -78,8 +78,10 @@ public struct CharacterInspectorSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     // 340pt TopCenter Hero Portrait Stage
-                    ZStack(alignment: .bottom) {
-                        Group {
+                    Color.black
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 340)
+                        .overlay(alignment: .top) {
                             switch assistant.avatar {
                             case .asset(let name):
                                 Image(name, bundle: .main)
@@ -100,40 +102,34 @@ public struct CharacterInspectorSheet: View {
                                 }
                             }
                         }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 340)
                         .clipped()
+                        .overlay(alignment: .bottom) {
+                            LinearGradient(
+                                stops: [
+                                    .init(color: .clear, location: 0.0),
+                                    .init(color: .black.opacity(0.42), location: 0.48),
+                                    .init(color: .black.opacity(0.88), location: 0.80),
+                                    .init(color: .black, location: 1.0),
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                            .frame(height: 160)
+                            .allowsHitTesting(false)
+                        }
+                        .overlay(alignment: .top) {
+                            Capsule()
+                                .fill(Color.white.opacity(0.38))
+                                .frame(width: 36, height: 4)
+                                .padding(.top, 10)
+                                .allowsHitTesting(false)
+                        }
                         .contentShape(Rectangle())
                         .onTapGesture {
                             if case .file(let path) = assistant.avatar {
                                 zoomImage = path
                             }
                         }
-
-                        // Cubic bottom fade gradient into #000000
-                        LinearGradient(
-                            stops: [
-                                .init(color: .clear, location: 0.0),
-                                .init(color: .black.opacity(0.42), location: 0.48),
-                                .init(color: .black.opacity(0.88), location: 0.80),
-                                .init(color: .black, location: 1.0),
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                        .frame(height: 160)
-                        .allowsHitTesting(false)
-
-                        VStack {
-                            Capsule()
-                                .fill(Color.white.opacity(0.38))
-                                .frame(width: 36, height: 4)
-                                .padding(.top, 10)
-                            Spacer()
-                        }
-                        .frame(height: 340)
-                        .allowsHitTesting(false)
-                    }
 
                     // Body Content (`20pt` H pad)
                     VStack(alignment: .leading, spacing: 14) {
@@ -404,17 +400,19 @@ public struct CharacterInspectorSheet: View {
 
     private func triggerStartChatSequence() {
         guard startStage == 0 else { return }
+        // Match Android v1.1.1 cadence: Pop on tap -> 520ms prepare -> 620ms emerald bloom -> Success -> 220ms -> enter chat
+        haptics.perform(.pop, enabled: settingsStore.displaySetting.enableUIHaptics)
         withAnimation(.easeInOut(duration: 0.18)) { startStage = 1 }
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(360))
-            withAnimation(.easeOut(duration: 0.45)) {
+            try? await Task.sleep(for: .milliseconds(520))
+            withAnimation(.easeOut(duration: 0.62)) {
                 startStage = 2
                 wipeProgress = 1.0
             }
-            try? await Task.sleep(for: .milliseconds(460))
-            // Fires ONLY at the completion of Start Chat animation (NEVER on ordinary chat entry)
+            try? await Task.sleep(for: .milliseconds(620))
+            // Fires at the END of the Start Chat button animation BEFORE entering chat
             haptics.perform(.success, enabled: settingsStore.displaySetting.enableUIHaptics)
-            try? await Task.sleep(for: .milliseconds(160))
+            try? await Task.sleep(for: .milliseconds(220))
             onClose()
             onStartChat(assistant)
         }

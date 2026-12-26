@@ -310,35 +310,40 @@ public struct ImagineGalleryView: View {
 public struct MemorySettingsView: View {
     private let assistant: AssistantProfile
     private let memoryManager: any MemoryManaging
+    private let settingsStore: (any SettingsStoring)?
     private let onToggleMemory: (Bool) -> Void
     private let onSelectMemoryMode: (MemoryMode) -> Void
 
     @State private var memories: [AssistantMemory] = []
     @State private var newMemoryText: String = ""
     @State private var debugQuery: String = ""
-    @State private var similarityThreshold: Double = 0.35
-    @State private var ragLimit: Double = 15
+    @State private var similarityThreshold: Double
+    @State private var ragLimit: Double
     @State private var enableMemory: Bool
     @State private var memoryMode: MemoryMode
 
     public init(
         assistant: AssistantProfile,
         memoryManager: any MemoryManaging,
+        settingsStore: (any SettingsStoring)? = nil,
         onToggleMemory: @escaping (Bool) -> Void,
         onSelectMemoryMode: @escaping (MemoryMode) -> Void = { _ in }
     ) {
         self.assistant = assistant
         self.memoryManager = memoryManager
+        self.settingsStore = settingsStore
         self.onToggleMemory = onToggleMemory
         self.onSelectMemoryMode = onSelectMemoryMode
         self._enableMemory = State(initialValue: assistant.enableMemory)
         self._memoryMode = State(initialValue: assistant.memoryMode)
+        self._similarityThreshold = State(initialValue: settingsStore?.displaySetting.memorySimilarityThreshold ?? 0.35)
+        self._ragLimit = State(initialValue: Double(settingsStore?.displaySetting.memoryRagLimit ?? 15))
     }
 
     private var filteredDebugMemories: [AssistantMemory] {
         let q = debugQuery.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty else { return [] }
-        return (try? memoryManager.searchRelevantMemories(assistantId: assistant.id, query: q, limit: Int(ragLimit))) ?? []
+        return (try? memoryManager.searchRelevantMemories(assistantId: assistant.id, query: q, limit: Int(ragLimit), minScore: similarityThreshold)) ?? []
     }
 
     public var body: some View {
@@ -357,8 +362,32 @@ public struct MemorySettingsView: View {
                         .onChange(of: memoryMode) { _, newMode in onSelectMemoryMode(newMode) }
                     }
                     VStack(spacing: 10) {
-                        DomChatSlider(value: $similarityThreshold, in: 0...1, step: 0.05, label: "Similarity Threshold", valueFormatter: { String(format: "%.2f", $0) })
-                        DomChatSlider(value: $ragLimit, in: 5...55, step: 5, label: "RAG Limit", valueFormatter: { $0 > 50 ? "Unlimited" : "\(Int($0)) items" })
+                        DomChatSlider(
+                            value: Binding(
+                                get: { similarityThreshold },
+                                set: { v in
+                                    similarityThreshold = v
+                                    settingsStore?.updateDisplaySetting { $0.memorySimilarityThreshold = v }
+                                }
+                            ),
+                            in: 0...1,
+                            step: 0.05,
+                            label: "Similarity Threshold",
+                            valueFormatter: { String(format: "%.2f", $0) }
+                        )
+                        DomChatSlider(
+                            value: Binding(
+                                get: { ragLimit },
+                                set: { v in
+                                    ragLimit = v
+                                    settingsStore?.updateDisplaySetting { $0.memoryRagLimit = Int(v.rounded()) }
+                                }
+                            ),
+                            in: 5...55,
+                            step: 5,
+                            label: "RAG Limit",
+                            valueFormatter: { $0 > 50 ? "Unlimited" : "\(Int($0)) items" }
+                        )
                     }
                     .padding(14)
                 }
@@ -437,7 +466,9 @@ public struct BackupImportView: View {
     @State private var resolutionIdx: Double = 4
     @State private var autoDeleteIdx: Double = 0
 
+    private let resolutionValues: [Int?] = [nil, 512, 640, 768, 960, 1024, 1280, 1600, 1920, 2048, 2560, 3072, 4096]
     private let resolutionLabels = ["Original", "512px", "640px", "768px", "960px", "1024px", "1280px", "1600px", "1920px", "2048px", "2560px", "3072px", "4096px"]
+    private let autoDeleteValues: [Int?] = [nil, 7, 30, 90, 180]
     private let autoDeleteLabels = ["Off", "7 days", "30 days", "90 days", "180 days"]
 
     public init(backupImporter: any BackupImporting, settingsStore: (any SettingsStoring)? = nil, haptics: any HapticPerforming, hapticsEnabled: Bool) {
@@ -498,17 +529,31 @@ public struct BackupImportView: View {
                     DomChatSettingItem(title: "Database / Avatars / Wallpapers", subtitle: "\(fmt(storage.databaseBytes)) db · \(fmt(storage.avatarsBytes)) avatars · \(fmt(storage.wallpapersBytes)) wallpapers")
                     VStack(spacing: 10) {
                         DomChatSlider(
-                            value: $resolutionIdx,
+                            value: Binding(
+                                get: { resolutionIdx },
+                                set: { v in
+                                    resolutionIdx = v
+                                    let idx = min(resolutionValues.count - 1, max(0, Int(v.rounded())))
+                                    settingsStore?.updateDisplaySetting { $0.uploadMaxResolution = resolutionValues[idx] }
+                                }
+                            ),
                             in: 0...Double(resolutionLabels.count - 1),
                             step: 1,
                             label: "Upload Max Resolution",
                             valueFormatter: { resolutionLabels[min(resolutionLabels.count - 1, max(0, Int($0.rounded())))] }
                         )
                         DomChatSlider(
-                            value: $autoDeleteIdx,
+                            value: Binding(
+                                get: { autoDeleteIdx },
+                                set: { v in
+                                    autoDeleteIdx = v
+                                    let idx = min(autoDeleteValues.count - 1, max(0, Int(v.rounded())))
+                                    settingsStore?.updateDisplaySetting { $0.autoDeleteChatDays = autoDeleteValues[idx] }
+                                }
+                            ),
                             in: 0...Double(autoDeleteLabels.count - 1),
                             step: 1,
-                            label: "Auto-Delete Old Chats",
+                            label: "Delete old chat images",
                             valueFormatter: { autoDeleteLabels[min(autoDeleteLabels.count - 1, max(0, Int($0.rounded())))] }
                         )
                     }
@@ -536,7 +581,21 @@ public struct BackupImportView: View {
             }
             .padding(.horizontal, 16)
         }
-        .onAppear { storage = backupImporter.computeStorageBreakdown() }
+        .onAppear {
+            storage = backupImporter.computeStorageBreakdown()
+            if let res = settingsStore?.displaySetting.uploadMaxResolution,
+               let idx = resolutionValues.firstIndex(where: { $0 == res }) {
+                resolutionIdx = Double(idx)
+            } else if settingsStore != nil {
+                resolutionIdx = 0
+            }
+            if let days = settingsStore?.displaySetting.autoDeleteChatDays,
+               let idx = autoDeleteValues.firstIndex(where: { $0 == days }) {
+                autoDeleteIdx = Double(idx)
+            } else {
+                autoDeleteIdx = 0
+            }
+        }
         .sheet(isPresented: $showCustomExportSheet) {
             VStack(spacing: 0) {
                 DomChatSheetHeader(title: "Export Content Selection", subtitle: "Select items to include in archive", onClose: { showCustomExportSheet = false })

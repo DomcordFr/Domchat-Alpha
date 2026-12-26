@@ -832,6 +832,7 @@ public struct DomChatToastOverlay: View {
                         .onEnded { value in
                             if abs(value.translation.width) > 80 {
                                 center.dismiss()
+                                dragOffsetX = 0
                             } else {
                                 withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
                                     dragOffsetX = 0
@@ -839,6 +840,12 @@ public struct DomChatToastOverlay: View {
                             }
                         }
                 )
+                .onChange(of: toast.id) { _, _ in
+                    dragOffsetX = 0
+                }
+                .onDisappear {
+                    dragOffsetX = 0
+                }
                 .transition(.move(edge: .top).combined(with: .scale(scale: 0.78)).combined(with: .opacity))
             }
             Spacer()

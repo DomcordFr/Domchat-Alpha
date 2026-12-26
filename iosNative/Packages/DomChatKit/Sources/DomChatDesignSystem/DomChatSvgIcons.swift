@@ -28,8 +28,21 @@ public struct DomChatSvgIconView: View {
                 JanitorAILogoShape()
                     .fill(color)
             } else if let svgString = DomChatCatalog.shared.loadIconSVG(slug: normalized) {
-                SvgMarkupShape(svg: svgString)
-                    .fill(color, style: FillStyle(eoFill: true))
+                let parsed = SvgPathParser.parseSVG(svgString)
+                ZStack {
+                    if parsed.isStrokedOnly {
+                        SvgMarkupShape(svg: svgString)
+                            .stroke(color, style: StrokeStyle(lineWidth: max(1.0, parsed.strokeWidth * (size / max(1, parsed.viewBox.width))), lineCap: .round, lineJoin: .round))
+                    } else {
+                        SvgMarkupShape(svg: svgString)
+                            .fill(color, style: FillStyle(eoFill: true))
+                    }
+                    if let badgeText = parsed.badgeText, !badgeText.isEmpty {
+                        Text(badgeText)
+                            .font(.system(size: size * 0.54, weight: .bold, design: .rounded))
+                            .foregroundStyle(color)
+                    }
+                }
             } else {
                 Image(systemName: "cpu")
                     .resizable()
@@ -108,9 +121,16 @@ enum SvgPathParser {
     struct ParsedSVG {
         let viewBox: CGRect
         let path: Path
+        let isStrokedOnly: Bool
+        let strokeWidth: CGFloat
+        let badgeText: String?
     }
 
-    static func parseSVG(_ svg: String) -> ParsedSVG {
+    static func parseSVG(_ rawSvg: String) -> ParsedSVG {
+        let svg = rawSvg
+            .replacingOccurrences(of: "%22", with: "\"")
+            .replacingOccurrences(of: "%27", with: "'")
+
         var viewBox = CGRect(x: 0, y: 0, width: 24, height: 24)
         if let vbRange = svg.range(of: #"viewBox="([^"]+)""#, options: .regularExpression) {
             let attr = String(svg[vbRange])
@@ -120,17 +140,135 @@ enum SvgPathParser {
                 viewBox = CGRect(x: nums[0], y: nums[1], width: nums[2], height: nums[3])
             }
         }
-        var combined = Path()
-        if let regex = try? NSRegularExpression(pattern: #"\sd="([^"]+)""#) {
+
+        let isStrokedOnly = svg.contains("fill=\"none\"") && svg.contains("stroke=")
+        var strokeWidth: CGFloat = 1.5
+        if let sw = firstAttrNumber(in: svg, name: "stroke-width") {
+            strokeWidth = max(0.5, CGFloat(sw))
+        }
+
+        var badgeText: String? = nil
+        if let textRegex = try? NSRegularExpression(pattern: #"<text[^>]*>([^<]{1,4})</text>"#, options: [.caseInsensitive]) {
             let ns = svg as NSString
-            for m in regex.matches(in: svg, range: NSRange(location: 0, length: ns.length)) {
-                if m.numberOfRanges > 1 {
-                    let dStr = ns.substring(with: m.range(at: 1))
-                    combined.addPath(parse(pathData: dStr))
+            if let m = textRegex.firstMatch(in: svg, range: NSRange(location: 0, length: ns.length)), m.numberOfRanges > 1 {
+                badgeText = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+
+        var combined = Path()
+        let ns = svg as NSString
+        let fullRange = NSRange(location: 0, length: ns.length)
+
+        // 1. <path d="...">
+        if let regex = try? NSRegularExpression(pattern: #"\sd="([^"]+)""#) {
+            for m in regex.matches(in: svg, range: fullRange) where m.numberOfRanges > 1 {
+                let dStr = ns.substring(with: m.range(at: 1))
+                combined.addPath(parse(pathData: dStr))
+            }
+        }
+
+        // 2. <circle cx="..." cy="..." r="..."/>
+        if let regex = try? NSRegularExpression(pattern: #"<circle\b[^>]*>"#, options: [.caseInsensitive]) {
+            for m in regex.matches(in: svg, range: fullRange) {
+                let tag = ns.substring(with: m.range)
+                let cx = CGFloat(firstAttrNumber(in: tag, name: "cx") ?? 0)
+                let cy = CGFloat(firstAttrNumber(in: tag, name: "cy") ?? 0)
+                let r = CGFloat(firstAttrNumber(in: tag, name: "r") ?? 0)
+                if r > 0 {
+                    combined.addEllipse(in: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2))
                 }
             }
         }
-        return ParsedSVG(viewBox: viewBox, path: combined)
+
+        // 3. <ellipse cx="..." cy="..." rx="..." ry="..."/>
+        if let regex = try? NSRegularExpression(pattern: #"<ellipse\b[^>]*>"#, options: [.caseInsensitive]) {
+            for m in regex.matches(in: svg, range: fullRange) {
+                let tag = ns.substring(with: m.range)
+                let cx = CGFloat(firstAttrNumber(in: tag, name: "cx") ?? 0)
+                let cy = CGFloat(firstAttrNumber(in: tag, name: "cy") ?? 0)
+                let rx = CGFloat(firstAttrNumber(in: tag, name: "rx") ?? 0)
+                let ry = CGFloat(firstAttrNumber(in: tag, name: "ry") ?? 0)
+                if rx > 0 && ry > 0 {
+                    combined.addEllipse(in: CGRect(x: cx - rx, y: cy - ry, width: rx * 2, height: ry * 2))
+                }
+            }
+        }
+
+        // 4. <rect x="..." y="..." width="..." height="..." rx="..." ry="..."/>
+        if let regex = try? NSRegularExpression(pattern: #"<rect\b[^>]*>"#, options: [.caseInsensitive]) {
+            for m in regex.matches(in: svg, range: fullRange) {
+                let tag = ns.substring(with: m.range)
+                if tag.contains("clipPath") || tag.contains("fill-opacity=\"0\"") { continue }
+                let x = CGFloat(firstAttrNumber(in: tag, name: "x") ?? 0)
+                let y = CGFloat(firstAttrNumber(in: tag, name: "y") ?? 0)
+                let w = CGFloat(firstAttrNumber(in: tag, name: "width") ?? 0)
+                let h = CGFloat(firstAttrNumber(in: tag, name: "height") ?? 0)
+                let rx = CGFloat(firstAttrNumber(in: tag, name: "rx") ?? 0)
+                let ry = CGFloat(firstAttrNumber(in: tag, name: "ry") ?? Double(rx))
+                if w > 0 && h > 0 {
+                    let r = CGRect(x: x, y: y, width: w, height: h)
+                    if rx > 0 || ry > 0 {
+                        combined.addRoundedRect(in: r, cornerSize: CGSize(width: min(rx, w / 2), height: min(ry, h / 2)))
+                    } else {
+                        combined.addRect(r)
+                    }
+                }
+            }
+        }
+
+        // 5. <line x1="..." y1="..." x2="..." y2="..."/>
+        if let regex = try? NSRegularExpression(pattern: #"<line\b[^>]*>"#, options: [.caseInsensitive]) {
+            for m in regex.matches(in: svg, range: fullRange) {
+                let tag = ns.substring(with: m.range)
+                let x1 = CGFloat(firstAttrNumber(in: tag, name: "x1") ?? 0)
+                let y1 = CGFloat(firstAttrNumber(in: tag, name: "y1") ?? 0)
+                let x2 = CGFloat(firstAttrNumber(in: tag, name: "x2") ?? 0)
+                let y2 = CGFloat(firstAttrNumber(in: tag, name: "y2") ?? 0)
+                combined.move(to: CGPoint(x: x1, y: y1))
+                combined.addLine(to: CGPoint(x: x2, y: y2))
+            }
+        }
+
+        // 6. <polygon> / <polyline>
+        for (tagName, close) in [("polygon", true), ("polyline", false)] {
+            if let regex = try? NSRegularExpression(pattern: "<\(tagName)\\b[^>]*points=\"([^\"]+)\"[^>]*>", options: [.caseInsensitive]) {
+                for m in regex.matches(in: svg, range: fullRange) where m.numberOfRanges > 1 {
+                    let ptsStr = ns.substring(with: m.range(at: 1))
+                    let nums = ptsStr.split { $0 == " " || $0 == "," || $0 == "\n" || $0 == "\t" }.compactMap { Double($0) }
+                    guard nums.count >= 4 else { continue }
+                    combined.move(to: CGPoint(x: nums[0], y: nums[1]))
+                    var i = 2
+                    while i + 1 < nums.count {
+                        combined.addLine(to: CGPoint(x: nums[i], y: nums[i + 1]))
+                        i += 2
+                    }
+                    if close { combined.closeSubpath() }
+                }
+            }
+        }
+
+        return ParsedSVG(
+            viewBox: viewBox,
+            path: combined,
+            isStrokedOnly: isStrokedOnly,
+            strokeWidth: strokeWidth,
+            badgeText: badgeText
+        )
+    }
+
+    private static func firstAttrNumber(in tag: String, name: String) -> Double? {
+        let escaped = NSRegularExpression.escapedPattern(for: name)
+        guard let regex = try? NSRegularExpression(pattern: "\\b\(escaped)=\"([^\"]+)\"", options: [.caseInsensitive]) else {
+            return nil
+        }
+        let ns = tag as NSString
+        guard let m = regex.firstMatch(in: tag, range: NSRange(location: 0, length: ns.length)), m.numberOfRanges > 1 else {
+            return nil
+        }
+        let raw = ns.substring(with: m.range(at: 1))
+            .replacingOccurrences(of: "px", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return Double(raw)
     }
 
     static func parse(pathData: String) -> Path {

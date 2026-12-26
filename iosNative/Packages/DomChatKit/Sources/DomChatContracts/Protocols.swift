@@ -135,17 +135,31 @@ public protocol ChatServiceProtocol: AnyObject {
     func restoreDeletedConversation(id: UUID) async
     func forkConversation(upToMessageId: UUID) async -> Conversation
 
-    func sendUserMessage(_ text: String, attachments: [ChatMessagePart]) async
+    func sendUserMessage(_ text: String, attachments: [ChatMessagePart], persist: Bool) async
+    func updateActiveConversation(_ transform: (inout Conversation) -> Void)
     func continueLastMessage() async
     func impersonateUserDraft() async -> String?
     func stopGeneration()
     func regenerateLastResponse() async
     func switchVersion(nodeId: UUID, delta: Int) async
     func deleteMessage(nodeId: UUID) async
+    func deleteMessageVersion(nodeId: UUID) async
     func editMessage(nodeId: UUID, newText: String) async
     func displayText(for message: ChatMessage, messageIndexFromEnd: Int) -> String
     func exportConversation(_ conversation: Conversation, format: ChatExportFormat) -> String
     func checkSpontaneousMessages() async
+}
+
+public extension ChatServiceProtocol {
+    func sendUserMessage(_ text: String, attachments: [ChatMessagePart]) async {
+        await sendUserMessage(text, attachments: attachments, persist: true)
+    }
+
+    func updateActiveConversation(_ transform: (inout Conversation) -> Void) {}
+
+    func deleteMessageVersion(nodeId: UUID) async {
+        await deleteMessage(nodeId: nodeId)
+    }
 }
 
 // MARK: - Codecs
@@ -185,7 +199,7 @@ public protocol MemoryManaging: Sendable {
     func fetchMemories(assistantId: UUID) throws -> [AssistantMemory]
     func addMemory(assistantId: UUID, content: String, kind: MemoryKind, embedding: [Double]?) throws -> AssistantMemory
     func deleteMemory(id: UUID) throws
-    func searchRelevantMemories(assistantId: UUID, query: String, queryEmbedding: [Double]?, limit: Int) throws -> [AssistantMemory]
+    func searchRelevantMemories(assistantId: UUID, query: String, queryEmbedding: [Double]?, limit: Int, minScore: Double) throws -> [AssistantMemory]
     func extractAdaptiveClaims(assistantId: UUID, userText: String, assistantText: String) throws -> [AssistantMemory]
 }
 
@@ -195,8 +209,16 @@ public extension MemoryManaging {
         try addMemory(assistantId: assistantId, content: content, kind: kind, embedding: nil)
     }
 
+    func searchRelevantMemories(assistantId: UUID, query: String, queryEmbedding: [Double]?, limit: Int) throws -> [AssistantMemory] {
+        try searchRelevantMemories(assistantId: assistantId, query: query, queryEmbedding: queryEmbedding, limit: limit, minScore: 0.0)
+    }
+
     func searchRelevantMemories(assistantId: UUID, query: String, limit: Int) throws -> [AssistantMemory] {
-        try searchRelevantMemories(assistantId: assistantId, query: query, queryEmbedding: nil, limit: limit)
+        try searchRelevantMemories(assistantId: assistantId, query: query, queryEmbedding: nil, limit: limit, minScore: 0.0)
+    }
+
+    func searchRelevantMemories(assistantId: UUID, query: String, limit: Int, minScore: Double) throws -> [AssistantMemory] {
+        try searchRelevantMemories(assistantId: assistantId, query: query, queryEmbedding: nil, limit: limit, minScore: minScore)
     }
 }
 

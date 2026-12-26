@@ -606,6 +606,7 @@ public struct TTSProviderConfig: Codable, Equatable, Sendable, Identifiable {
     public var baseURL: String
     public var modelId: String
     public var voiceId: String
+    public var userId: String
     public var voices: [TTSVoiceItem]
     public var enabled: Bool
 
@@ -616,6 +617,7 @@ public struct TTSProviderConfig: Codable, Equatable, Sendable, Identifiable {
         baseURL: String = "",
         modelId: String = "",
         voiceId: String = "",
+        userId: String = "",
         voices: [TTSVoiceItem] = [],
         enabled: Bool = true
     ) {
@@ -625,6 +627,7 @@ public struct TTSProviderConfig: Codable, Equatable, Sendable, Identifiable {
         self.baseURL = baseURL
         self.modelId = modelId
         self.voiceId = voiceId
+        self.userId = userId
         self.voices = voices
         self.enabled = enabled
     }
@@ -637,6 +640,7 @@ public struct TTSProviderConfig: Codable, Equatable, Sendable, Identifiable {
         baseURL = try c.decodeIfPresent(String.self, forKey: .baseURL) ?? ""
         modelId = try c.decodeIfPresent(String.self, forKey: .modelId) ?? ""
         voiceId = try c.decodeIfPresent(String.self, forKey: .voiceId) ?? ""
+        userId = try c.decodeIfPresent(String.self, forKey: .userId) ?? ""
         voices = try c.decodeIfPresent([TTSVoiceItem].self, forKey: .voices) ?? []
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
     }
@@ -714,7 +718,7 @@ public struct HubImportOptions: Equatable, Sendable {
     public var importScenario: Bool = true
     public var importExampleDialogue: Bool = true
     public var importAvatar: Bool = true
-    public var startChatImmediately: Bool = true
+    public var startChatImmediately: Bool = false
 
     public init(
         importGreetings: Bool = true,
@@ -722,7 +726,7 @@ public struct HubImportOptions: Equatable, Sendable {
         importScenario: Bool = true,
         importExampleDialogue: Bool = true,
         importAvatar: Bool = true,
-        startChatImmediately: Bool = true
+        startChatImmediately: Bool = false
     ) {
         self.importGreetings = importGreetings
         self.importAlternateGreetings = importAlternateGreetings

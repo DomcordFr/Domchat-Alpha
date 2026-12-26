@@ -243,7 +243,8 @@ public struct ContextBudgetSettingsView: View {
                             value: Binding(
                                 get: { Double(budget.chatHistoryBudgetPercent) },
                                 set: { v in
-                                    let clamped = min(80, max(15, Int(v.rounded())))
+                                    let maxAllowed = max(15, 95 - budget.memoryLorebookBudgetPercent)
+                                    let clamped = min(maxAllowed, max(15, Int(v.rounded())))
                                     settingsStore.updateDisplaySetting { d in
                                         d.contextBudgetConfig.chatHistoryBudgetPercent = clamped
                                         d.contextBudgetConfig.characterSystemBudgetPercent = max(5, 100 - clamped - d.contextBudgetConfig.memoryLorebookBudgetPercent)
@@ -262,7 +263,8 @@ public struct ContextBudgetSettingsView: View {
                             value: Binding(
                                 get: { Double(budget.memoryLorebookBudgetPercent) },
                                 set: { v in
-                                    let clamped = min(50, max(5, Int(v.rounded())))
+                                    let maxAllowed = max(5, 95 - budget.chatHistoryBudgetPercent)
+                                    let clamped = min(maxAllowed, max(5, Int(v.rounded())))
                                     settingsStore.updateDisplaySetting { d in
                                         d.contextBudgetConfig.memoryLorebookBudgetPercent = clamped
                                         d.contextBudgetConfig.characterSystemBudgetPercent = max(5, 100 - d.contextBudgetConfig.chatHistoryBudgetPercent - clamped)
@@ -491,7 +493,7 @@ private struct RpStyleRuleDialogSheet: View {
     @State private var blue: Double = 235
 
     private let presets: [(name: String, pattern: String, hex: String)] = [
-        ("Plain Text", "", "#E5E5EA"),
+        ("Plain Text", "plain", "#E5E5EA"),
         ("Actions (*...*)", "*", "#87CEEB"),
         ("Dialogue (\"...\")", "\"", "#FFD700"),
         ("Thoughts (~...~)", "~", "#FFB6C1"),
@@ -738,6 +740,20 @@ public struct TTSSettingsView: View {
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 2)
                                             .background(Color(rgbHex: 0x34D399).opacity(0.16), in: Capsule())
+                                    }
+                                    if prov.kind != .system {
+                                        Button(role: .destructive) {
+                                            settingsStore.ttsProviders.removeAll { $0.id == prov.id }
+                                            if settingsStore.activeTTSProviderId == prov.id {
+                                                settingsStore.activeTTSProviderId = settingsStore.ttsProviders.first?.id
+                                            }
+                                            try? keychain.deleteSecret(forKey: "tts.\(prov.id.uuidString)")
+                                        } label: {
+                                            Image(systemName: "trash")
+                                                .font(.caption)
+                                                .foregroundStyle(Color(rgbHex: 0xE53935))
+                                        }
+                                        .buttonStyle(.plain)
                                     }
                                     Button {
                                         settingsStore.activeTTSProviderId = prov.id
@@ -986,6 +1002,9 @@ private struct TTSProviderDetailSheet: View {
                                         field("Base URL", text: $provider.baseURL)
                                         field("Model ID", text: $provider.modelId)
                                         field("Default Voice ID", text: $provider.voiceId)
+                                        if provider.kind == .playht {
+                                            field("PlayHT User ID", text: $provider.userId)
+                                        }
                                         SecureField("API Key (Keychain)", text: $apiKey)
                                             .padding(10)
                                             .foregroundStyle(.white)
@@ -1007,18 +1026,32 @@ private struct TTSProviderDetailSheet: View {
                                         showDivider: false,
                                         action: { editingVoice = v }
                                     ) {
-                                        Button {
-                                            speechSynthesizer.speak(
-                                                "Hello, this is what this voice sounds like.",
-                                                provider: provider,
-                                                apiKey: apiKey,
-                                                rate: v.speed * 0.5,
-                                                pitch: v.pitch
-                                            )
-                                        } label: {
-                                            Image(systemName: "speaker.wave.2.fill").foregroundStyle(.white)
+                                        HStack(spacing: 12) {
+                                            Button {
+                                                var previewProvider = provider
+                                                previewProvider.voiceId = v.providerVoiceId
+                                                if let overrideModel = v.modelOverride, !overrideModel.isEmpty {
+                                                    previewProvider.modelId = overrideModel
+                                                }
+                                                speechSynthesizer.speak(
+                                                    "Hello, this is what this voice sounds like.",
+                                                    provider: previewProvider,
+                                                    apiKey: apiKey,
+                                                    rate: v.speed * 0.5,
+                                                    pitch: v.pitch
+                                                )
+                                            } label: {
+                                                Image(systemName: "speaker.wave.2.fill").foregroundStyle(.white)
+                                            }
+                                            .buttonStyle(.plain)
+
+                                            Button(role: .destructive) {
+                                                provider.voices.removeAll { $0.id == v.id }
+                                            } label: {
+                                                Image(systemName: "trash").font(.caption).foregroundStyle(Color(rgbHex: 0xE53935))
+                                            }
+                                            .buttonStyle(.plain)
                                         }
-                                        .buttonStyle(.plain)
                                     }
                                 }
                             }
@@ -1198,9 +1231,11 @@ public struct AboutSettingsView: View {
                                 .background(Color(rgbHex: 0x34C759).opacity(0.16), in: Capsule())
                         }
 
+                        let appVer = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.1.1"
+                        let appBuild = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "48"
                         HStack(spacing: 10) {
-                            metricTile("INSTALLED", "1.1.0 (36)")
-                            metricTile("LATEST RELEASE", "1.1.0")
+                            metricTile("INSTALLED", "\(appVer) (\(appBuild))")
+                            metricTile("LATEST RELEASE", appVer)
                         }
 
                         Button {

@@ -89,6 +89,7 @@ public final class RoleplayAttributedCache {
             "\(text.count)",
             palette.id.rawValue,
             isUser ? "U" : "A",
+            display.useSystemFont ? "sys" : (display.customFontName ?? "cus"),
             display.customActionColorHex ?? "",
             display.customDialogueColorHex ?? "",
             display.customUserTextColorHex ?? "",
@@ -99,9 +100,16 @@ public final class RoleplayAttributedCache {
             return cached.attributed
         }
 
+        let plainTextOverrideColor = display.rpStyleRules
+            .first(where: { $0.enabled && $0.pattern.trimmingCharacters(in: .whitespaces).lowercased() == "plain" })
+            .flatMap { Color(cssHex: $0.colorHex) }
+
         let baseColor: Color = {
             if isUser, let hex = display.customUserTextColorHex, let c = Color(cssHex: hex) {
                 return c
+            }
+            if let plainTextOverrideColor {
+                return plainTextOverrideColor
             }
             return palette.onSurface
         }()
@@ -144,6 +152,7 @@ public final class RoleplayAttributedCache {
 
         let plain = String(out.characters)
         for rule in display.rpStyleRules where rule.enabled && !rule.pattern.isEmpty {
+            if rule.pattern.trimmingCharacters(in: .whitespaces).lowercased() == "plain" { continue }
             guard let ruleColor = Color(cssHex: rule.colorHex),
                   let regex = regex(forDelimiter: rule.pattern) else { continue }
             let ns = plain as NSString
@@ -192,7 +201,11 @@ public struct RoleplayRichTextView: View, Equatable {
         lhs.text == rhs.text
             && lhs.isUser == rhs.isUser
             && lhs.display.fontSizeRatio == rhs.display.fontSizeRatio
+            && lhs.display.useSystemFont == rhs.display.useSystemFont
             && lhs.display.customFontName == rhs.display.customFontName
+            && lhs.display.customActionColorHex == rhs.display.customActionColorHex
+            && lhs.display.customDialogueColorHex == rhs.display.customDialogueColorHex
+            && lhs.display.customUserTextColorHex == rhs.display.customUserTextColorHex
             && lhs.display.typographyLineSpacing == rhs.display.typographyLineSpacing
             && lhs.display.typographyLetterSpacing == rhs.display.typographyLetterSpacing
             && lhs.display.rpStyleRules == rhs.display.rpStyleRules

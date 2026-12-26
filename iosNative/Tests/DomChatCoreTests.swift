@@ -422,6 +422,174 @@ final class DomChatCoreTests: XCTestCase {
         let stats = try StatsEngine(database: db).computeStats()
         XCTAssertEqual(stats.activeStreakDays, 0)
     }
+
+    // MARK: - Phase 1 Regression Tests
+
+    func testAppDatabasePreservesAll19ConversationFieldsAndGuardsCorruptJSON() throws {
+        let db = try AppDatabase(path: nil)
+        let now = Date(timeIntervalSince1970: 1_735_000_000)
+        let conv = Conversation(
+            id: UUID(),
+            assistantId: DomChatDefaults.defaultAssistantID,
+            title: "Full Roundtrip",
+            messageNodes: [
+                MessageNode(messages: [ChatMessage(role: .user, parts: [.text(id: UUID(), text: "Hello world")], createdAt: now)])
+            ],
+            truncateIndex: 1,
+            isPinned: true,
+            enabledLorebookIds: [UUID()],
+            activeChatPresetId: "preset-1",
+            perChatContextBudget: ContextBudgetConfig(maxContextTokens: 65_536, maxResponseTokens: 2_048),
+            authorNote: "Keep tone dramatic",
+            authorNoteDepth: 5,
+            overrideWallpaperPath: "/tmp/wp.jpg",
+            overrideWallpaperDim: 0.65,
+            overrideWallpaperBlur: 12.0,
+            overrideWallpaperBlurStyle: .bottomFade,
+            overrideWallpaperBlurHeightFraction: 0.6,
+            overrideTemperature: 0.9,
+            overrideTopP: 0.92,
+            overrideTopK: 40,
+            overrideMinP: 0.05,
+            overrideFrequencyPenalty: 0.2,
+            overridePresencePenalty: 0.3,
+            overrideRepetitionPenalty: 1.08,
+            compactedSummary: "Summary text",
+            compactedUpToIndex: 4,
+            isCompacting: false,
+            createdAt: now,
+            updatedAt: now,
+            isFork: true,
+            quickSuggestions: ["Ask more", "Step back"],
+            lastSpontaneousAt: now.addingTimeInterval(-300)
+        )
+        try db.saveConversation(conv)
+
+        let loaded = try XCTUnwrap(try db.fetchConversation(id: conv.id))
+        XCTAssertEqual(loaded.authorNote, "Keep tone dramatic")
+        XCTAssertEqual(loaded.authorNoteDepth, 5)
+        XCTAssertEqual(loaded.overrideWallpaperPath, "/tmp/wp.jpg")
+        XCTAssertEqual(loaded.overrideWallpaperDim, 0.65)
+        XCTAssertEqual(loaded.overrideWallpaperBlur, 12.0)
+        XCTAssertEqual(loaded.overrideWallpaperBlurStyle, .bottomFade)
+        XCTAssertEqual(loaded.overrideWallpaperBlurHeightFraction, 0.6)
+        XCTAssertEqual(loaded.overrideTemperature, 0.9)
+        XCTAssertEqual(loaded.overrideTopP, 0.92)
+        XCTAssertEqual(loaded.overrideTopK, 40)
+        XCTAssertEqual(loaded.overrideMinP, 0.05)
+        XCTAssertEqual(loaded.overrideFrequencyPenalty, 0.2)
+        XCTAssertEqual(loaded.overridePresencePenalty, 0.3)
+        XCTAssertEqual(loaded.overrideRepetitionPenalty, 1.08)
+        XCTAssertEqual(loaded.compactedSummary, "Summary text")
+        XCTAssertEqual(loaded.compactedUpToIndex, 4)
+        XCTAssertEqual(loaded.quickSuggestions, ["Ask more", "Step back"])
+        XCTAssertEqual(loaded.isFork, true)
+        XCTAssertNotNil(loaded.lastSpontaneousAt)
+
+        // Verify corrupt JSON throws instead of silently returning []
+        let corruptBytes = try AppDatabase.makeSQLiteBytes(setupSQL: [
+            "CREATE TABLE conversations (id TEXT PRIMARY KEY, assistant_id TEXT NOT NULL, title TEXT NOT NULL, message_nodes_json TEXT NOT NULL, truncate_index INTEGER NOT NULL, is_pinned INTEGER NOT NULL, enabled_lorebook_ids_json TEXT, active_chat_preset_id TEXT, per_chat_context_budget_json TEXT, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL, is_fork INTEGER NOT NULL);",
+            "INSERT INTO conversations VALUES ('\(conv.id.uuidString)', '\(DomChatDefaults.defaultAssistantID.uuidString)', 'Corrupt', '{bad-json', -1, 0, NULL, NULL, NULL, 1000, 1000, 0);",
+        ])
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("corrupt_\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        try corruptBytes.write(to: tmp)
+        let corruptDb = try AppDatabase(path: tmp.path)
+        XCTAssertThrowsError(try corruptDb.fetchConversation(id: conv.id))
+    }
+
+    @MainActor
+    func testBackupExportRespectsPresetsWithoutSettingsAndTemporaryChatDoesNotPersist() async throws {
+        let db = try AppDatabase(path: nil)
+        let settings = MockSettingsStore()
+        let kc = InMemoryKeychainStore()
+        let preset = ChatPreset(name: "Standalone Preset")
+        settings.chatPresets = [preset]
+        let prov = settings.providers[0]
+        try kc.saveSecret("sk-test-secret", forKey: "provider.\(prov.id.uuidString)")
+
+        let importer = AndroidBackupImporter(database: db, settingsStore: settings, keychain: kc)
+        let zipData = try await importer.exportBackupZip(options: BackupExportOptions(
+            includeAssistants: false,
+            includeConversations: false,
+            includePresets: true,
+            includeLorebooks: false,
+            includeSettings: false,
+            includeApiKeys: true
+        ))
+
+        let targetDb = try AppDatabase(path: nil)
+        let targetSettings = MockSettingsStore()
+        targetSettings.chatPresets = []
+        let targetKc = InMemoryKeychainStore()
+        let targetImporter = AndroidBackupImporter(database: targetDb, settingsStore: targetSettings, keychain: targetKc)
+        let report = try await targetImporter.importAndroidBackupZip(data: zipData)
+        XCTAssertEqual(report.importedPresets, 1)
+        XCTAssertEqual(report.importedApiKeys, 1)
+        XCTAssertEqual(targetSettings.chatPresets.first?.name, "Standalone Preset")
+
+        // Temporary chat must not persist to SQLite
+        let service = ChatService(database: db, settingsStore: settings, keychain: kc, aiClient: MockStreamingClient(), haptics: NoopHaptics())
+        let tempConv = await service.createNewConversation(assistantId: DomChatDefaults.defaultAssistantID)
+        await service.sendUserMessage("Secret ephemeral note", attachments: [], persist: false)
+        XCTAssertNil(try db.fetchConversation(id: tempConv.id))
+
+        // updateActiveConversation & fork preserve authorNote & overrides
+        service.updateActiveConversation {
+            $0.authorNote = "Keep eerie tone"
+            $0.authorNoteDepth = 3
+            $0.overrideTemperature = 0.77
+        }
+        let msgId = try XCTUnwrap(service.activeConversation.currentMessages.first?.id)
+        let forked = await service.forkConversation(upToMessageId: msgId)
+        XCTAssertTrue(forked.isFork)
+        XCTAssertEqual(forked.authorNote, "Keep eerie tone")
+        XCTAssertEqual(forked.authorNoteDepth, 3)
+        XCTAssertEqual(forked.overrideTemperature, 0.77)
+
+        // deleteMessageVersion removes active swipe only when multiple versions exist
+        let nodeId = UUID()
+        let multiNode = MessageNode(
+            id: nodeId,
+            messages: [
+                ChatMessage(role: .assistant, parts: [.text(id: UUID(), text: "Swipe 1")]),
+                ChatMessage(role: .assistant, parts: [.text(id: UUID(), text: "Swipe 2")]),
+            ],
+            selectIndex: 1
+        )
+        service.updateActiveConversation { $0.messageNodes.append(multiNode) }
+        await service.deleteMessageVersion(nodeId: nodeId)
+        let remaining = try XCTUnwrap(service.activeConversation.messageNodes.first(where: { $0.id == nodeId }))
+        XCTAssertEqual(remaining.messages.count, 1)
+        XCTAssertEqual(remaining.currentMessage.plainText, "Swipe 1")
+    }
+
+    func testSvgPathParserHandlesEncodedQuotesShapesStrokesAndBadges() throws {
+        for slug in ["reka", "helicone", "monsterapi", "openpipe", "predibase", "portkey", "writer"] {
+            let svg = try XCTUnwrap(DomChatCatalog.shared.loadIconSVG(slug: slug), "Missing SVG \(slug)")
+            let parsed = SvgPathParser.parseSVG(svg)
+            XCTAssertFalse(parsed.path.isEmpty, "Parsed empty path for \(slug)")
+            if slug == "helicone" {
+                XCTAssertTrue(parsed.isStrokedOnly)
+            }
+            if slug == "monsterapi" {
+                XCTAssertEqual(parsed.badgeText, "M")
+                XCTAssertTrue(parsed.isStrokedOnly)
+            }
+        }
+    }
+
+    func testMemoryEngineMinScoreFiltersLowRelevanceMatches() throws {
+        let db = try AppDatabase(path: nil)
+        let engine = MemoryEngine(database: db)
+        let aid = UUID()
+        try engine.addMemory(assistantId: aid, content: "The user loves dark espresso every morning", kind: .episodic)
+        try engine.addMemory(assistantId: aid, content: "The ancient gate opens at midnight", kind: .episodic)
+
+        let strictHits = try engine.searchRelevantMemories(assistantId: aid, query: "espresso", limit: 10, minScore: 0.25)
+        XCTAssertEqual(strictHits.count, 1)
+        XCTAssertTrue(strictHits[0].content.contains("espresso"))
+    }
 }
 
 private final class MockStreamingClient: AIStreamingClientProtocol, Sendable {

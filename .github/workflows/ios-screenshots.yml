@@ -79,6 +79,7 @@ jobs:
               --path iosNative/UITestResults.xcresult \
               --output-path iosNative/out/screenshots_raw || true
             find iosNative/out/screenshots_raw -type f -iname "*.png" -exec cp {} iosNative/out/screenshots/ \;
+            find iosNative/out/screenshots_raw -type f -iname "manifest.json" -exec cp {} iosNative/out/screenshots/ \;
           fi
           ls -la iosNative/out/screenshots
 

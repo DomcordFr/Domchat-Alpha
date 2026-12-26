@@ -156,11 +156,15 @@ public final class MockChatService: ChatServiceProtocol {
         activeConversation
     }
 
-    public func sendUserMessage(_ text: String, attachments: [ChatMessagePart]) async {
+    public func sendUserMessage(_ text: String, attachments: [ChatMessagePart], persist: Bool) async {
         let userMsg = ChatMessage(role: .user, parts: [.text(id: UUID(), text: text)] + attachments)
         let replyMsg = ChatMessage(role: .assistant, parts: [.text(id: UUID(), text: "Mock reply to: \(text)")])
         activeConversation.messageNodes.append(MessageNode(messages: [userMsg]))
         activeConversation.messageNodes.append(MessageNode(messages: [replyMsg]))
+    }
+
+    public func updateActiveConversation(_ transform: (inout Conversation) -> Void) {
+        transform(&activeConversation)
     }
 
     public func continueLastMessage() async {}
@@ -172,6 +176,7 @@ public final class MockChatService: ChatServiceProtocol {
     public func regenerateLastResponse() async {}
     public func switchVersion(nodeId: UUID, delta: Int) async {}
     public func deleteMessage(nodeId: UUID) async {}
+    public func deleteMessageVersion(nodeId: UUID) async {}
     public func editMessage(nodeId: UUID, newText: String) async {}
     public func displayText(for message: ChatMessage, messageIndexFromEnd: Int) -> String { message.plainText }
     public func exportConversation(_ conversation: Conversation, format: ChatExportFormat) -> String { "" }

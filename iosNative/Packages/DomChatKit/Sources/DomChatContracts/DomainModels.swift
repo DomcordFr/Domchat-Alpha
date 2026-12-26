@@ -220,6 +220,10 @@ public struct DisplaySetting: Codable, Equatable, Sendable {
     public var uploadMaxResolution: Int? = nil
     public var autoDeleteChatDays: Int? = nil
 
+    // Memory RAG retrieval defaults
+    public var memorySimilarityThreshold: Double = 0.35
+    public var memoryRagLimit: Int = 15
+
     public var resolvedBubbleTier: SurfaceTier {
         linkUiAndBubbleStyle ? uiSurfaceTier : bubbleSurfaceTier
     }
@@ -317,6 +321,8 @@ public struct DisplaySetting: Codable, Equatable, Sendable {
         activePersonaId = try c.decodeIfPresent(String.self, forKey: .activePersonaId)
         uploadMaxResolution = try c.decodeIfPresent(Int.self, forKey: .uploadMaxResolution)
         autoDeleteChatDays = try c.decodeIfPresent(Int.self, forKey: .autoDeleteChatDays)
+        memorySimilarityThreshold = try c.decodeIfPresent(Double.self, forKey: .memorySimilarityThreshold) ?? 0.35
+        memoryRagLimit = try c.decodeIfPresent(Int.self, forKey: .memoryRagLimit) ?? 15
     }
 }
 

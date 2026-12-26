@@ -45,7 +45,8 @@ public final class MemoryEngine: MemoryManaging, Sendable {
         assistantId: UUID,
         query: String,
         queryEmbedding: [Double]? = nil,
-        limit: Int = 10
+        limit: Int = 10,
+        minScore: Double = 0.0
     ) throws -> [AssistantMemory] {
         let all = try database.fetchMemories(assistantId: assistantId)
         guard !all.isEmpty else { return [] }
@@ -81,6 +82,7 @@ public final class MemoryEngine: MemoryManaging, Sendable {
         }
 
         return scored
+            .filter { $0.score >= minScore }
             .sorted {
                 if $0.score != $1.score { return $0.score > $1.score }
                 return $0.memory.createdAt > $1.memory.createdAt

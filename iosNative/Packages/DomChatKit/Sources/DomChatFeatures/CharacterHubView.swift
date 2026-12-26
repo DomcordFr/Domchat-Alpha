@@ -288,70 +288,72 @@ public struct CharacterHubView: View {
     }
 
     private func janitorPortraitCard(_ char: HubCharacter) -> some View {
-        ZStack(alignment: .bottomLeading) {
-            Color.white.opacity(0.06)
-            if let avatarURL = char.avatarURL, !avatarURL.isEmpty {
-                DomChatLocalImageView(pathOrURL: avatarURL, maxPixelDimension: 520, contentMode: .fill)
-            }
-
-            LinearGradient(
-                stops: [
-                    .init(color: .clear, location: 0.42),
-                    .init(color: .black.opacity(0.92), location: 1.0),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(char.name)
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-
-                HStack(spacing: 4) {
-                    if char.chatCount > 0 {
-                        Text("\(char.chatCount) chats")
-                            .font(.caption2)
-                            .foregroundStyle(.white.opacity(0.75))
-                    } else {
-                        Text(char.creator.isEmpty ? "@community" : "@\(char.creator)")
-                            .font(.caption2)
-                            .foregroundStyle(.white.opacity(0.75))
-                            .lineLimit(1)
-                    }
-                    if char.creatorVerified {
-                        Image(systemName: "checkmark.seal.fill")
-                            .font(.system(size: 10))
-                            .foregroundStyle(Color(rgbHex: 0x60A5FA))
-                    }
+        Color.white.opacity(0.06)
+            .aspectRatio(0.68, contentMode: .fit)
+            .overlay {
+                if let avatarURL = char.avatarURL, !avatarURL.isEmpty {
+                    DomChatLocalImageView(pathOrURL: avatarURL, maxPixelDimension: 520, contentMode: .fill)
                 }
+            }
+            .overlay(alignment: .bottom) {
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0.42),
+                        .init(color: .black.opacity(0.92), location: 1.0),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(char.name)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
 
-                if !char.tags.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 4) {
-                            ForEach(char.tags.prefix(3), id: \.self) { t in
-                                Text(t)
-                                    .font(.system(size: 9.5, weight: .medium))
-                                    .foregroundStyle(.white.opacity(0.85))
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(Color.white.opacity(0.16), in: Capsule())
-                            }
+                    HStack(spacing: 4) {
+                        if char.chatCount > 0 {
+                            Text("\(char.chatCount) chats")
+                                .font(.caption2)
+                                .foregroundStyle(.white.opacity(0.75))
+                        } else {
+                            Text(char.creator.isEmpty ? "@community" : "@\(char.creator)")
+                                .font(.caption2)
+                                .foregroundStyle(.white.opacity(0.75))
+                                .lineLimit(1)
+                        }
+                        if char.creatorVerified {
+                            Image(systemName: "checkmark.seal.fill")
+                                .font(.system(size: 10))
+                                .foregroundStyle(Color(rgbHex: 0x60A5FA))
                         }
                     }
-                    .domChatHorizontalFadeEdges(width: 24)
-                    .allowsHitTesting(false)
+
+                    if !char.tags.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 4) {
+                                ForEach(char.tags.prefix(3), id: \.self) { t in
+                                    Text(t)
+                                        .font(.system(size: 9.5, weight: .medium))
+                                        .foregroundStyle(.white.opacity(0.85))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color.white.opacity(0.16), in: Capsule())
+                                }
+                            }
+                        }
+                        .domChatHorizontalFadeEdges(width: 24)
+                        .allowsHitTesting(false)
+                    }
                 }
+                .padding(10)
             }
-            .padding(10)
-        }
-        .aspectRatio(0.68, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5)
-        )
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5)
+            )
     }
 
     // MARK: - Creators & Following Tabs
@@ -803,75 +805,103 @@ public struct LocalCharacterHubView: View {
             .presentationDragIndicator(.hidden)
         }
         .fileImporter(isPresented: $showImportPicker, allowedContentTypes: [.png, .json], allowsMultipleSelection: false) { result in
-            if case .success(let urls) = result, let url = urls.first {
+            do {
+                guard let url = try result.get().first else { return }
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                if let data = try? Data(contentsOf: url),
-                   var parsed = try? cardCodec.parseCharacterCard(data: data, fileName: url.lastPathComponent) {
-                    var profile = parsed.assistant
-                    if let imgData = parsed.avatarImageData,
-                       let path = settingsStore.saveLocalAssetImage(data: imgData, folder: "avatars", fileExtension: "png") {
-                        profile.avatar = .file(path: path)
-                    }
-                    settingsStore.assistants.append(profile)
-                    haptics.perform(.success, enabled: settingsStore.displaySetting.enableUIHaptics)
-                    DomChatToastCenter.shared.show("Imported \(profile.effectiveDisplayName)", style: .success)
+                let data = try Data(contentsOf: url)
+                let parsed = try cardCodec.parseCharacterCard(data: data, fileName: url.lastPathComponent)
+                var profile = parsed.assistant
+                if let imgData = parsed.avatarImageData,
+                   let path = settingsStore.saveLocalAssetImage(data: imgData, folder: "avatars", fileExtension: "png") {
+                    profile.avatar = .file(path: path)
                 }
+                var notes: [String] = []
+                if let lb = parsed.embeddedLorebook {
+                    if let existing = settingsStore.lorebooks.first(where: { $0.name.caseInsensitiveCompare(lb.name) == .orderedSame }) {
+                        profile.enabledLorebookIds = [existing.id]
+                    } else {
+                        settingsStore.lorebooks.append(lb)
+                        profile.enabledLorebookIds = [lb.id]
+                        notes.append("1 lorebook")
+                    }
+                } else {
+                    profile.enabledLorebookIds = []
+                }
+                if !parsed.embeddedRegexes.isEmpty {
+                    let existingKeys = Set(settingsStore.globalRegexes.map { $0.id })
+                    let fresh = parsed.embeddedRegexes.filter { !existingKeys.contains($0.id) }
+                    if !fresh.isEmpty {
+                        settingsStore.globalRegexes.append(contentsOf: fresh)
+                        notes.append("\(fresh.count) regex")
+                    }
+                }
+                settingsStore.assistants.append(profile)
+                haptics.perform(.success, enabled: settingsStore.displaySetting.enableUIHaptics)
+                let suffix = notes.isEmpty ? "" : " (+\(notes.joined(separator: ", ")))"
+                DomChatToastCenter.shared.show("Imported \(profile.effectiveDisplayName)\(suffix)", style: .success)
+            } catch {
+                haptics.perform(.error, enabled: settingsStore.displaySetting.enableUIHaptics)
+                DomChatToastCenter.shared.show("Import failed: \(error.localizedDescription)", style: .error)
             }
         }
     }
 
     private func portraitCard(_ assistant: AssistantProfile) -> some View {
-        ZStack(alignment: .bottomLeading) {
-            Color.white.opacity(0.06)
-            switch assistant.avatar {
-            case .asset(let name):
-                Image(name, bundle: .main).resizable().scaledToFill()
-            case .file(let path):
-                DomChatLocalImageView(pathOrURL: path, maxPixelDimension: 520, contentMode: .fill)
-            default:
-                Text(String(assistant.effectiveDisplayName.prefix(1)).uppercased())
-                    .font(.system(size: 46, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.28))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-
-            LinearGradient(
-                stops: [
-                    .init(color: .clear, location: 0.42),
-                    .init(color: .black.opacity(0.90), location: 1.0),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(assistant.effectiveDisplayName)
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                if !assistant.tags.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 4) {
-                            ForEach(assistant.tags.prefix(3), id: \.self) { t in
-                                Text(t)
-                                    .font(.system(size: 9.5, weight: .medium))
-                                    .foregroundStyle(.white.opacity(0.85))
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(Color.white.opacity(0.16), in: Capsule())
-                            }
-                        }
-                    }
-                    .domChatHorizontalFadeEdges(width: 24)
-                    .allowsHitTesting(false)
+        Color.white.opacity(0.06)
+            .aspectRatio(0.68, contentMode: .fit)
+            .overlay(alignment: .top) {
+                switch assistant.avatar {
+                case .asset(let name):
+                    Image(name, bundle: .main)
+                        .resizable()
+                        .scaledToFill()
+                case .file(let path):
+                    DomChatLocalImageView(pathOrURL: path, maxPixelDimension: 520, contentMode: .fill)
+                default:
+                    Text(String(assistant.effectiveDisplayName.prefix(1)).uppercased())
+                        .font(.system(size: 46, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.28))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .padding(10)
-        }
-        .aspectRatio(0.68, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+            .overlay(alignment: .bottom) {
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0.42),
+                        .init(color: .black.opacity(0.90), location: 1.0),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(assistant.effectiveDisplayName)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    if !assistant.tags.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 4) {
+                                ForEach(assistant.tags.prefix(3), id: \.self) { t in
+                                    Text(t)
+                                        .font(.system(size: 9.5, weight: .medium))
+                                        .foregroundStyle(.white.opacity(0.85))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color.white.opacity(0.16), in: Capsule())
+                                }
+                            }
+                        }
+                        .domChatHorizontalFadeEdges(width: 24)
+                        .allowsHitTesting(false)
+                    }
+                }
+                .padding(10)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
     }
 
     private func listRow(_ assistant: AssistantProfile) -> some View {

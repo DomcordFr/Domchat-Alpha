@@ -169,6 +169,7 @@ public struct ContextUsagePopupSheet: View {
     private let modelName: String
     private let settingsStore: any SettingsStoring
     private let haptics: any HapticPerforming
+    private let onExportChat: (() -> Void)?
     private let onClose: () -> Void
 
     @State private var isEditMode = false
@@ -179,12 +180,14 @@ public struct ContextUsagePopupSheet: View {
         modelName: String,
         settingsStore: any SettingsStoring,
         haptics: any HapticPerforming,
+        onExportChat: (() -> Void)? = nil,
         onClose: @escaping () -> Void
     ) {
         self.breakdown = breakdown
         self.modelName = modelName
         self.settingsStore = settingsStore
         self.haptics = haptics
+        self.onExportChat = onExportChat
         self.onClose = onClose
         self._customWindowLimit = State(initialValue: Double(breakdown.totalCapacityTokens))
     }
@@ -294,6 +297,19 @@ public struct ContextUsagePopupSheet: View {
             .padding(12)
             .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+
+            if let onExportChat {
+                Button(action: onExportChat) {
+                    Label("Export Chat", systemImage: "square.and.arrow.up")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 38)
+                        .background(Color.black, in: Capsule())
+                        .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                }
+                .buttonStyle(.plain)
+            }
 
             Spacer(minLength: 0)
         }

@@ -6,47 +6,31 @@ final class DomChatScreenshotTests: XCTestCase {
         continueAfterFailure = true
     }
 
-    func testCaptureCoreScreens() {
+    func testCapturePhase0VisualQASuite() {
+        let scenarios: [(name: String, args: [String], waitSec: UInt32)] = [
+            ("01_chat_empty", ["--skip-onboarding"], 2),
+            ("02_chat_populated_oled", ["--skip-onboarding", "--seed-demo", "--surface-mode=oled", "--color-scheme=dark"], 2),
+            ("03_chat_populated_frosted", ["--skip-onboarding", "--seed-demo", "--surface-mode=frosted", "--color-scheme=dark"], 2),
+            ("04_chat_populated_liquid", ["--skip-onboarding", "--seed-demo", "--surface-mode=liquid", "--color-scheme=dark"], 2),
+            ("05_chat_populated_light", ["--skip-onboarding", "--seed-demo", "--surface-mode=liquid", "--color-scheme=light"], 2),
+            ("06_side_drawer", ["--skip-onboarding", "--seed-demo", "--open-route=drawer"], 2),
+            ("07_character_hub", ["--skip-onboarding", "--seed-demo", "--open-route=characterHub"], 2),
+            ("08_settings_hub", ["--skip-onboarding", "--seed-demo", "--open-route=settings"], 2),
+            ("09_all_chats", ["--skip-onboarding", "--seed-demo", "--open-route=allChats"], 2),
+            ("10_display_settings", ["--skip-onboarding", "--seed-demo", "--open-route=display"], 2),
+            ("11_providers_settings", ["--skip-onboarding", "--seed-demo", "--open-route=providers"], 2),
+            ("12_presets_settings", ["--skip-onboarding", "--seed-demo", "--open-route=presets"], 2),
+            ("13_stats_screen", ["--skip-onboarding", "--seed-demo", "--open-route=stats"], 2),
+            ("14_about_screen", ["--skip-onboarding", "--seed-demo", "--open-route=about"], 2),
+        ]
+
         let app = XCUIApplication()
-        app.launchArguments = ["--skip-onboarding"]
-        app.launch()
-
-        // 1. Chat Home Screen
-        let drawerButton = app.buttons["domchat_drawer_button"]
-        _ = drawerButton.waitForExistence(timeout: 12)
-        sleep(1)
-        capture(name: "01_chat_home")
-
-        // 2. Side Drawer
-        if drawerButton.exists && drawerButton.isHittable {
-            drawerButton.tap()
-            sleep(1)
-            capture(name: "02_side_drawer")
-
-            // 3. Character Hub
-            let charactersButton = app.buttons["Characters"].firstMatch
-            if charactersButton.waitForExistence(timeout: 4) && charactersButton.isHittable {
-                charactersButton.tap()
-                sleep(2)
-                capture(name: "03_character_hub")
-                let backButton = app.buttons.firstMatch
-                if backButton.exists && backButton.isHittable {
-                    backButton.tap()
-                    sleep(1)
-                }
-            }
-
-            // 4. Settings Hub (reopen drawer if needed)
-            if !app.buttons["domchat_settings_button"].exists && drawerButton.exists && drawerButton.isHittable {
-                drawerButton.tap()
-                sleep(1)
-            }
-            let settingsButton = app.buttons["domchat_settings_button"]
-            if settingsButton.waitForExistence(timeout: 4) && settingsButton.isHittable {
-                settingsButton.tap()
-                sleep(2)
-                capture(name: "04_settings_hub")
-            }
+        for scenario in scenarios {
+            app.terminate()
+            app.launchArguments = scenario.args
+            app.launch()
+            sleep(scenario.waitSec)
+            capture(name: scenario.name)
         }
     }
 

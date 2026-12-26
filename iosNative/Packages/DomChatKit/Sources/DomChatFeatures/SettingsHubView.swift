@@ -35,15 +35,25 @@ public enum AppScreenRoute: Hashable, Sendable {
 
 public struct DomChatRootView: View {
     private let container: any AppContainerProtocol
+    private let initialRoute: AppScreenRoute?
+    private let initialDrawerOpen: Bool
 
     @State private var navPath: [AppScreenRoute] = []
     @State private var isDrawerOpen: Bool = false
     @State private var showAssistantPicker: Bool = false
     @State private var showOnboarding: Bool = false
 
-    public init(container: any AppContainerProtocol) {
+    public init(
+        container: any AppContainerProtocol,
+        initialRoute: AppScreenRoute? = nil,
+        initialDrawerOpen: Bool = false
+    ) {
         self.container = container
+        self.initialRoute = initialRoute
+        self.initialDrawerOpen = initialDrawerOpen
         self._showOnboarding = State(initialValue: !container.settingsStore.hasCompletedOnboarding)
+        self._isDrawerOpen = State(initialValue: initialDrawerOpen)
+        self._navPath = State(initialValue: initialRoute.map { [$0] } ?? [])
     }
 
     private var display: DisplaySetting { container.settingsStore.displaySetting }
@@ -274,6 +284,7 @@ public struct DomChatRootView: View {
                             MemorySettingsView(
                                 assistant: assistant,
                                 memoryManager: container.memoryManager,
+                                settingsStore: container.settingsStore,
                                 onToggleMemory: { val in
                                     if let i = container.settingsStore.assistants.firstIndex(where: { $0.id == aid }) {
                                         container.settingsStore.assistants[i].enableMemory = val
@@ -486,7 +497,9 @@ public struct SettingsHubView: View {
                 // 5. System & About
                 DomChatSettingsGroup(title: "System & About", cornerRadius: 24) {
                     if matches("About Domchat", "version update onboarding") {
-                        navRow(icon: "info.circle.fill", tint: .gray, title: "About Domchat", subtitle: "Version 1.1.0 (36)", showDivider: false, route: .about)
+                        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.1.1"
+                        let build = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "48"
+                        navRow(icon: "info.circle.fill", tint: .gray, title: "About Domchat", subtitle: "Version \(ver) (\(build))", showDivider: false, route: .about)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -920,7 +933,7 @@ public struct AllChatsHistoryView: View {
                     ForEach(Array(filtered.enumerated()), id: \.element.id) { idx, conv in
                         DomChatSettingItem(
                             icon: conv.isPinned ? "pin.fill" : "bubble.left",
-                            iconColor: conv.isPinned ? Color(rgbHex: 0x34D399) : .white.opacity(0.75),
+                            iconColor: conv.isPinned ? Color(rgbHex: 0xFFD60A) : .white.opacity(0.75),
                             title: conv.title.isEmpty ? "Untitled Chat" : conv.title,
                             subtitle: conv.updatedAt.formatted(date: .abbreviated, time: .shortened),
                             showDivider: idx < filtered.count - 1,
@@ -930,7 +943,20 @@ public struct AllChatsHistoryView: View {
                                     onOpenChat()
                                 }
                             }
-                        )
+                        ) {
+                            if conv.isFork {
+                                Text("Branch")
+                                    .font(.system(size: 9.5, weight: .medium))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.black, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5)
+                                    )
+                            }
+                        }
                         .contextMenu {
                             Button(conv.isPinned ? "Unpin" : "Pin") {
                                 Task { await chatService.togglePin(id: conv.id) }

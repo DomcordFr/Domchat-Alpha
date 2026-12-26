@@ -27,6 +27,7 @@ public struct ChatScreen: View {
 
     @State private var showPlusMenu = false
     @State private var showPhotoPicker = false
+    @State private var showCameraPicker = false
     @State private var showDocPicker = false
     @State private var selectedPhotoItems: [PhotosPickerItem] = []
 
@@ -207,6 +208,12 @@ public struct ChatScreen: View {
                 modelName: settingsStore.activeModel()?.model.displayName ?? "No Model Selected",
                 settingsStore: settingsStore,
                 haptics: haptics,
+                onExportChat: {
+                    showContextSheet = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        showExportSheet = true
+                    }
+                },
                 onClose: { showContextSheet = false }
             )
             .presentationDetents([.fraction(0.62), .large])
@@ -261,6 +268,11 @@ public struct ChatScreen: View {
                 initialNote: chatService.activeConversation.authorNote,
                 initialDepth: chatService.activeConversation.authorNoteDepth,
                 onSave: { note, depth in
+                    chatService.updateActiveConversation { conv in
+                        conv.authorNote = note
+                        conv.authorNoteDepth = depth
+                    }
+                    haptics.perform(.success, enabled: display.enableUIHaptics)
                     DomChatToastCenter.shared.show("Updated Author's Note (depth \(depth))", style: .success)
                 },
                 onClose: { showAuthorsNote = false }
@@ -284,14 +296,23 @@ public struct ChatScreen: View {
                 display: display,
                 settingsStore: settingsStore,
                 onApply: { path, blurStyle, blurRadius, heightFrac, dim in
-                    settingsStore.updateDisplaySetting { d in
-                        if let path { d.globalBackgroundPath = path }
-                        d.globalBackgroundBlurStyle = blurStyle
-                        d.globalBackgroundBlur = blurRadius
-                        d.globalBackgroundBlurHeightFraction = heightFrac
-                        d.globalBackgroundDim = dim
+                    chatService.updateActiveConversation { conv in
+                        if let path {
+                            conv.overrideWallpaperPath = path
+                            conv.overrideWallpaperBlurStyle = blurStyle
+                            conv.overrideWallpaperBlur = blurRadius
+                            conv.overrideWallpaperBlurHeightFraction = heightFrac
+                            conv.overrideWallpaperDim = dim
+                        } else {
+                            conv.overrideWallpaperPath = nil
+                            conv.overrideWallpaperBlurStyle = nil
+                            conv.overrideWallpaperBlur = nil
+                            conv.overrideWallpaperBlurHeightFraction = nil
+                            conv.overrideWallpaperDim = nil
+                        }
                     }
-                    DomChatToastCenter.shared.show("Wallpaper & Effects updated", style: .success)
+                    haptics.perform(.success, enabled: display.enableUIHaptics)
+                    DomChatToastCenter.shared.show(path == nil ? "Reset chat wallpaper to default" : "Chat wallpaper updated", style: .success)
                 },
                 onClose: { showWallpaperSheet = false }
             )
@@ -312,16 +333,17 @@ public struct ChatScreen: View {
                 conversation: chatService.activeConversation,
                 assistant: activeAssistant,
                 onApply: { temp, topK, minP, topP, freq, pres, rep in
-                    if let idx = settingsStore.assistants.firstIndex(where: { $0.id == activeAssistant.id }) {
-                        settingsStore.assistants[idx].temperature = temp
-                        settingsStore.assistants[idx].topK = topK
-                        settingsStore.assistants[idx].minP = minP
-                        settingsStore.assistants[idx].topP = topP
-                        settingsStore.assistants[idx].frequencyPenalty = freq
-                        settingsStore.assistants[idx].presencePenalty = pres
-                        settingsStore.assistants[idx].repetitionPenalty = rep
+                    chatService.updateActiveConversation { conv in
+                        conv.overrideTemperature = temp
+                        conv.overrideTopK = topK
+                        conv.overrideMinP = minP
+                        conv.overrideTopP = topP
+                        conv.overrideFrequencyPenalty = freq
+                        conv.overridePresencePenalty = pres
+                        conv.overrideRepetitionPenalty = rep
                     }
-                    DomChatToastCenter.shared.show("Applied sampler overrides", style: .success)
+                    haptics.perform(.success, enabled: display.enableUIHaptics)
+                    DomChatToastCenter.shared.show("Applied per-chat sampler overrides", style: .success)
                 },
                 onClose: { showSamplersSheet = false }
             )
@@ -404,6 +426,14 @@ public struct ChatScreen: View {
                 .presentationDetents([.medium])
         }
         .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhotoItems, matching: .images)
+        .sheet(isPresented: $showCameraPicker) {
+            CameraCapturePicker { data in
+                if let data, let path = saveAttachmentTempFile(data: data, ext: "jpg") {
+                    pendingAttachments.append(.image(id: UUID(), localPathOrURL: path, mimeType: "image/jpeg"))
+                }
+            }
+            .ignoresSafeArea()
+        }
         .onChange(of: selectedPhotoItems) { _, items in
             Task {
                 for item in items {
@@ -461,7 +491,7 @@ public struct ChatScreen: View {
             Button("Delete", role: .destructive) {
                 if let nid = nodePendingDelete {
                     haptics.perform(.thud, enabled: display.enableUIHaptics)
-                    Task { await chatService.deleteMessage(nodeId: nid) }
+                    Task { await chatService.deleteMessageVersion(nodeId: nid) }
                 }
                 nodePendingDelete = nil
             }
@@ -474,14 +504,17 @@ public struct ChatScreen: View {
 
     @ViewBuilder
     private var chatBackdrop: some View {
-        let wpPath = activeAssistant.overrideWallpaperPath ?? display.globalBackgroundPath
+        let conv = chatService.activeConversation
+        let wpPath = conv.overrideWallpaperPath ?? activeAssistant.overrideWallpaperPath ?? display.globalBackgroundPath
+        let wpBlur = conv.overrideWallpaperBlur ?? display.globalBackgroundBlur
+        let wpDim = conv.overrideWallpaperDim ?? display.globalBackgroundDim
         ZStack(alignment: .bottom) {
             Color.black.ignoresSafeArea()
             if let wpPath {
                 DomChatLocalImageView(pathOrURL: wpPath, maxPixelDimension: 1400, contentMode: .fill)
                     .ignoresSafeArea()
-                    .blur(radius: display.globalBackgroundBlur * 0.45)
-                    .overlay(Color.black.opacity(display.globalBackgroundDim).ignoresSafeArea())
+                    .blur(radius: wpBlur * 0.45)
+                    .overlay(Color.black.opacity(wpDim).ignoresSafeArea())
             }
             // Bottom 200pt fade behind composer when not transparent-bottom-blur
             if display.chatMessageStyle != .transparentBottomBlur {
@@ -579,7 +612,7 @@ public struct ChatScreen: View {
                             DomChatKeyboard.dismiss()
                             haptics.perform(.pop, enabled: display.enableUIHaptics)
                             Task {
-                                _ = await chatService.createNewConversation(assistantId: DomChatDefaults.defaultAssistantID)
+                                _ = await chatService.createNewConversation(assistantId: activeAssistant.id)
                             }
                         } label: {
                             Image(systemName: "plus")
@@ -656,20 +689,24 @@ public struct ChatScreen: View {
                 }
 
                 // 2x2 Action Pills (`Continue Story`, `Describe Scene`, `Take Action`, `Inner Thoughts`)
+                // Match Android NewChatContent.kt: populate composer & focus keyboard instead of auto-sending
                 if display.newChatContentStyle == .actions || display.newChatContentStyle == .templates {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
                         starterActionButton("Continue Story", icon: "book.fill") {
-                            Task { await chatService.sendUserMessage("Please continue the story naturally.", attachments: []) }
+                            inputText = "*takes a breath and continues from the moment we paused...* "
+                            composerFocused = true
                         }
                         starterActionButton("Describe Scene", icon: "sparkles") {
-                            Task { await chatService.sendUserMessage("Describe the surrounding atmosphere and details.", attachments: []) }
+                            inputText = "*looks around and describes the surrounding atmosphere and sensory details...* "
+                            composerFocused = true
                         }
                         starterActionButton("Take Action", icon: "play.fill") {
-                            inputText = "*"
+                            inputText = "*steps forward with resolve and takes a decisive action...* "
                             composerFocused = true
                         }
                         starterActionButton("Inner Thoughts", icon: "lightbulb.fill") {
-                            Task { await chatService.sendUserMessage("*What is \(activeAssistant.effectiveChatName) thinking right now?*", attachments: []) }
+                            inputText = "*reflects quietly on what just unfolded, weighing inner feelings...* "
+                            composerFocused = true
                         }
                     }
                     .padding(.top, 8)
@@ -715,6 +752,7 @@ public struct ChatScreen: View {
                             let depthFromEnd = max(0, nodes.count - 1 - idx)
                             let renderedText = chatService.displayText(for: node.currentMessage, messageIndexFromEnd: depthFromEnd)
                             let isLastStreaming = (idx == nodes.count - 1) && chatService.isGenerating
+                            let lastAssistantIndex = nodes.lastIndex(where: { $0.role == .assistant })
 
                             MessageNodeBubbleView(
                                 node: node,
@@ -727,6 +765,7 @@ public struct ChatScreen: View {
                                 palette: effectivePalette,
                                 isStreamingLast: isLastStreaming,
                                 isFirstMessage: idx == 0,
+                                isLastAssistantMessage: (idx == lastAssistantIndex),
                                 onRegenerate: { Task { await chatService.regenerateLastResponse() } },
                                 onSwitchBranch: { delta in Task { await chatService.switchVersion(nodeId: node.id, delta: delta) } },
                                 onFork: { Task { _ = await chatService.forkConversation(upToMessageId: node.currentMessage.id) } },
@@ -948,10 +987,11 @@ public struct ChatScreen: View {
                             DomChatKeyboard.dismiss()
                             let textToSend = inputText
                             let atts = pendingAttachments
+                            let shouldPersist = !isTemporaryChat
                             inputText = ""
                             pendingAttachments = []
                             haptics.perform(.pop, enabled: display.enableUIHaptics)
-                            Task { await chatService.sendUserMessage(textToSend, attachments: atts) }
+                            Task { await chatService.sendUserMessage(textToSend, attachments: atts, persist: shouldPersist) }
                         } label: {
                             Image(systemName: "arrow.up")
                                 .font(.system(size: 15, weight: .bold))
@@ -1011,7 +1051,12 @@ public struct ChatScreen: View {
         switch action {
         case .pickPhotos: showPhotoPicker = true
         case .pickFiles: showDocPicker = true
-        case .pickCamera: showPhotoPicker = true
+        case .pickCamera:
+            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                showCameraPicker = true
+            } else {
+                DomChatToastCenter.shared.show("Camera is not available on this device", style: .warning)
+            }
         case .creatorNotes: showCreatorNotesSheet = true
         case .promptPresets: showPresetsSheet = true
         case .authorsNote: showAuthorsNote = true
@@ -1103,6 +1148,7 @@ private struct MessageNodeBubbleView: View {
     let palette: DomChatThemePalette
     let isStreamingLast: Bool
     let isFirstMessage: Bool
+    let isLastAssistantMessage: Bool
     let onRegenerate: () -> Void
     let onSwitchBranch: (Int) -> Void
     let onFork: () -> Void
@@ -1312,7 +1358,7 @@ private struct MessageNodeBubbleView: View {
 
                     Button(action: onCopy) { Image(systemName: "doc.on.doc").font(.caption) }
 
-                    if !isUser {
+                    if !isUser && isLastAssistantMessage {
                         Button(action: onRegenerate) { Image(systemName: "arrow.clockwise").font(.caption) }
                     }
 
@@ -1344,5 +1390,40 @@ private enum DomChatEncoderHelper {
     static func exportJSON(_ assistant: AssistantProfile) throws -> String {
         let data = try JSONEncoder().encode(assistant)
         return String(data: data, encoding: .utf8) ?? "{}"
+    }
+}
+
+private struct CameraCapturePicker: UIViewControllerRepresentable {
+    let onImageData: (Data?) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.allowsEditing = false
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    final class Coordinator: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate {
+        let parent: CameraCapturePicker
+        init(parent: CameraCapturePicker) { self.parent = parent }
+
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            let image = info[.originalImage] as? UIImage
+            parent.onImageData(image?.jpegData(compressionQuality: 0.9))
+            parent.dismiss()
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            parent.onImageData(nil)
+            parent.dismiss()
+        }
     }
 }

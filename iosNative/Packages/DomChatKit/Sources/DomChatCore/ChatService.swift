@@ -40,6 +40,8 @@ public final class ChatService: ChatServiceProtocol {
     private var autoTitledConversationIds: Set<UUID> = []
     private var initialPrefixTitleByConv: [UUID: String] = [:]
     private var displayCache: [String: String] = [:]
+    private var isEphemeralConversation: Bool = false
+    private var roundRobinKeyCursor: [UUID: Int] = [:]
 
     public init(
         database: AppDatabase,
@@ -94,6 +96,7 @@ public final class ChatService: ChatServiceProtocol {
             messageNodes: nodes
         )
         activeConversation = conv
+        isEphemeralConversation = false
         displayCache.removeAll()
         if !nodes.isEmpty {
             persistActiveConversation()
@@ -105,6 +108,7 @@ public final class ChatService: ChatServiceProtocol {
         stopGeneration()
         if let loaded = try? database.fetchConversation(id: id) {
             activeConversation = loaded
+            isEphemeralConversation = false
             displayCache.removeAll()
             settingsStore.selectedAssistantId = loaded.assistantId
         }
@@ -182,11 +186,29 @@ public final class ChatService: ChatServiceProtocol {
             enabledLorebookIds: activeConversation.enabledLorebookIds,
             activeChatPresetId: activeConversation.activeChatPresetId,
             perChatContextBudget: activeConversation.perChatContextBudget,
+            authorNote: activeConversation.authorNote,
+            authorNoteDepth: activeConversation.authorNoteDepth,
+            overrideWallpaperPath: activeConversation.overrideWallpaperPath,
+            overrideWallpaperDim: activeConversation.overrideWallpaperDim,
+            overrideWallpaperBlur: activeConversation.overrideWallpaperBlur,
+            overrideWallpaperBlurStyle: activeConversation.overrideWallpaperBlurStyle,
+            overrideWallpaperBlurHeightFraction: activeConversation.overrideWallpaperBlurHeightFraction,
+            overrideTemperature: activeConversation.overrideTemperature,
+            overrideTopP: activeConversation.overrideTopP,
+            overrideTopK: activeConversation.overrideTopK,
+            overrideMinP: activeConversation.overrideMinP,
+            overrideFrequencyPenalty: activeConversation.overrideFrequencyPenalty,
+            overridePresencePenalty: activeConversation.overridePresencePenalty,
+            overrideRepetitionPenalty: activeConversation.overrideRepetitionPenalty,
+            compactedSummary: activeConversation.compactedSummary,
+            compactedUpToIndex: activeConversation.compactedUpToIndex,
+            isCompacting: false,
             createdAt: Date(),
             updatedAt: Date(),
             isFork: true
         )
         activeConversation = forked
+        isEphemeralConversation = false
         displayCache.removeAll()
         persistActiveConversation()
         return forked
@@ -194,10 +216,20 @@ public final class ChatService: ChatServiceProtocol {
 
     // MARK: - Messaging & Roleplay Controls
 
-    public func sendUserMessage(_ text: String, attachments: [ChatMessagePart]) async {
+    public func updateActiveConversation(_ transform: (inout Conversation) -> Void) {
+        transform(&activeConversation)
+        activeConversation.updatedAt = Date()
+        displayCache.removeAll()
+        if !isEphemeralConversation {
+            persistActiveConversation()
+        }
+    }
+
+    public func sendUserMessage(_ text: String, attachments: [ChatMessagePart], persist: Bool = true) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !attachments.isEmpty else { return }
         stopGeneration()
+        isEphemeralConversation = !persist
 
         let finalUserText: String
         let assistant = settingsStore.activeAssistant(for: activeConversation)
@@ -230,9 +262,11 @@ public final class ChatService: ChatServiceProtocol {
             initialPrefixTitleByConv[activeConversation.id] = initialTitle
         }
         activeConversation.updatedAt = Date()
-        persistActiveConversation()
+        if persist {
+            persistActiveConversation()
+        }
 
-        await runAssistantGeneration(replacingNodeIndex: nil, extraDirective: nil)
+        await runAssistantGeneration(replacingNodeIndex: nil, extraDirective: nil, persist: persist)
     }
 
     public func continueLastMessage() async {
@@ -303,8 +337,27 @@ public final class ChatService: ChatServiceProtocol {
         activeConversation.messageNodes.removeAll { $0.id == nodeId }
         activeConversation.updatedAt = Date()
         displayCache.removeAll()
-        persistActiveConversation()
+        if !isEphemeralConversation {
+            persistActiveConversation()
+        }
         haptics.perform(.pop, enabled: settingsStore.displaySetting.enableUIHaptics)
+    }
+
+    public func deleteMessageVersion(nodeId: UUID) async {
+        guard let idx = activeConversation.messageNodes.firstIndex(where: { $0.id == nodeId }) else { return }
+        if activeConversation.messageNodes[idx].messages.count > 1 {
+            let sel = max(0, min(activeConversation.messageNodes[idx].selectIndex, activeConversation.messageNodes[idx].messages.count - 1))
+            activeConversation.messageNodes[idx].messages.remove(at: sel)
+            activeConversation.messageNodes[idx].selectIndex = max(0, min(sel, activeConversation.messageNodes[idx].messages.count - 1))
+            activeConversation.updatedAt = Date()
+            displayCache.removeAll()
+            if !isEphemeralConversation {
+                persistActiveConversation()
+            }
+            haptics.perform(.pop, enabled: settingsStore.displaySetting.enableUIHaptics)
+        } else {
+            await deleteMessage(nodeId: nodeId)
+        }
     }
 
     public func editMessage(nodeId: UUID, newText: String) async {
@@ -415,7 +468,7 @@ public final class ChatService: ChatServiceProtocol {
 
     // MARK: - Streaming Execution
 
-    private func runAssistantGeneration(replacingNodeIndex: Int?, extraDirective: ChatMessage?) async {
+    private func runAssistantGeneration(replacingNodeIndex: Int?, extraDirective: ChatMessage?, persist: Bool = true) async {
         lastError = nil
         guard let (provider, model) = settingsStore.activeModel() else {
             lastError = "No active AI model configured. Open Settings → Providers to add one."
@@ -535,6 +588,7 @@ public final class ChatService: ChatServiceProtocol {
                         }
                         let now = Date()
                         if now.timeIntervalSince(lastUIEmit) >= 0.033 {
+                            guard activeGenerationId == runId, activeConversation.id == targetConvId else { return }
                             lastUIEmit = now
                             updateStreamingMessage(
                                 nodeIndex: targetNodeIndex,
@@ -554,7 +608,7 @@ public final class ChatService: ChatServiceProtocol {
                     succeeded = true
                     break
                 } catch is CancellationError {
-                    guard activeGenerationId == runId else { return }
+                    guard activeGenerationId == runId, activeConversation.id == targetConvId else { return }
                     if !accText.isEmpty || !accReasoning.isEmpty {
                         updateStreamingMessage(
                             nodeIndex: targetNodeIndex,
@@ -571,7 +625,9 @@ public final class ChatService: ChatServiceProtocol {
                         )
                     }
                     isGenerating = false
-                    persistActiveConversation()
+                    if persist && !isEphemeralConversation {
+                        persistActiveConversation()
+                    }
                     return
                 } catch let err as AIProviderError {
                     lastStreamError = err
@@ -585,7 +641,7 @@ public final class ChatService: ChatServiceProtocol {
                 }
             }
 
-            guard activeGenerationId == runId else { return }
+            guard activeGenerationId == runId, activeConversation.id == targetConvId else { return }
 
             if succeeded {
                 let elapsedMs = Int64(Date().timeIntervalSince(startTime) * 1000.0)
@@ -619,19 +675,23 @@ public final class ChatService: ChatServiceProtocol {
                     usedMemories: assembled.memoryCount
                 )
                 activeConversation.updatedAt = Date()
-                persistActiveConversation()
+                if persist && !isEphemeralConversation {
+                    persistActiveConversation()
+                }
                 isGenerating = false
                 if settingsStore.displaySetting.enableMessageGenerationHapticEffect {
                     haptics.perform(.success, enabled: settingsStore.displaySetting.enableUIHaptics)
                 }
 
                 // Adaptive memory extraction + Auto-title in background
-                if assistant.enableMemory && assistant.memoryMode == .adaptive,
+                if persist && !isEphemeralConversation,
+                   assistant.enableMemory && assistant.memoryMode == .adaptive,
                    let mm = memoryManager,
                    let lastUser = rawHistory.last(where: { $0.role == .user })?.plainText {
                     _ = try? mm.extractAdaptiveClaims(assistantId: assistant.id, userText: lastUser, assistantText: finalText)
                 }
-                if settingsStore.displaySetting.autoGenerateChatTitles,
+                if persist && !isEphemeralConversation,
+                   settingsStore.displaySetting.autoGenerateChatTitles,
                    !autoTitledConversationIds.contains(targetConvId),
                    activeConversation.messageNodes.count <= 4 {
                     await autoGenerateTitleIfNeeded(
@@ -667,7 +727,9 @@ public final class ChatService: ChatServiceProtocol {
                         usedMemories: assembled.memoryCount
                     )
                 }
-                persistActiveConversation()
+                if persist && !isEphemeralConversation {
+                    persistActiveConversation()
+                }
             }
         }
         await generationTask?.value
@@ -914,15 +976,28 @@ public final class ChatService: ChatServiceProtocol {
 
     private func resolveApiKeys(for provider: AIProviderConfig) -> [String] {
         var keys: [String] = []
-        if let primary = keychain.loadSecret(forKey: "provider.\(provider.id.uuidString)"), !primary.isEmpty {
+        let primaryKeyId = "provider.\(provider.id.uuidString)"
+        if !provider.disabledKeyIds.contains(primaryKeyId),
+           let primary = keychain.loadSecret(forKey: primaryKeyId)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !primary.isEmpty {
             keys.append(primary)
         }
-        for keyId in provider.keyPool {
-            if let secret = keychain.loadSecret(forKey: keyId), !secret.isEmpty, !keys.contains(secret) {
+        for keyId in provider.keyPool where !provider.disabledKeyIds.contains(keyId) {
+            if let secret = keychain.loadSecret(forKey: keyId)?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !secret.isEmpty,
+               !keys.contains(secret) {
                 keys.append(secret)
             }
         }
-        return keys
+        guard keys.count > 1 else { return keys }
+        switch provider.keyRotationStrategy {
+        case .sticky, .priority:
+            return keys
+        case .roundRobin:
+            let start = (roundRobinKeyCursor[provider.id] ?? 0) % keys.count
+            roundRobinKeyCursor[provider.id] = (start + 1) % keys.count
+            return Array(keys[start...]) + Array(keys[..<start])
+        }
     }
 
     private func activePersona() -> UserPersona {
