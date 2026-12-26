@@ -1312,6 +1312,7 @@ public struct PresetSamplers: Codable, Equatable, Sendable {
     public var topP: Double? = nil
     public var topK: Int? = nil
     public var minP: Double? = nil
+    public var topA: Double? = nil
     public var frequencyPenalty: Double? = nil
     public var presencePenalty: Double? = nil
     public var repetitionPenalty: Double? = nil
@@ -1320,6 +1321,22 @@ public struct PresetSamplers: Codable, Equatable, Sendable {
     public var stopSequences: [String] = []
 
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        temperature = try c.decodeIfPresent(Double.self, forKey: .temperature)
+        topP = try c.decodeIfPresent(Double.self, forKey: .topP)
+        topK = try c.decodeIfPresent(Int.self, forKey: .topK)
+        minP = try c.decodeIfPresent(Double.self, forKey: .minP)
+        topA = try c.decodeIfPresent(Double.self, forKey: .topA)
+        frequencyPenalty = try c.decodeIfPresent(Double.self, forKey: .frequencyPenalty)
+        presencePenalty = try c.decodeIfPresent(Double.self, forKey: .presencePenalty)
+        repetitionPenalty = try c.decodeIfPresent(Double.self, forKey: .repetitionPenalty)
+        maxResponseTokens = try c.decodeIfPresent(Int.self, forKey: .maxResponseTokens)
+        maxContextTokens = try c.decodeIfPresent(Int.self, forKey: .maxContextTokens)
+        stopSequences = try c.decodeIfPresent([String].self, forKey: .stopSequences) ?? []
+    }
 }
 
 public enum RegexApplyStage: String, Codable, Sendable {
@@ -1439,6 +1456,7 @@ public struct ChatPreset: Codable, Equatable, Sendable, Identifiable {
     public var samplers: PresetSamplers
     public var formatting: PresetFormattingConfig
     public var regexes: [PresetRegexRule]
+    public var preservedExtraJson: [String: String]
     public var updatedAt: Date
 
     public init(
@@ -1450,6 +1468,7 @@ public struct ChatPreset: Codable, Equatable, Sendable, Identifiable {
         samplers: PresetSamplers = .init(),
         formatting: PresetFormattingConfig = .init(),
         regexes: [PresetRegexRule] = [],
+        preservedExtraJson: [String: String] = [:],
         updatedAt: Date = Date()
     ) {
         self.id = id
@@ -1460,7 +1479,22 @@ public struct ChatPreset: Codable, Equatable, Sendable, Identifiable {
         self.samplers = samplers
         self.formatting = formatting
         self.regexes = regexes
+        self.preservedExtraJson = preservedExtraJson
         self.updatedAt = updatedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
+        name = try c.decode(String.self, forKey: .name)
+        description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
+        isImportedFromST = try c.decodeIfPresent(Bool.self, forKey: .isImportedFromST) ?? false
+        prompts = try c.decodeIfPresent([PresetPromptBlock].self, forKey: .prompts) ?? []
+        samplers = try c.decodeIfPresent(PresetSamplers.self, forKey: .samplers) ?? .init()
+        formatting = try c.decodeIfPresent(PresetFormattingConfig.self, forKey: .formatting) ?? .init()
+        regexes = try c.decodeIfPresent([PresetRegexRule].self, forKey: .regexes) ?? []
+        preservedExtraJson = try c.decodeIfPresent([String: String].self, forKey: .preservedExtraJson) ?? [:]
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
     }
 }
 

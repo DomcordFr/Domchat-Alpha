@@ -78,38 +78,23 @@ public struct ThinkTagStreamExtractor: Sendable {
     }
 
     private func findEarliestOpenTag(in text: String) -> (range: Range<String.Index>, closingTag: String)? {
-        let lower = text.lowercased()
         let tags = [
             ("<think>", "</think>"),
             ("<thinking>", "</thinking>")
         ]
-        var earliest: (Int, Int, String)?
+        var earliest: (Range<String.Index>, String)?
         for (open, close) in tags {
-            if let r = lower.range(of: open) {
-                let startOff = lower.distance(from: lower.startIndex, to: r.lowerBound)
-                if earliest == nil || startOff < earliest!.0 {
-                    earliest = (startOff, open.count, close)
+            if let r = text.range(of: open, options: [.caseInsensitive]) {
+                if earliest == nil || r.lowerBound < earliest!.0.lowerBound {
+                    earliest = (r, close)
                 }
             }
         }
-        guard let (startOff, len, close) = earliest,
-              let s = text.index(text.startIndex, offsetBy: startOff, limitedBy: text.endIndex),
-              let e = text.index(s, offsetBy: len, limitedBy: text.endIndex) else {
-            return nil
-        }
-        return (s..<e, close)
+        return earliest
     }
 
     private func findCloseTag(_ closingTag: String, in text: String) -> Range<String.Index>? {
-        let lower = text.lowercased()
-        let target = closingTag.lowercased()
-        guard let r = lower.range(of: target) else { return nil }
-        let startOff = lower.distance(from: lower.startIndex, to: r.lowerBound)
-        guard let s = text.index(text.startIndex, offsetBy: startOff, limitedBy: text.endIndex),
-              let e = text.index(s, offsetBy: target.count, limitedBy: text.endIndex) else {
-            return nil
-        }
-        return s..<e
+        text.range(of: closingTag, options: [.caseInsensitive])
     }
 
     private func safeEmitCount(in text: String, candidates: [String]) -> Int {

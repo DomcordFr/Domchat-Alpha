@@ -2,7 +2,7 @@ import Foundation
 import DomChatContracts
 
 /// Supports DomChat Lorebook JSON, Tavern CharacterBook, Chub V2 character_book,
-/// and SillyTavern World Info JSON formats, plus live keyword/selective-logic scanning.
+/// and SillyTavern World Info JSON formats, plus live keyword/selective-logic/sticky/cooldown/recursion scanning.
 public final class LorebookEngine: LorebookCodecProtocol, Sendable {
     public init() {}
 
@@ -72,38 +72,58 @@ public final class LorebookEngine: LorebookCodecProtocol, Sendable {
         return Lorebook(name: name, description: desc)
     }
 
-    // MARK: - Live Context Scanning
+    // MARK: - Live Context Scanning (Sticky, Cooldown, Delay, Recursion)
 
     public static func selectTriggeredEntries(
         lorebooks: [Lorebook],
         messages: [ChatMessage],
-        tokenBudget: Int
+        tokenBudget: Int,
+        rollProbability: Bool = true
     ) -> [LorebookEntry] {
         let activeEntries = lorebooks
             .filter(\.enabled)
             .flatMap { $0.entries.filter(\.enabled) }
         guard !activeEntries.isEmpty else { return [] }
 
+        var triggeredIds = Set<UUID>()
         var triggered: [LorebookEntry] = []
+
+        // Pass 1: primary scan with delay, sticky, cooldown, probability
         for entry in activeEntries {
+            if entry.delayUntilRecursion { continue }
             if entry.delay > 0 && messages.count < entry.delay { continue }
-            if entry.probability < 100 && Int.random(in: 1...100) > entry.probability { continue }
 
-            let depth = max(1, entry.scanDepth)
-            let scanWindow = messages.suffix(depth).map(\.plainText).joined(separator: "\n")
+            let matches = shouldActivatePrimary(entry: entry, messages: messages)
+            guard matches else { continue }
+            if rollProbability && entry.probability < 100 && Int.random(in: 1...100) > entry.probability { continue }
 
-            let matches: Bool = switch entry.activationType {
-            case .always:
-                true
-            case .rag:
-                matchesPrimaryAndSecondary(entry: entry, text: scanWindow)
-            case .keywords:
-                matchesPrimaryAndSecondary(entry: entry, text: scanWindow)
-            }
-
-            if matches {
+            if triggeredIds.insert(entry.id).inserted {
                 triggered.append(entry)
             }
+        }
+
+        // Pass 2+: recursion over activated entries' prompts (max depth 3, cycle-safe)
+        var frontier = triggered.filter { !$0.preventRecursion }
+        var pass = 0
+        while !frontier.isEmpty && pass < 3 {
+            pass += 1
+            let recursionText = frontier.map(\.prompt).joined(separator: "\n")
+            guard !recursionText.isEmpty else { break }
+            var newlyAdded: [LorebookEntry] = []
+            for entry in activeEntries where !triggeredIds.contains(entry.id) {
+                if entry.excludeRecursion { continue }
+                if entry.delay > 0 && messages.count < entry.delay { continue }
+                if entry.activationType == .always { continue }
+                if matchesPrimaryAndSecondary(entry: entry, text: recursionText) {
+                    if rollProbability && entry.probability < 100 && Int.random(in: 1...100) > entry.probability { continue }
+                    triggeredIds.insert(entry.id)
+                    triggered.append(entry)
+                    if !entry.preventRecursion {
+                        newlyAdded.append(entry)
+                    }
+                }
+            }
+            frontier = newlyAdded
         }
 
         let sorted = triggered.sorted { $0.insertionOrder < $1.insertionOrder }
@@ -118,6 +138,39 @@ public final class LorebookEngine: LorebookCodecProtocol, Sendable {
             budgeted.append(entry)
         }
         return budgeted
+    }
+
+    private static func shouldActivatePrimary(entry: LorebookEntry, messages: [ChatMessage]) -> Bool {
+        if entry.activationType == .always { return true }
+
+        // Check sticky / cooldown based on prior turn triggers
+        if (entry.sticky > 0 || entry.cooldown > 0) && messages.count > 1 {
+            if let turnsSinceLast = lastTriggerDistance(entry: entry, messages: messages) {
+                if entry.sticky > 0 && turnsSinceLast <= entry.sticky {
+                    return true
+                }
+                if entry.cooldown > 0 && turnsSinceLast <= (entry.sticky + entry.cooldown) {
+                    return false
+                }
+            }
+        }
+
+        let depth = max(1, entry.scanDepth)
+        let scanWindow = messages.suffix(depth).map(\.plainText).joined(separator: "\n")
+        return matchesPrimaryAndSecondary(entry: entry, text: scanWindow)
+    }
+
+    /// Returns how many turns ago (1-indexed) `entry`'s keywords matched prior to the latest message window.
+    private static func lastTriggerDistance(entry: LorebookEntry, messages: [ChatMessage]) -> Int? {
+        guard messages.count > 1 else { return nil }
+        let lastIdx = messages.count - 1
+        // Walk backwards from the turn immediately before the latest message
+        for idx in stride(from: lastIdx - 1, through: 0, by: -1) {
+            if matchesPrimaryAndSecondary(entry: entry, text: messages[idx].plainText) {
+                return lastIdx - idx
+            }
+        }
+        return nil
     }
 
     private static func matchesPrimaryAndSecondary(entry: LorebookEntry, text: String) -> Bool {
@@ -195,8 +248,14 @@ public final class LorebookEngine: LorebookCodecProtocol, Sendable {
         case 3: .andAll
         default: .andAny
         }
-        let posVal = (obj["position"] as? NSNumber)?.intValue ?? (obj["position"] as? String == "before_char" ? 0 : 1)
-        let pos: LorebookInjectionPosition = posVal == 0 ? .beforeSystem : (posVal == 4 ? .atDepth : .afterSystem)
+
+        let pos: LorebookInjectionPosition = Self.parsePosition(obj["position"])
+        let roleVal = (obj["role"] as? NSNumber)?.intValue ?? 0
+        let role: PresetBlockRole = switch roleVal {
+        case 1: .user
+        case 2: .assistant
+        default: .system
+        }
 
         return LorebookEntry(
             name: name.isEmpty ? (keywords.first ?? "Entry") : name,
@@ -212,10 +271,38 @@ public final class LorebookEngine: LorebookCodecProtocol, Sendable {
             scanDepth: (obj["scanDepth"] as? NSNumber)?.intValue ?? 10,
             insertionOrder: (obj["order"] as? NSNumber)?.intValue ?? (obj["insertion_order"] as? NSNumber)?.intValue ?? 100,
             injectionPosition: pos,
+            role: role,
             depth: (obj["depth"] as? NSNumber)?.intValue ?? 4,
             probability: (obj["probability"] as? NSNumber)?.intValue ?? 100,
-            delay: (obj["delay"] as? NSNumber)?.intValue ?? 0
+            sticky: max(0, (obj["sticky"] as? NSNumber)?.intValue ?? 0),
+            cooldown: max(0, (obj["cooldown"] as? NSNumber)?.intValue ?? 0),
+            delay: max(0, (obj["delay"] as? NSNumber)?.intValue ?? 0),
+            excludeRecursion: (obj["excludeRecursion"] as? Bool) ?? false,
+            preventRecursion: (obj["preventRecursion"] as? Bool) ?? false,
+            delayUntilRecursion: (obj["delayUntilRecursion"] as? Bool) ?? false
         )
+    }
+
+    static func parsePosition(_ raw: Any?) -> LorebookInjectionPosition {
+        if let str = raw as? String {
+            switch str.lowercased() {
+            case "before_char", "beforesystem": return .beforeSystem
+            case "at_depth", "atdepth": return .atDepth
+            case "before_em", "topofchat": return .topOfChat
+            case "before_an", "after_an", "beforelatest": return .beforeLatest
+            default: return .afterSystem
+            }
+        }
+        if let num = (raw as? NSNumber)?.intValue {
+            switch num {
+            case 0: return .beforeSystem
+            case 2, 3: return .beforeLatest
+            case 4: return .atDepth
+            case 5: return .topOfChat
+            default: return .afterSystem
+            }
+        }
+        return .afterSystem
     }
 
     private func parseKeywords(_ raw: Any?) -> [String] {

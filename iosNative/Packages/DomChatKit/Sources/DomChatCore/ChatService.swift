@@ -19,12 +19,29 @@ public final class ChatService: ChatServiceProtocol {
         )
         let assistant = settingsStore.activeAssistant(for: activeConversation)
         let activePreset = resolveActivePreset(for: activeConversation)
+        let persona = activePersona()
+        let mems: [AssistantMemory]
+        if assistant.enableMemory && assistant.memoryMode != .off, let mm = memoryManager {
+            mems = (try? mm.searchRelevantMemories(
+                assistantId: assistant.id,
+                query: activeConversation.currentMessages.last?.plainText ?? "",
+                queryEmbedding: nil,
+                limit: min(50, settingsStore.displaySetting.memoryRagLimit),
+                minScore: settingsStore.displaySetting.memorySimilarityThreshold
+            )) ?? []
+        } else {
+            mems = []
+        }
         return ContextBudgetCalculator.calculate(
             model: model,
             conversation: activeConversation,
             assistant: assistant,
             displaySetting: settingsStore.displaySetting,
-            activePreset: activePreset
+            activePreset: activePreset,
+            lorebooks: settingsStore.lorebooks,
+            persona: persona,
+            memories: mems,
+            promptInjections: settingsStore.globalPromptInjections
         )
     }
 
@@ -42,6 +59,7 @@ public final class ChatService: ChatServiceProtocol {
     private var displayCache: [String: String] = [:]
     private var isEphemeralConversation: Bool = false
     private var roundRobinKeyCursor: [UUID: Int] = [:]
+    private var greetingCycleCursor: [UUID: Int] = [:]
 
     public init(
         database: AppDatabase,
@@ -88,7 +106,15 @@ public final class ChatService: ChatServiceProtocol {
             for (idx, alt) in assistant.alternateGreetings.enumerated() where !alt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 greetingVersions.append(ChatMessage(role: .assistant, parts: [.text(id: UUID(), text: expandSimpleMacros(alt, assistant: assistant))], versionTag: "v\(idx + 1)"))
             }
-            nodes.append(MessageNode(messages: greetingVersions, selectIndex: 0))
+            let initialIdx: Int
+            if assistant.cycleGreetingsOnNewChat && greetingVersions.count > 1 {
+                let cursor = (greetingCycleCursor[assistantId] ?? 0) % greetingVersions.count
+                greetingCycleCursor[assistantId] = (cursor + 1) % greetingVersions.count
+                initialIdx = cursor
+            } else {
+                initialIdx = 0
+            }
+            nodes.append(MessageNode(messages: greetingVersions, selectIndex: initialIdx))
         }
         let conv = Conversation(
             id: UUID(),
@@ -281,29 +307,47 @@ public final class ChatService: ChatServiceProtocol {
         guard let (provider, model) = settingsStore.activeModel() else { return nil }
         let keys = resolveApiKeys(for: provider)
         let assistant = settingsStore.activeAssistant(for: activeConversation)
+        let activePreset = resolveActivePreset(for: activeConversation)
+        let effSamplers = effectiveSamplers(for: activeConversation, preset: activePreset)
         let directive = expandSimpleMacros(settingsStore.displaySetting.rpImpersonatePrompt, assistant: assistant)
-        let messages = activeConversation.currentMessages + [ChatMessage(role: .user, parts: [.text(id: UUID(), text: directive)])]
-        do {
-            var draft = ""
-            let stream = aiClient.streamCompletion(
-                provider: provider,
-                model: model,
-                apiKey: keys.first ?? "",
-                messages: messages,
-                systemPrompt: "Write only the user's next in-character response with no meta commentary.",
-                temperature: assistant.temperature ?? 0.85,
-                topP: assistant.topP,
-                maxTokens: 320,
-                samplers: nil
-            )
-            for try await delta in stream {
-                if case .text(let chunk) = delta { draft.append(chunk) }
+        let history = activeConversation.currentMessages + [ChatMessage(role: .user, parts: [.text(id: UUID(), text: directive)])]
+        let assembled = assemblePrompt(history: history, assistant: assistant, model: model)
+        let persona = activePersona()
+        let sys = [
+            assembled.systemPrompt ?? "",
+            "Write only the user's (\(persona.name)) next in-character response with no meta commentary."
+        ].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        let candidates = keys.isEmpty ? [""] : keys
+        for apiKey in candidates {
+            do {
+                var draft = ""
+                let stream = aiClient.streamCompletion(
+                    provider: provider,
+                    model: model,
+                    apiKey: apiKey,
+                    messages: assembled.messages,
+                    systemPrompt: sys,
+                    temperature: activeConversation.overrideTemperature ?? assistant.temperature ?? 0.85,
+                    topP: activeConversation.overrideTopP ?? assistant.topP,
+                    maxTokens: 320,
+                    samplers: effSamplers
+                )
+                for try await delta in stream {
+                    if case .text(let chunk) = delta { draft.append(chunk) }
+                }
+                return draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            } catch let err as AIProviderError {
+                lastError = err.localizedDescription
+                if case .httpError(let code, _) = err, [401, 402, 403, 429, 500, 502, 503, 504].contains(code) {
+                    continue
+                }
+                return nil
+            } catch {
+                lastError = error.localizedDescription
+                return nil
             }
-            return draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        } catch {
-            lastError = error.localizedDescription
-            return nil
         }
+        return nil
     }
 
     public func stopGeneration() {
@@ -544,6 +588,9 @@ public final class ChatService: ChatServiceProtocol {
         let queryEmbedding = await resolveQueryEmbeddingIfConfigured(for: rawHistory.last?.plainText ?? "")
         let assembled = assemblePrompt(history: rawHistory, assistant: assistant, model: model, queryEmbedding: queryEmbedding)
         let activePreset = resolveActivePreset(for: activeConversation)
+        let mergedSamplers = effectiveSamplers(for: activeConversation, preset: activePreset)
+        let effTemp = activeConversation.overrideTemperature ?? assistant.temperature
+        let effTopP = activeConversation.overrideTopP ?? assistant.topP
         let startTime = Date()
         let runId = UUID()
         activeGenerationId = runId
@@ -569,10 +616,10 @@ public final class ChatService: ChatServiceProtocol {
                         apiKey: apiKey,
                         messages: assembled.messages,
                         systemPrompt: assembled.systemPrompt,
-                        temperature: assistant.temperature,
-                        topP: assistant.topP,
+                        temperature: effTemp,
+                        topP: effTopP,
                         maxTokens: assistant.maxTokens,
-                        samplers: activePreset?.samplers
+                        samplers: mergedSamplers
                     )
                     for try await delta in stream {
                         try Task.checkCancellation()
@@ -631,7 +678,7 @@ public final class ChatService: ChatServiceProtocol {
                     return
                 } catch let err as AIProviderError {
                     lastStreamError = err
-                    if case .httpError(let code, _) = err, (code == 401 || code == 429), accText.isEmpty {
+                    if case .httpError(let code, _) = err, [401, 402, 403, 429, 500, 502, 503, 504].contains(code), accText.isEmpty {
                         continue // Rotate to next key in keyPool
                     }
                     break
@@ -772,6 +819,8 @@ public final class ChatService: ChatServiceProtocol {
     // MARK: - Full Roleplay Prompt Assembly
 
     private func resolveQueryEmbeddingIfConfigured(for text: String) async -> [Double]? {
+        let assistant = settingsStore.activeAssistant(for: activeConversation)
+        guard assistant.enableMemory && assistant.memoryMode != .off else { return nil }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let embModelId = settingsStore.embeddingModelId else { return nil }
         for prov in settingsStore.providers where prov.enabled {
@@ -783,29 +832,72 @@ public final class ChatService: ChatServiceProtocol {
         return nil
     }
 
-    private func assemblePrompt(
+    func effectiveSamplers(for conv: Conversation, preset: ChatPreset?) -> PresetSamplers? {
+        let hasOverride = conv.overrideTemperature != nil
+            || conv.overrideTopP != nil
+            || conv.overrideTopK != nil
+            || conv.overrideMinP != nil
+            || conv.overrideFrequencyPenalty != nil
+            || conv.overridePresencePenalty != nil
+            || conv.overrideRepetitionPenalty != nil
+        guard preset != nil || hasOverride else { return nil }
+        var s = preset?.samplers ?? PresetSamplers()
+        if hasOverride { s.enabled = true }
+        if let v = conv.overrideTemperature { s.temperature = v }
+        if let v = conv.overrideTopP { s.topP = v }
+        if let v = conv.overrideTopK { s.topK = v }
+        if let v = conv.overrideMinP { s.minP = v }
+        if let v = conv.overrideFrequencyPenalty { s.frequencyPenalty = v }
+        if let v = conv.overridePresencePenalty { s.presencePenalty = v }
+        if let v = conv.overrideRepetitionPenalty { s.repetitionPenalty = v }
+        return s
+    }
+
+    public static func applyTtsTextFilters(_ text: String, rules: [TtsFilterRule]) -> String {
+        var result = text
+        for rule in rules where rule.enabled && !rule.pattern.isEmpty {
+            if let regex = try? NSRegularExpression(pattern: rule.pattern, options: [.dotMatchesLineSeparators]) {
+                let range = NSRange(result.startIndex..., in: result)
+                result = regex.stringByReplacingMatches(in: result, range: range, withTemplate: rule.replacement)
+            }
+        }
+        return result.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func assemblePrompt(
         history: [ChatMessage],
         assistant: AssistantProfile,
         model: AIModel,
         queryEmbedding: [Double]? = nil
     ) -> (systemPrompt: String?, messages: [ChatMessage], lorebookNames: [String], memoryCount: Int) {
         let persona = activePersona()
-        let activeLoreIds = activeConversation.enabledLorebookIds ?? assistant.enabledLorebookIds
+        let personaLoreIds = Set(persona.enabledLorebookIds.compactMap(UUID.init(uuidString:)))
+        let activeLoreIds = (activeConversation.enabledLorebookIds ?? assistant.enabledLorebookIds).union(personaLoreIds)
         let activeLorebooks = settingsStore.lorebooks.filter { $0.enabled && activeLoreIds.contains($0.id) }
+        let budgetCfg = activeConversation.perChatContextBudget ?? settingsStore.displaySetting.contextBudgetConfig
         let triggeredLore = LorebookEngine.selectTriggeredEntries(
             lorebooks: activeLorebooks,
             messages: history,
-            tokenBudget: settingsStore.displaySetting.contextBudgetConfig.memoryLorebookTokenBudget
+            tokenBudget: budgetCfg.memoryLorebookTokenBudget
         )
         let loreBefore = triggeredLore.filter { $0.injectionPosition == .beforeSystem }.map(\.prompt).joined(separator: "\n\n")
-        let loreAfter = triggeredLore.filter { $0.injectionPosition != .beforeSystem }.map(\.prompt).joined(separator: "\n\n")
+        let loreAfter = triggeredLore.filter { $0.injectionPosition == .afterSystem }.map(\.prompt).joined(separator: "\n\n")
+        let loreTopOfChat = triggeredLore.filter { $0.injectionPosition == .topOfChat }.map(\.prompt).joined(separator: "\n\n")
+        let loreBeforeLatestEntries = triggeredLore.filter { $0.injectionPosition == .beforeLatest }
+        let loreAtDepthEntries = triggeredLore.filter { $0.injectionPosition == .atDepth }
         let lorebookNames = Array(Set(triggeredLore.map(\.name))).sorted()
 
         var retrievedMemories: [AssistantMemory] = []
         let memoryPrompt: String
         if assistant.enableMemory && assistant.memoryMode != .off, let mm = memoryManager {
             let query = history.last?.plainText ?? ""
-            retrievedMemories = (try? mm.searchRelevantMemories(assistantId: assistant.id, query: query, queryEmbedding: queryEmbedding, limit: 10)) ?? []
+            retrievedMemories = (try? mm.searchRelevantMemories(
+                assistantId: assistant.id,
+                query: query,
+                queryEmbedding: queryEmbedding,
+                limit: max(1, settingsStore.displaySetting.memoryRagLimit),
+                minScore: settingsStore.displaySetting.memorySimilarityThreshold
+            )) ?? []
             memoryPrompt = MemoryEngine.renderMemoryPrompt(memories: retrievedMemories)
         } else {
             memoryPrompt = ""
@@ -813,7 +905,7 @@ public final class ChatService: ChatServiceProtocol {
 
         // Apply prompt-only regex rules to history before assembly
         let rules = activeRegexRules(for: activeConversation)
-        let promptHistory: [ChatMessage] = history.enumerated().map { idx, msg in
+        var promptHistory: [ChatMessage] = history.enumerated().map { idx, msg in
             guard let codec = regexCodec, !rules.isEmpty else { return msg }
             let depth = history.count - 1 - idx
             let placement = msg.role == .user ? 1 : 2
@@ -836,6 +928,14 @@ public final class ChatService: ChatServiceProtocol {
             return copy
         }
 
+        // Prepend compactedSummary & topOfChat lore as context messages
+        if let summary = activeConversation.compactedSummary?.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty {
+            promptHistory.insert(ChatMessage(role: .system, parts: [.text(id: UUID(), text: "[Earlier conversation summary]\n\(summary)")]), at: 0)
+        }
+        if !loreTopOfChat.isEmpty {
+            promptHistory.insert(ChatMessage(role: .system, parts: [.text(id: UUID(), text: loreTopOfChat)]), at: 0)
+        }
+
         let macroCtx = RoleplayPromptAssembler.MacroContext(
             charName: assistant.effectiveChatName,
             userName: persona.name,
@@ -850,7 +950,43 @@ public final class ChatService: ChatServiceProtocol {
             scenario: assistant.scenario ?? ""
         )
 
-        let combinedInjections = settingsStore.globalPromptInjections + assistant.promptInjections
+        var combinedInjections = settingsStore.globalPromptInjections + assistant.promptInjections
+        if let note = activeConversation.authorNote?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+            combinedInjections.append(PromptInjection(
+                id: "author_note",
+                name: "Author's Note",
+                role: .system,
+                content: note,
+                enabled: true,
+                depth: max(0, activeConversation.authorNoteDepth)
+            ))
+        }
+        for entry in loreBeforeLatestEntries {
+            combinedInjections.append(PromptInjection(
+                id: "wi_latest_\(entry.id.uuidString)",
+                name: entry.name,
+                role: entry.role,
+                content: entry.prompt,
+                enabled: true,
+                depth: 1
+            ))
+        }
+        for entry in loreAtDepthEntries {
+            combinedInjections.append(PromptInjection(
+                id: "wi_depth_\(entry.id.uuidString)",
+                name: entry.name,
+                role: entry.role,
+                content: entry.prompt,
+                enabled: true,
+                depth: max(0, entry.depth)
+            ))
+        }
+
+        let personaBlock = [
+            persona.description,
+            persona.pronouns.isEmpty ? "" : "Pronouns: \(persona.pronouns)",
+        ].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: "\n")
+
         let rpPrefill = settingsStore.displaySetting.rpPrefillEnabled ? settingsStore.displaySetting.rpPrefillText : ""
 
         if let preset = resolveActivePreset(for: activeConversation) {
@@ -859,13 +995,13 @@ public final class ChatService: ChatServiceProtocol {
                     preset: preset,
                     worldInfoBefore: loreBefore,
                     worldInfoAfter: loreAfter,
-                    personaBlock: persona.description,
+                    personaBlock: personaBlock,
                     charDescriptionBlock: assistant.systemPrompt,
                     charPersonalityBlock: assistant.personality ?? "",
                     scenarioBlock: assistant.scenario ?? "",
                     exampleDialogueBlock: assistant.exampleDialogue ?? "",
-                    extraSystemPreamble: "",
-                    extraSystemPostamble: memoryPrompt,
+                    extraSystemPreamble: memoryPrompt,
+                    extraSystemPostamble: "",
                     promptInjections: combinedInjections,
                     historyMessages: promptHistory,
                     rpPrefill: rpPrefill
@@ -875,12 +1011,16 @@ public final class ChatService: ChatServiceProtocol {
             return (compiled.systemPrompt, compiled.messages, lorebookNames, retrievedMemories.count)
         }
 
-        // Default non-preset path still evaluates full macros, injections & RP prefill
+        // Default non-preset path includes persona, exampleDialogue, authorNote, summary, lorebooks & injections
         var sysBlocks: [String] = []
         if !loreBefore.isEmpty { sysBlocks.append(loreBefore) }
+        if !personaBlock.isEmpty { sysBlocks.append("[User Persona: \(persona.name)]\n\(personaBlock)") }
         if !assistant.systemPrompt.isEmpty { sysBlocks.append(assistant.systemPrompt) }
         if let p = assistant.personality, !p.isEmpty { sysBlocks.append(p) }
         if let s = assistant.scenario, !s.isEmpty { sysBlocks.append("<Scenario>\n\(s)\n</Scenario>") }
+        if let ex = assistant.exampleDialogue, !ex.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            sysBlocks.append("<ExampleDialogue>\n\(ex)\n</ExampleDialogue>")
+        }
         if !loreAfter.isEmpty { sysBlocks.append(loreAfter) }
         if !memoryPrompt.isEmpty { sysBlocks.append(memoryPrompt) }
 
@@ -928,6 +1068,11 @@ public final class ChatService: ChatServiceProtocol {
             return nil
         } ?? (provider, fallbackModel)
 
+        let titleTemplate = settingsStore.titlePrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let titleInstruction = titleTemplate.isEmpty
+            ? "Summarize this conversation into a concise 3 to 5 word title without quotes:\n\n\(convoSnippet)"
+            : "\(titleTemplate)\n\n\(convoSnippet)"
+
         let titleKey = resolveApiKeys(for: chosen.0).first ?? apiKey
         var generated = ""
         do {
@@ -935,7 +1080,7 @@ public final class ChatService: ChatServiceProtocol {
                 provider: chosen.0,
                 model: chosen.1,
                 apiKey: titleKey,
-                messages: [ChatMessage(role: .user, parts: [.text(id: UUID(), text: "Summarize this conversation into a concise 3 to 5 word title without quotes:\n\n\(convoSnippet)")])],
+                messages: [ChatMessage(role: .user, parts: [.text(id: UUID(), text: titleInstruction)])],
                 systemPrompt: "Respond with only a short title.",
                 temperature: 0.3,
                 topP: nil,
@@ -965,6 +1110,11 @@ public final class ChatService: ChatServiceProtocol {
             hasher.combine(r.trimStrings)
             hasher.combine(r.placement)
             hasher.combine(r.markdownOnly)
+            hasher.combine(r.promptOnly)
+            hasher.combine(r.runOnEdit)
+            hasher.combine(r.substituteRegex)
+            hasher.combine(r.minDepth)
+            hasher.combine(r.maxDepth)
         }
         return hasher.finalize()
     }

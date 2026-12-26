@@ -51,6 +51,7 @@ public struct DomChatSvgIconView: View {
             }
         }
         .frame(width: size, height: size)
+        .clipped()
     }
 }
 
@@ -273,7 +274,7 @@ enum SvgPathParser {
 
     static func parse(pathData: String) -> Path {
         var path = Path()
-        let tokens = tokenize(pathData)
+        var tokens = tokenize(pathData)
         var idx = 0
         var cmd: Character = "M"
         var cur = CGPoint.zero
@@ -285,6 +286,17 @@ enum SvgPathParser {
             idx += 1
             return CGFloat(v)
         }
+        func nextFlag() -> Bool {
+            guard idx < tokens.count else { return false }
+            let tok = tokens[idx]
+            if tok.count > 1 && (tok.hasPrefix("0") || tok.hasPrefix("1")) {
+                let first = tok.first!
+                tokens[idx] = String(tok.dropFirst())
+                return first == "1"
+            }
+            return nextNum() != 0
+        }
+
         func hasMoreNumbers() -> Bool {
             guard idx < tokens.count else { return false }
             return Double(tokens[idx]) != nil
@@ -391,8 +403,8 @@ enum SvgPathParser {
                     let rx = abs(nextNum())
                     let ry = abs(nextNum())
                     let xRot = nextNum()
-                    let largeArc = nextNum() != 0
-                    let sweep = nextNum() != 0
+                    let largeArc = nextFlag()
+                    let sweep = nextFlag()
                     let end = CGPoint(x: nextNum() + (isRel ? cur.x : 0), y: nextNum() + (isRel ? cur.y : 0))
                     addEllipticalArc(to: &path, from: cur, to: end, rx: rx, ry: ry, xAxisRotationDeg: xRot, largeArc: largeArc, sweep: sweep)
                     cur = end

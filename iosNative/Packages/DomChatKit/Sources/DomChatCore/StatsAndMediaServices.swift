@@ -715,24 +715,66 @@ public final class AndroidBackupImporter: BackupImporting {
                         try? keychain.saveSecret(key, forKey: "provider.\(pid.uuidString)")
                         importedKeys += 1
                     }
+                    var importedPoolIds: [String] = []
+                    if let pool = pDict["apiKeyPool"] as? [Any] {
+                        for (poolIdx, item) in pool.enumerated() {
+                            let rawSecret: String?
+                            if let s = item as? String {
+                                rawSecret = s
+                            } else if let obj = item as? [String: Any] {
+                                rawSecret = (obj["key"] as? String) ?? (obj["apiKey"] as? String)
+                            } else {
+                                rawSecret = nil
+                            }
+                            if let trimmed = rawSecret?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {
+                                let keyId = "provider.\(pid.uuidString).pool.\(poolIdx)"
+                                try? keychain.saveSecret(trimmed, forKey: keyId)
+                                importedPoolIds.append(keyId)
+                                importedKeys += 1
+                            }
+                        }
+                    }
                     if !settingsStore.providers.contains(where: { $0.id == pid }) {
                         let rawModels = (pDict["models"] as? [[String: Any]]) ?? []
                         let models = rawModels.compactMap { mDict -> AIModel? in
                             guard let midStr = mDict["modelId"] as? String else { return nil }
                             let id = (mDict["id"] as? String).flatMap(UUID.init(uuidString:)) ?? UUID()
                             let dispName = (mDict["displayName"] as? String) ?? midStr
-                            return AIModel(id: id, modelId: midStr, displayName: dispName)
+                            let ctx = (mDict["contextWindowTokens"] as? NSNumber)?.intValue
+                                ?? (mDict["contextLength"] as? NSNumber)?.intValue
+                                ?? 131_072
+                            return AIModel(id: id, modelId: midStr, displayName: dispName, contextWindowTokens: ctx)
                         }
+                        let rotationRaw = (pDict["keyRotationStrategy"] as? String)?.lowercased() ?? "sticky"
+                        let rotation = ApiKeyRotationStrategy(rawValue: rotationRaw) ?? .sticky
+                        let disabledIds = Set((pDict["disabledKeyIds"] as? [String]) ?? [])
                         settingsStore.providers.append(AIProviderConfig(
                             id: pid,
                             kind: kind,
                             name: name,
                             enabled: (pDict["enabled"] as? Bool) ?? true,
                             baseURL: baseUrl,
-                            models: models
+                            chatPath: (pDict["chatPath"] as? String) ?? "/chat/completions",
+                            useResponseApi: (pDict["useResponseApi"] as? Bool) ?? false,
+                            models: models,
+                            keyPool: importedPoolIds,
+                            disabledKeyIds: disabledIds,
+                            keyRotationStrategy: rotation,
+                            balanceEnabled: (pDict["balanceEnabled"] as? Bool) ?? false,
+                            balanceApiPath: (pDict["balanceApiPath"] as? String) ?? "/credits",
+                            balanceResultPath: (pDict["balanceResultPath"] as? String) ?? "data.total_credits - data.total_usage"
                         ))
                         importedProviders += 1
                     }
+                }
+            }
+            if let rawTTS = root["ttsProviders"] as? [[String: Any]] {
+                for tDict in rawTTS {
+                    guard let idStr = tDict["id"] as? String,
+                          let key = (tDict["apiKey"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                          !key.isEmpty else { continue }
+                    try? keychain.saveSecret(key, forKey: "tts.\(idStr)")
+                    importedKeys += 1
                 }
             }
         } else {

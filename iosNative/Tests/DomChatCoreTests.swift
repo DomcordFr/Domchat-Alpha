@@ -590,6 +590,215 @@ final class DomChatCoreTests: XCTestCase {
         XCTAssertEqual(strictHits.count, 1)
         XCTAssertTrue(strictHits[0].content.contains("espresso"))
     }
+
+    // MARK: - Phase 2 Regression Tests
+
+    func testSvgPathParserHandlesPackedArcFlagsWithinViewBox() throws {
+        let geminiSvg = try XCTUnwrap(DomChatCatalog.shared.loadIconSVG(slug: "gemini"))
+        let parsed = SvgPathParser.parseSVG(geminiSvg)
+        let bounds = parsed.path.boundingRect
+        XCTAssertFalse(parsed.path.isEmpty)
+        XCTAssertGreaterThanOrEqual(bounds.minX, -0.5)
+        XCTAssertGreaterThanOrEqual(bounds.minY, -0.5)
+        XCTAssertLessThanOrEqual(bounds.maxX, 24.5)
+        XCTAssertLessThanOrEqual(bounds.maxY, 24.5)
+
+        for slug in ["claude", "openai", "deepseek"] {
+            if let svg = DomChatCatalog.shared.loadIconSVG(slug: slug) {
+                let p = SvgPathParser.parseSVG(svg)
+                XCTAssertFalse(p.path.isEmpty, "Empty path for \(slug)")
+            }
+        }
+    }
+
+    func testThinkTagExtractorHandlesUnicodePrefixAndSplitChunks() {
+        var extractor = ThinkTagStreamExtractor()
+        let deltas = extractor.feed("Café 🚀✨ <thi") + extractor.feed("nk>plan 🌙</th") + extractor.feed("ink> done!") + extractor.flush()
+        let text = deltas.compactMap { if case .text(let s) = $0 { return s }; return nil }.joined()
+        let reasoning = deltas.compactMap { if case .reasoning(let s) = $0 { return s }; return nil }.joined()
+        XCTAssertEqual(text, "Café 🚀✨  done!")
+        XCTAssertEqual(reasoning, "plan 🌙")
+    }
+
+    func testUnifiedAIClientCapabilityGuardsAndPayloads() throws {
+        // Local & LAN hosts allow empty keys
+        XCTAssertTrue(UnifiedAIClient.allowsEmptyKey(baseURL: "http://localhost:11434/v1"))
+        XCTAssertTrue(UnifiedAIClient.allowsEmptyKey(baseURL: "http://192.168.1.42:1234/v1"))
+        XCTAssertTrue(UnifiedAIClient.allowsEmptyKey(baseURL: "http://172.20.0.5:8080/v1"))
+        XCTAssertTrue(UnifiedAIClient.allowsEmptyKey(baseURL: "http://my-mac.local:11434/v1"))
+        XCTAssertTrue(UnifiedAIClient.allowsEmptyKey(baseURL: "http://[::1]:11434/v1"))
+        XCTAssertFalse(UnifiedAIClient.allowsEmptyKey(baseURL: "https://api.openai.com/v1"))
+
+        // Reasoning model detection
+        XCTAssertTrue(UnifiedAIClient.isReasoningModel("o3-mini"))
+        XCTAssertTrue(UnifiedAIClient.isReasoningModel("openai/gpt-5"))
+        XCTAssertFalse(UnifiedAIClient.isReasoningModel("gpt-4o-mini"))
+        XCTAssertFalse(UnifiedAIClient.shouldSendStreamOptions(baseURL: "https://api.mistral.ai/v1"))
+
+        let msg = [ChatMessage(role: .user, parts: [.text(id: UUID(), text: "Hi")])]
+        var samplers = PresetSamplers()
+        samplers.topK = 40
+        samplers.minP = 0.05
+        samplers.repetitionPenalty = 1.1
+
+        // OpenAI reasoning model omits temperature & uses max_completion_tokens
+        let o3Prov = AIProviderConfig(kind: .openai, name: "OpenAI", baseURL: "https://api.openai.com/v1")
+        let o3Model = AIModel(modelId: "o3-mini", reasoningEffort: "high")
+        let o3Body = UnifiedAIClient.buildOpenAIBody(provider: o3Prov, model: o3Model, messages: msg, systemPrompt: "Sys", temperature: 0.7, topP: 0.9, maxTokens: 1024, samplers: samplers)
+        XCTAssertNil(o3Body["temperature"])
+        XCTAssertNil(o3Body["top_p"])
+        XCTAssertEqual(o3Body["max_completion_tokens"] as? Int, 1024)
+        XCTAssertEqual(o3Body["reasoning_effort"] as? String, "high")
+
+        // OpenAI-compatible RP proxy sends top_k, min_p, repetition_penalty & customBodies
+        let relayProv = AIProviderConfig(kind: .openai, name: "Relay", baseURL: "https://openrouter.ai/api/v1")
+        let relayModel = AIModel(modelId: "deepseek/deepseek-chat", customBodies: #"{"provider":{"sort":"throughput"}}"#)
+        let relayBody = UnifiedAIClient.buildOpenAIBody(provider: relayProv, model: relayModel, messages: msg, systemPrompt: nil, temperature: 0.8, topP: 0.95, maxTokens: 512, samplers: samplers)
+        XCTAssertEqual(relayBody["top_k"] as? Int, 40)
+        XCTAssertEqual(relayBody["min_p"] as? Double, 0.05)
+        XCTAssertEqual(relayBody["repetition_penalty"] as? Double, 1.1)
+        XCTAssertNotNil(relayBody["provider"])
+
+        // Gemini safetySettings OFF + thinkingConfig
+        let gemModel = AIModel(modelId: "gemini-2.5-pro", reasoningEffort: "medium")
+        let gemBody = UnifiedAIClient.buildGoogleBody(model: gemModel, messages: msg, systemPrompt: "RP", temperature: 0.7, topP: 0.9, maxTokens: 2048, samplers: nil)
+        let safety = try XCTUnwrap(gemBody["safetySettings"] as? [[String: String]])
+        XCTAssertEqual(safety.count, 5)
+        XCTAssertTrue(safety.allSatisfy { $0["threshold"] == "OFF" })
+        let genCfg = try XCTUnwrap(gemBody["generationConfig"] as? [String: Any])
+        let thinkingCfg = try XCTUnwrap(genCfg["thinkingConfig"] as? [String: Any])
+        XCTAssertEqual(thinkingCfg["thinkingBudget"] as? Int, 4096)
+
+        // Claude custom chatPath + extended thinking omits temperature
+        let claudeProv = AIProviderConfig(kind: .claude, name: "ClaudeProxy", baseURL: "https://proxy.example.com", chatPath: "/custom/messages")
+        XCTAssertEqual(UnifiedAIClient.buildClaudeURL(provider: claudeProv)?.absoluteString, "https://proxy.example.com/custom/messages")
+        let claudeModel = AIModel(modelId: "claude-sonnet-4", reasoningEffort: "low")
+        let claudeBody = UnifiedAIClient.buildClaudeBody(model: claudeModel, messages: msg, systemPrompt: "Sys", temperature: 0.7, topP: 0.9, maxTokens: 1024, samplers: nil)
+        XCTAssertNil(claudeBody["temperature"])
+        XCTAssertNotNil(claudeBody["thinking"])
+        XCTAssertGreaterThan(claudeBody["max_tokens"] as? Int ?? 0, 2048)
+    }
+
+    func testSillyTavernPresetCodecRoundTripsExtrasTopAStopAndLegacyModes() throws {
+        let raw = #"""
+        {
+          "name": "Test ST Preset",
+          "temperature": 0.9,
+          "top_a": 0.25,
+          "custom_stopping_strings": "[\"###\",\"END\"]",
+          "prompt_post_processing": 3,
+          "my_custom_flag": true,
+          "extensions": {
+            "custom_ext": { "hello": "world" },
+            "regex_scripts": [
+              { "id": "rx1", "scriptName": "Strip", "findRegex": "foo", "replaceString": "bar", "placement": [2] }
+            ]
+          },
+          "prompts": [
+            { "identifier": "main", "name": "Main", "role": "system", "content": "Be vivid." }
+          ]
+        }
+        """#
+        let codec = SillyTavernPresetCodec()
+        let preset = try codec.parseSillyTavernPreset(rawJSON: raw)
+        XCTAssertEqual(preset.samplers.topA, 0.25)
+        XCTAssertEqual(preset.samplers.stopSequences, ["###", "END"])
+        XCTAssertEqual(preset.formatting.postProcessing, .strict)
+        XCTAssertTrue(preset.prompts.contains(where: { $0.identifier == "chatHistory" && $0.marker }))
+        XCTAssertEqual(preset.preservedExtraJson["my_custom_flag"], "true")
+        XCTAssertFalse(preset.preservedExtraJson["extensions"]?.contains("regex_scripts") ?? false)
+
+        let exported = try codec.exportToSillyTavernJSON(preset: preset)
+        let reRoot = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(exported.utf8)) as? [String: Any])
+        XCTAssertEqual(reRoot["top_a"] as? Double, 0.25)
+        XCTAssertEqual(reRoot["my_custom_flag"] as? Bool, true)
+        XCTAssertEqual(reRoot["prompt_post_processing"] as? String, "strict")
+    }
+
+    func testLorebookEngineSupportsStickyCooldownRecursionAndAtDepth() throws {
+        let child = LorebookEntry(name: "Keystone", prompt: "The Keystone opens Vault III.", keywords: ["keystone"], excludeRecursion: false)
+        let parent = LorebookEntry(name: "Vault", prompt: "Inside lies the keystone.", keywords: ["vault"], sticky: 1, cooldown: 2, preventRecursion: false)
+        let book = Lorebook(name: "Archive", entries: [parent, child])
+
+        // Turn 0 triggers parent -> recurses into child
+        let t0 = [ChatMessage(role: .user, parts: [.text(id: UUID(), text: "Open the vault.")])]
+        let hits0 = LorebookEngine.selectTriggeredEntries(lorebooks: [book], messages: t0, tokenBudget: 4096, rollProbability: false)
+        XCTAssertEqual(Set(hits0.map(\.name)), Set(["Vault", "Keystone"]))
+
+        // Turn 1 (distance 1 <= sticky 1): parent stays active even without keyword!
+        let t1 = t0 + [ChatMessage(role: .assistant, parts: [.text(id: UUID(), text: "Silence fills the hall.")])]
+        let hits1 = LorebookEngine.selectTriggeredEntries(lorebooks: [book], messages: t1, tokenBudget: 4096, rollProbability: false)
+        XCTAssertTrue(hits1.contains(where: { $0.name == "Vault" }))
+
+        // Turn 2 (distance 2, sticky expired, within cooldown 1+2=3): blocked even if mentioned again!
+        let t2 = t1 + [ChatMessage(role: .user, parts: [.text(id: UUID(), text: "The vault again.")])]
+        let hits2 = LorebookEngine.selectTriggeredEntries(lorebooks: [book], messages: t2, tokenBudget: 4096, rollProbability: false)
+        XCTAssertFalse(hits2.contains(where: { $0.name == "Vault" }))
+
+        // Position parsing
+        XCTAssertEqual(LorebookEngine.parsePosition(4), .atDepth)
+        XCTAssertEqual(LorebookEngine.parsePosition("before_char"), .beforeSystem)
+        XCTAssertEqual(LorebookEngine.parsePosition(5), .topOfChat)
+    }
+
+    func testContextBudgetCalculatorAccountsForCJKMemoryLoreAndAuthorNote() {
+        let cjkTok = ContextBudgetCalculator.estimateTokens("你好世界")
+        let asciiTok = ContextBudgetCalculator.estimateTokens("abcd")
+        XCTAssertGreaterThan(cjkTok, asciiTok)
+
+        let lb = Lorebook(name: "World", entries: [LorebookEntry(name: "City", prompt: String(repeating: "Marble spire ", count: 20), keywords: ["city"])])
+        let assistant = AssistantProfile(name: "Sera", systemPrompt: "Archivist", enabledLorebookIds: [lb.id], enableMemory: true, memoryMode: .adaptive)
+        let conv = Conversation(
+            assistantId: assistant.id,
+            messageNodes: [MessageNode(messages: [ChatMessage(role: .user, parts: [.text(id: UUID(), text: "Tell me about the city"), .image(id: UUID(), localPathOrURL: "/tmp/a.png")])])],
+            authorNote: "Keep pacing slow and moody.",
+            compactedSummary: "Earlier they escaped the docks."
+        )
+        let mem = [AssistantMemory(assistantId: assistant.id, content: "User carries a brass compass.")]
+        let breakdown = ContextBudgetCalculator.calculate(
+            model: AIModel(modelId: "gpt-4o-mini", contextWindowTokens: 128_000),
+            conversation: conv,
+            assistant: assistant,
+            displaySetting: DisplaySetting(),
+            activePreset: nil,
+            lorebooks: [lb],
+            persona: UserPersona(name: "Lucid", pronouns: "he/him", description: "Traveller"),
+            memories: mem
+        )
+        XCTAssertGreaterThan(breakdown.lorebookAndPresetTokens, 0)
+        XCTAssertGreaterThan(breakdown.memoryTokens, 0)
+        XCTAssertEqual(breakdown.attachmentTokens, 1_024)
+    }
+
+    @MainActor
+    func testChatServiceInjectsAuthorNoteSummaryOverridesAndTtsFilters() throws {
+        let db = try AppDatabase(path: nil)
+        let settings = MockSettingsStore()
+        let kc = InMemoryKeychainStore()
+        let service = ChatService(database: db, settingsStore: settings, keychain: kc, aiClient: MockStreamingClient(), haptics: NoopHaptics())
+        service.updateActiveConversation {
+            $0.authorNote = "SECRET_AUTHOR_NOTE"
+            $0.authorNoteDepth = 0
+            $0.compactedSummary = "SECRET_SUMMARY"
+            $0.overrideTopK = 33
+        }
+        let assistant = AssistantProfile(name: "Test", systemPrompt: "Base", exampleDialogue: "EXAMPLE_LINE")
+        let assembled = service.assemblePrompt(
+            history: [ChatMessage(role: .user, parts: [.text(id: UUID(), text: "Hello")])],
+            assistant: assistant,
+            model: AIModel(modelId: "gpt-4o-mini")
+        )
+        XCTAssertTrue(assembled.systemPrompt?.contains("EXAMPLE_LINE") ?? false)
+        let allMsgText = assembled.messages.map(\.plainText).joined(separator: "\n")
+        XCTAssertTrue(allMsgText.contains("SECRET_AUTHOR_NOTE"))
+        XCTAssertTrue(allMsgText.contains("SECRET_SUMMARY"))
+
+        let eff = service.effectiveSamplers(for: service.activeConversation, preset: nil)
+        XCTAssertEqual(eff?.topK, 33)
+
+        let filtered = ChatService.applyTtsTextFilters("Hello *waves* world", rules: [TtsFilterRule(pattern: #"\*[^*]+\*"#, replacement: "")])
+        XCTAssertEqual(filtered, "Hello  world")
+    }
 }
 
 private final class MockStreamingClient: AIStreamingClientProtocol, Sendable {

@@ -255,7 +255,7 @@ public struct SideDrawerView: View {
                                         if conv.isPinned {
                                             Image(systemName: "pin.fill")
                                                 .font(.caption2)
-                                                .foregroundStyle(Color(rgbHex: 0x34D399))
+                                                .foregroundStyle(Color(rgbHex: 0xFFD60A))
                                         }
                                         Text(conv.title.isEmpty ? "Untitled Chat" : conv.title)
                                             .font(.subheadline.weight(isSelected ? .semibold : .regular))
