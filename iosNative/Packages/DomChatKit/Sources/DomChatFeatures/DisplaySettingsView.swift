@@ -3,6 +3,7 @@ import UIKit
 import PhotosUI
 import UniformTypeIdentifiers
 import CoreText
+import UserNotifications
 import DomChatContracts
 import DomChatDesignSystem
 
@@ -181,6 +182,7 @@ public struct DisplaySettingsView: View {
 private struct SurfaceOpticsSubPage: View {
     let settingsStore: any SettingsStoring
     let haptics: any HapticPerforming
+    @State private var showGlassTintPicker = false
 
     private var display: DisplaySetting { settingsStore.displaySetting }
 
@@ -231,7 +233,7 @@ private struct SurfaceOpticsSubPage: View {
                                 display: display,
                                 valueFormatter: { "\(Int($0)) pt" }
                             )
-                            if display.uiSurfaceTier == .liquidGlass {
+                            if display.uiSurfaceTier == .liquidGlass || display.uiSurfaceTier == .fullWaterLens {
                                 DomChatSlider(
                                     value: Binding(get: { display.glassDepthScale }, set: { v in settingsStore.updateDisplaySetting { $0.glassDepthScale = v } }),
                                     in: 0...3.0,
@@ -247,6 +249,18 @@ private struct SurfaceOpticsSubPage: View {
                                     label: "Specular Highlight",
                                     display: display
                                 )
+                            }
+                            DomChatSettingItem(
+                                icon: "eyedropper.halffull",
+                                title: "Glass Tint Color",
+                                subtitle: String(format: "#%08llX", display.glassTintHex),
+                                showDivider: false,
+                                action: { showGlassTintPicker = true }
+                            ) {
+                                Circle()
+                                    .fill(Color(argbHex: display.glassTintHex))
+                                    .frame(width: 24, height: 24)
+                                    .overlay(Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 0.8))
                             }
                         }
                         .padding(14)
@@ -273,7 +287,7 @@ private struct SurfaceOpticsSubPage: View {
                     }
                     .padding(14)
 
-                    if display.uiSurfaceTier == .liquidGlass {
+                    if display.uiSurfaceTier == .liquidGlass || display.uiSurfaceTier == .fullWaterLens {
                         DomChatSettingItem(title: "Chromatic Dispersion", showDivider: false) {
                             DomChatGlassSwitch(isOn: Binding(
                                 get: { display.glassChromaticDispersion },
@@ -319,9 +333,42 @@ private struct SurfaceOpticsSubPage: View {
                     DomChatSettingItem(title: "Notification on Completion") {
                         DomChatGlassSwitch(isOn: Binding(
                             get: { display.enableNotificationOnCompletion },
-                            set: { v in settingsStore.updateDisplaySetting { $0.enableNotificationOnCompletion = v } }
+                            set: { v in
+                                if v {
+                                    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+                                        Task { @MainActor in
+                                            settingsStore.updateDisplaySetting { $0.enableNotificationOnCompletion = granted }
+                                            if !granted {
+                                                DomChatToastCenter.shared.show("Enable notifications in iOS Settings", style: .info)
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    settingsStore.updateDisplaySetting { $0.enableNotificationOnCompletion = false }
+                                }
+                            }
                         ))
                     }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Animation Speed")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.72))
+                        HStack(spacing: 8) {
+                            ForEach([("Fast", 0.5), ("Normal", 1.0), ("Lush", 1.5)], id: \.0) { label, mult in
+                                let active = abs(display.animationSpeedMultiplier - mult) < 0.08
+                                Button(label) {
+                                    settingsStore.updateDisplaySetting { $0.animationSpeedMultiplier = mult }
+                                }
+                                .font(.caption.weight(active ? .bold : .medium))
+                                .foregroundStyle(active ? .black : .white)
+                                .frame(maxWidth: .infinity).frame(height: 34)
+                                .background(active ? Color.white : Color.white.opacity(0.08), in: Capsule())
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
                     DomChatSettingItem(title: "Chat Switching Animation", showDivider: false) {
                         DomChatGlassSwitch(isOn: Binding(
                             get: { display.enableChatSwitchingAnimation },
@@ -332,6 +379,18 @@ private struct SurfaceOpticsSubPage: View {
             }
             .padding(.horizontal, 16)
         }
+        .overlay {
+            if showGlassTintPicker {
+                DomChatColorPickerDialog(
+                    title: "Glass Tint Color",
+                    argbHex: Binding(
+                        get: { display.glassTintHex },
+                        set: { hex in settingsStore.updateDisplaySetting { $0.glassTintHex = hex } }
+                    ),
+                    onDismiss: { showGlassTintPicker = false }
+                )
+            }
+        }
     }
 }
 
@@ -340,6 +399,7 @@ private struct SurfaceOpticsSubPage: View {
 private struct ChatBubblesSubPage: View {
     let settingsStore: any SettingsStoring
     let haptics: any HapticPerforming
+    @State private var showBubbleTintPicker = false
 
     private var display: DisplaySetting { settingsStore.displaySetting }
 
@@ -370,35 +430,77 @@ private struct ChatBubblesSubPage: View {
                         )
                         .padding(12)
 
-                        VStack(spacing: 12) {
-                            DomChatSlider(
-                                value: Binding(get: { display.chatBubbleAlpha }, set: { v in settingsStore.updateDisplaySetting { $0.chatBubbleAlpha = v } }),
-                                in: 0...1,
-                                step: 0.05,
-                                label: "Bubble Opacity",
-                                display: display
+                        if display.bubbleSurfaceTier == .oled {
+                            DomChatSettingItem(
+                                icon: "moon.stars.fill",
+                                iconColor: .white,
+                                title: "Pure OLED Bubbles Active",
+                                subtitle: "Solid #000000 bubbles with hairline specular borders for peak contrast.",
+                                showDivider: false
                             )
-                            DomChatSlider(
-                                value: Binding(get: { display.chatBubbleBlur }, set: { v in settingsStore.updateDisplaySetting { $0.chatBubbleBlur = v } }),
-                                in: 0...100,
-                                step: 2,
-                                label: "Bubble Blur Radius",
-                                display: display,
-                                valueFormatter: { "\(Int($0)) pt" }
-                            )
-                            DomChatSlider(
-                                value: Binding(get: { display.bubbleSpecularIntensity }, set: { v in settingsStore.updateDisplaySetting { $0.bubbleSpecularIntensity = v } }),
-                                in: 0...1,
-                                step: 0.05,
-                                label: "Bubble Specular Intensity",
-                                display: display
-                            )
+                        } else {
+                            VStack(spacing: 12) {
+                                DomChatSlider(
+                                    value: Binding(get: { display.chatBubbleAlpha }, set: { v in settingsStore.updateDisplaySetting { $0.chatBubbleAlpha = v } }),
+                                    in: 0...1,
+                                    step: 0.05,
+                                    label: "Bubble Opacity",
+                                    display: display
+                                )
+                                DomChatSlider(
+                                    value: Binding(get: { display.chatBubbleBlur }, set: { v in settingsStore.updateDisplaySetting { $0.chatBubbleBlur = v } }),
+                                    in: 0...100,
+                                    step: 2,
+                                    label: "Bubble Blur Radius",
+                                    display: display,
+                                    valueFormatter: { "\(Int($0)) pt" }
+                                )
+                                DomChatSlider(
+                                    value: Binding(get: { display.bubbleDepthScale }, set: { v in settingsStore.updateDisplaySetting { $0.bubbleDepthScale = v } }),
+                                    in: 0...3.0,
+                                    step: 0.1,
+                                    label: "Bubble Depth / Refraction",
+                                    display: display,
+                                    valueFormatter: { String(format: "%.1fx", $0) }
+                                )
+                                DomChatSlider(
+                                    value: Binding(get: { display.bubbleSpecularIntensity }, set: { v in settingsStore.updateDisplaySetting { $0.bubbleSpecularIntensity = v } }),
+                                    in: 0...1,
+                                    step: 0.05,
+                                    label: "Bubble Specular Intensity",
+                                    display: display
+                                )
+                                DomChatSettingItem(
+                                    icon: "eyedropper.halffull",
+                                    title: "Bubble Tint Color",
+                                    subtitle: String(format: "#%08llX", display.chatBubbleTintHex),
+                                    showDivider: false,
+                                    action: { showBubbleTintPicker = true }
+                                ) {
+                                    Circle()
+                                        .fill(Color(argbHex: display.chatBubbleTintHex))
+                                        .frame(width: 24, height: 24)
+                                        .overlay(Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 0.8))
+                                }
+                            }
+                            .padding(14)
                         }
-                        .padding(14)
                     }
                 }
             }
             .padding(.horizontal, 16)
+        }
+        .overlay {
+            if showBubbleTintPicker {
+                DomChatColorPickerDialog(
+                    title: "Bubble Tint Color",
+                    argbHex: Binding(
+                        get: { display.chatBubbleTintHex },
+                        set: { hex in settingsStore.updateDisplaySetting { $0.chatBubbleTintHex = hex } }
+                    ),
+                    onDismiss: { showBubbleTintPicker = false }
+                )
+            }
         }
     }
 }
@@ -510,10 +612,42 @@ public struct FontsAndTypographyView: View {
     private let haptics: any HapticPerforming
 
     @State private var previewMode = "App"
+    @State private var fontCategory: FontCategory = .all
     @State private var showFontImporter = false
     @State private var fontError: String? = nil
 
-    private let builtInFonts = ["", "Georgia", "Palatino", "Baskerville", "Avenir Next", "Menlo"]
+    private enum FontCategory: String, CaseIterable, Identifiable {
+        case all = "All"
+        case sans = "Sans"
+        case serif = "Serif"
+        var id: String { rawValue }
+    }
+
+    private struct BundledFontSpec: Identifiable {
+        let label: String
+        let psName: String
+        let category: FontCategory
+        var id: String { psName }
+    }
+
+    private let bundledFonts: [BundledFontSpec] = [
+        BundledFontSpec(label: "System Default", psName: "", category: .sans),
+        BundledFontSpec(label: "Geist", psName: "Geist-Regular", category: .sans),
+        BundledFontSpec(label: "SF Pro", psName: "SFPro-Regular", category: .sans),
+        BundledFontSpec(label: "Google Sans Flex", psName: "GoogleSansFlex-Regular", category: .sans),
+        BundledFontSpec(label: "Geist Serif", psName: "GeistSerif-Heart", category: .serif),
+        BundledFontSpec(label: "New York", psName: "NewYork-Regular", category: .serif),
+        BundledFontSpec(label: "Instrument Serif", psName: "InstrumentSerif-Regular", category: .serif),
+        BundledFontSpec(label: "Georgia", psName: "Georgia", category: .serif),
+        BundledFontSpec(label: "Avenir Next", psName: "AvenirNext-Regular", category: .sans),
+    ]
+
+    private let monoFonts: [(label: String, psName: String)] = [
+        ("Geist Mono", "GeistMono-Regular"),
+        ("SF Mono", "SFMono-Regular"),
+        ("Google Sans Code", "GoogleSansCode-Regular"),
+        ("Menlo", "Menlo"),
+    ]
 
     public init(settingsStore: any SettingsStoring, haptics: any HapticPerforming) {
         self.settingsStore = settingsStore
@@ -522,8 +656,35 @@ public struct FontsAndTypographyView: View {
 
     private var display: DisplaySetting { settingsStore.displaySetting }
 
+    private var filteredFonts: [BundledFontSpec] {
+        guard fontCategory != .all else { return bundledFonts }
+        return bundledFonts.filter { $0.category == fontCategory }
+    }
+
     public var body: some View {
-        DomChatOneUIScaffold(title: "Fonts & Typography", bottomChinHeight: 52) {
+        DomChatOneUIScaffold(
+            title: "Fonts & Typography",
+            bottomChinHeight: 52,
+            trailing: {
+                Button("Reset") {
+                    settingsStore.updateDisplaySetting { d in
+                        d.useSystemFont = true
+                        d.customFontName = nil
+                        d.codeFontName = "GeistMono-Regular"
+                        d.fontSizeRatio = 1.0
+                        d.typographyLineSpacing = 1.0
+                        d.typographyLetterSpacing = 0.0
+                    }
+                    haptics.perform(.pop, enabled: display.enableUIHaptics)
+                    DomChatToastCenter.shared.show("Typography reset", style: .info)
+                }
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.white.opacity(0.85))
+                .padding(.horizontal, 12).padding(.vertical, 7)
+                .background(Color.white.opacity(0.10), in: Capsule())
+                .buttonStyle(.plain)
+            }
+        ) {
             VStack(spacing: 16) {
                 // AnimatedFontPreviewCard (`App` & `Code` pills)
                 DomChatSettingsGroup {
@@ -548,37 +709,72 @@ public struct FontsAndTypographyView: View {
                                 .foregroundStyle(.white)
                         } else {
                             Text("let roleplay = DomChat.render(markdown: \"**Hello**\")")
-                                .font(.custom(display.codeFontName ?? "Menlo", size: 13.5 * display.fontSizeRatio))
+                                .font(.custom(display.codeFontName ?? "GeistMono-Regular", size: 13.5 * display.fontSizeRatio))
                                 .foregroundStyle(Color(rgbHex: 0x7EC8E3))
                         }
                     }
                     .padding(16)
                 }
 
-                DomChatSettingsGroup(title: "General") {
-                    DomChatSettingItem(title: "Use Phone System Font") {
-                        DomChatGlassSwitch(isOn: Binding(
-                            get: { display.useSystemFont },
-                            set: { v in settingsStore.updateDisplaySetting { $0.useSystemFont = v } }
-                        ))
-                    }
-                    ForEach(builtInFonts, id: \.self) { fname in
-                        DomChatSettingItem(
-                            title: fname.isEmpty ? "System Neutral Rounded" : fname,
-                            showDivider: true,
-                            action: {
-                                settingsStore.updateDisplaySetting { d in
-                                    d.useSystemFont = fname.isEmpty
-                                    d.customFontName = fname.isEmpty ? nil : fname
+                DomChatSegmentedTabs(tabs: FontCategory.allCases, selection: $fontCategory, height: 36, label: \.rawValue)
+
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                    ForEach(filteredFonts) { spec in
+                        let isSelected = (display.customFontName ?? "") == spec.psName && (spec.psName.isEmpty == display.useSystemFont)
+                        Button {
+                            settingsStore.updateDisplaySetting { d in
+                                d.useSystemFont = spec.psName.isEmpty
+                                d.customFontName = spec.psName.isEmpty ? nil : spec.psName
+                            }
+                            haptics.perform(.tick, enabled: display.enableUIHaptics)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text("Aa")
+                                        .font(spec.psName.isEmpty ? .system(size: 26, weight: .semibold) : .custom(spec.psName, size: 26))
+                                        .foregroundStyle(.white)
+                                    Spacer()
+                                    if isSelected {
+                                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(rgbHex: 0x34D399))
+                                    }
                                 }
+                                Text(spec.label)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.white.opacity(0.75))
+                                    .lineLimit(1)
+                            }
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.black, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .strokeBorder(isSelected ? Color(rgbHex: 0x34D399) : DomChatTokens.specularBorderSubtle, lineWidth: isSelected ? 1.2 : 0.5)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                DomChatSettingsGroup(title: "Code / Monospace Font") {
+                    ForEach(Array(monoFonts.enumerated()), id: \.element.psName) { idx, spec in
+                        let selected = (display.codeFontName ?? "GeistMono-Regular") == spec.psName
+                        DomChatSettingItem(
+                            title: spec.label,
+                            subtitle: "func sendMessage() { return true }",
+                            showDivider: idx < monoFonts.count - 1,
+                            action: {
+                                settingsStore.updateDisplaySetting { $0.codeFontName = spec.psName }
                                 haptics.perform(.tick, enabled: display.enableUIHaptics)
                             }
                         ) {
-                            if (display.customFontName ?? "") == fname && (fname.isEmpty == display.useSystemFont) {
+                            if selected {
                                 Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(rgbHex: 0x34D399))
                             }
                         }
                     }
+                }
+
+                DomChatSettingsGroup(title: "Custom Fonts") {
                     DomChatSettingItem(
                         icon: "plus.circle.fill",
                         iconColor: .cyan,
@@ -592,7 +788,7 @@ public struct FontsAndTypographyView: View {
                 DomChatSettingsGroup(title: "Typography Fine-Tuning") {
                     VStack(spacing: 12) {
                         DomChatSlider(
-                            value: Binding(get: { display.fontSizeRatio }, set: { v in settingsStore.updateDisplaySetting { $0.fontSizeRatio = v } }),
+                            value: Binding(get: { min(1.35, max(0.85, display.fontSizeRatio)) }, set: { v in settingsStore.updateDisplaySetting { $0.fontSizeRatio = min(1.35, max(0.85, v)) } }),
                             in: 0.85...1.35,
                             step: 0.05,
                             label: "Font Size",

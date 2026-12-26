@@ -232,12 +232,18 @@ public extension MemoryManaging {
 public protocol CharacterHubFetching: Sendable {
     func browse(tab: HubBrowseTab, tag: String?, sort: HubSortOption, includeNsfw: Bool, page: Int) async throws -> HubBrowseResult
     func search(query: String, sort: HubSortOption, includeNsfw: Bool, page: Int) async throws -> HubBrowseResult
+    func searchCreators(query: String, page: Int) async throws -> [SavedJanitorCreator]
+    func fetchFollowingFeed(creatorIds: [String], page: Int) async throws -> HubBrowseResult
     func extractCharacter(idOrUrl: String) async throws -> HubCharacter
     func fetchCreatorProfile(creatorId: String, sort: HubSortOption, page: Int) async throws -> JanitorCreatorProfile
     func resolveCreator(rawCreator: String) async -> CreatorBackendResolution
 }
 
 public extension CharacterHubFetching {
+    func searchCreators(query: String, page: Int = 1) async throws -> [SavedJanitorCreator] { [] }
+    func fetchFollowingFeed(creatorIds: [String], page: Int = 1) async throws -> HubBrowseResult {
+        HubBrowseResult(items: [], hasMore: false, nextPage: 1)
+    }
     func browse(tab: HubBrowseTab, page: Int) async throws -> [HubCharacter] {
         try await browse(tab: tab, tag: nil, sort: .popular, includeNsfw: true, page: page).items
     }

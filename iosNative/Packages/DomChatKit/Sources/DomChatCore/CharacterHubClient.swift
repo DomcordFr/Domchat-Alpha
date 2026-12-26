@@ -13,6 +13,30 @@ public final class CharacterHubClient: CharacterHubFetching, Sendable {
         self.session = session
     }
 
+    private func fetchWithRetry(url: URL, retries: Int = 2) async throws -> (Data, URLResponse) {
+        var attempt = 0
+        while true {
+            do {
+                let (data, response) = try await session.data(from: url)
+                if let http = response as? HTTPURLResponse,
+                   (http.statusCode == 429 || http.statusCode >= 500),
+                   attempt < retries {
+                    attempt += 1
+                    try await Task.sleep(nanoseconds: UInt64(attempt) * 450_000_000)
+                    continue
+                }
+                return (data, response)
+            } catch {
+                if attempt < retries {
+                    attempt += 1
+                    try await Task.sleep(nanoseconds: UInt64(attempt) * 450_000_000)
+                    continue
+                }
+                throw error
+            }
+        }
+    }
+
     public func browse(
         tab: HubBrowseTab,
         tag: String? = nil,
@@ -25,7 +49,6 @@ public final class CharacterHubClient: CharacterHubFetching, Sendable {
             URLQueryItem(name: "tab", value: tab.rawValue),
             URLQueryItem(name: "sort", value: sort.rawValue),
             URLQueryItem(name: "page", value: "\(max(1, page))"),
-            URLQueryItem(name: "nsfw", value: includeNsfw ? "true" : "false"),
         ]
         if let tag, !tag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             items.append(URLQueryItem(name: "tags", value: tag))
@@ -34,7 +57,7 @@ public final class CharacterHubClient: CharacterHubFetching, Sendable {
         guard let url = components?.url else {
             throw AIProviderError.invalidURL("\(Self.baseURL)/api/browse")
         }
-        let (data, response) = try await session.data(from: url)
+        let (data, response) = try await fetchWithRetry(url: url)
         try validateHTTP(response, data: data)
         return parseBrowseResult(data, currentPage: page)
     }
@@ -50,12 +73,53 @@ public final class CharacterHubClient: CharacterHubFetching, Sendable {
             URLQueryItem(name: "q", value: query),
             URLQueryItem(name: "sort", value: sort.rawValue),
             URLQueryItem(name: "page", value: "\(max(1, page))"),
-            URLQueryItem(name: "nsfw", value: includeNsfw ? "true" : "false"),
         ]
         guard let url = components?.url else {
             throw AIProviderError.invalidURL("\(Self.baseURL)/api/search")
         }
-        let (data, response) = try await session.data(from: url)
+        let (data, response) = try await fetchWithRetry(url: url)
+        try validateHTTP(response, data: data)
+        return parseBrowseResult(data, currentPage: page)
+    }
+
+    public func searchCreators(query: String, page: Int = 1) async throws -> [SavedJanitorCreator] {
+        var components = URLComponents(string: "\(Self.baseURL)/api/creators")
+        components?.queryItems = [
+            URLQueryItem(name: "q", value: query),
+            URLQueryItem(name: "page", value: "\(max(1, page))"),
+        ]
+        guard let url = components?.url else {
+            throw AIProviderError.invalidURL("\(Self.baseURL)/api/creators")
+        }
+        let (data, response) = try await fetchWithRetry(url: url)
+        try validateHTTP(response, data: data)
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
+        let arr = (obj["creators"] as? [[String: Any]]) ?? (obj["results"] as? [[String: Any]]) ?? []
+        return arr.compactMap { item in
+            guard let id = item["id"] as? String, !id.isEmpty else { return nil }
+            let name = (item["name"] as? String) ?? id
+            return SavedJanitorCreator(
+                id: id,
+                name: name,
+                avatarURL: resolveAvatarString((item["avatar"] as? String) ?? ""),
+                isVerified: (item["isVerified"] as? Bool) ?? false
+            )
+        }
+    }
+
+    public func fetchFollowingFeed(creatorIds: [String], page: Int = 1) async throws -> HubBrowseResult {
+        guard !creatorIds.isEmpty else { return HubBrowseResult(items: [], hasMore: false, nextPage: 2) }
+        guard let url = URL(string: "\(Self.baseURL)/api/following") else {
+            throw AIProviderError.invalidURL("\(Self.baseURL)/api/following")
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "creatorIds": creatorIds,
+            "page": max(1, page),
+        ])
+        let (data, response) = try await session.data(for: request)
         try validateHTTP(response, data: data)
         return parseBrowseResult(data, currentPage: page)
     }

@@ -1247,3 +1247,148 @@ public extension View {
         }
     }
 }
+
+// MARK: - 11. AutoSaveIndicator, EmptyStateCard, GlassCard & GlassButton (Phase 5B)
+
+public struct DomChatAutoSaveIndicator: View {
+    private let label: String
+    private let isSaving: Bool
+
+    public init(label: String = "Saved", isSaving: Bool = false) {
+        self.label = label
+        self.isSaving = isSaving
+    }
+
+    public var body: some View {
+        HStack(spacing: 5) {
+            Circle()
+                .fill(isSaving ? Color(rgbHex: 0xFFC857) : Color(rgbHex: 0x34D399))
+                .frame(width: 6, height: 6)
+            Text(isSaving ? "Saving…" : label)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(isSaving ? Color(rgbHex: 0xFFC857) : Color(rgbHex: 0x34D399))
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background((isSaving ? Color(rgbHex: 0xFFC857) : Color(rgbHex: 0x34D399)).opacity(0.14), in: Capsule())
+    }
+}
+
+public struct DomChatEmptyStateCard: View {
+    private let icon: String
+    private let title: String
+    private let message: String
+    private let actionTitle: String?
+    private let action: (() -> Void)?
+
+    @Environment(\.domChatPalette) private var palette
+    @Environment(\.colorScheme) private var colorScheme
+
+    public init(
+        icon: String,
+        title: String,
+        message: String,
+        actionTitle: String? = nil,
+        action: (() -> Void)? = nil
+    ) {
+        self.icon = icon
+        self.title = title
+        self.message = message
+        self.actionTitle = actionTitle
+        self.action = action
+    }
+
+    public var body: some View {
+        let dark = colorScheme == .dark
+        VStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.title2)
+                .foregroundStyle(palette.onSurfaceVariant.opacity(0.70))
+            Text(title)
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(palette.onSurface)
+            Text(message)
+                .font(.caption)
+                .foregroundStyle(palette.onSurfaceVariant)
+                .multilineTextAlignment(.center)
+            if let actionTitle, let action {
+                Button(action: action) {
+                    Text(actionTitle)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(palette.onPrimary)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(palette.primary, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 4)
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity)
+        .background(dark ? palette.surfaceContainer : palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder, lineWidth: 0.5)
+        )
+    }
+}
+
+public struct DomChatGlassCard<Content: View>: View {
+    private let cornerRadius: CGFloat
+    private let display: DisplaySetting
+    private let content: Content
+
+    public init(
+        cornerRadius: CGFloat = DomChatTokens.cardRadius,
+        display: DisplaySetting = DisplaySetting(),
+        @ViewBuilder content: () -> Content
+    ) {
+        self.cornerRadius = cornerRadius
+        self.display = display
+        self.content = content()
+    }
+
+    public var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        content
+            .adaptiveGlassSurface(in: shape, kind: .uiChrome, display: display)
+    }
+}
+
+public struct DomChatGlassButton: View {
+    private let title: String
+    private let icon: String?
+    private let display: DisplaySetting
+    private let action: () -> Void
+
+    @Environment(\.domChatPalette) private var palette
+
+    public init(
+        _ title: String,
+        icon: String? = nil,
+        display: DisplaySetting = DisplaySetting(),
+        action: @escaping () -> Void
+    ) {
+        self.title = title
+        self.icon = icon
+        self.display = display
+        self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if let icon {
+                    Image(systemName: icon).font(.caption.weight(.bold))
+                }
+                Text(title).font(.subheadline.weight(.semibold))
+            }
+            .foregroundStyle(palette.onSurface)
+            .padding(.horizontal, 16)
+            .frame(height: 42)
+            .adaptiveGlassSurface(in: Capsule(), kind: .uiChrome, display: display, interactive: true)
+        }
+        .buttonStyle(.plain)
+    }
+}

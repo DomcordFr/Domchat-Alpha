@@ -202,20 +202,20 @@ public struct ProvidersSettingsView: View {
                 )
             }
         }
-        .alert("Delete Provider?", isPresented: Binding(
-            get: { providerPendingDelete != nil },
-            set: { if !$0 { providerPendingDelete = nil } }
-        )) {
-            Button("Cancel", role: .cancel) { providerPendingDelete = nil }
-            Button("Delete", role: .destructive) {
-                if let p = providerPendingDelete {
-                    settingsStore.providers.removeAll { $0.id == p.id }
-                    haptics.perform(.thud, enabled: display.enableUIHaptics)
-                }
-                providerPendingDelete = nil
+        .domChatDestructiveConfirm(
+            isPresented: Binding(
+                get: { providerPendingDelete != nil },
+                set: { if !$0 { providerPendingDelete = nil } }
+            ),
+            title: "Delete Provider?",
+            message: "This removes \(providerPendingDelete?.name ?? "the provider") and its configured models.",
+            confirmLabel: "Delete"
+        ) {
+            if let p = providerPendingDelete {
+                settingsStore.providers.removeAll { $0.id == p.id }
+                haptics.perform(.thud, enabled: display.enableUIHaptics)
             }
-        } message: {
-            Text("This removes \(providerPendingDelete?.name ?? "the provider") and its configured models.")
+            providerPendingDelete = nil
         }
     }
 
@@ -496,6 +496,7 @@ public struct CustomProviderSheet: View {
     @State private var baseURL: String = "https://api.openai.com/v1"
     @State private var chatPath: String = "/chat/completions"
     @State private var apiKey: String = ""
+    @State private var showApiKey: Bool = false
     @FocusState private var focusedField: String?
 
     public init(
@@ -535,10 +536,30 @@ public struct CustomProviderSheet: View {
                                 Text("API Key (Optional)")
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.white.opacity(0.65))
-                                SecureField("sk-...", text: $apiKey)
+                                HStack(spacing: 8) {
+                                    Group {
+                                        if showApiKey {
+                                            TextField("sk-...", text: $apiKey)
+                                                .autocorrectionDisabled()
+                                                .textInputAutocapitalization(.never)
+                                        } else {
+                                            SecureField("sk-...", text: $apiKey)
+                                        }
+                                    }
                                     .padding(12)
                                     .foregroundStyle(.white)
                                     .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    Button {
+                                        showApiKey.toggle()
+                                    } label: {
+                                        Image(systemName: showApiKey ? "eye.slash.fill" : "eye.fill")
+                                            .font(.subheadline)
+                                            .foregroundStyle(.white.opacity(0.75))
+                                            .frame(width: 40, height: 40)
+                                            .background(Color.white.opacity(0.08), in: Circle())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
                             }
                         }
                         .padding(14)
@@ -626,6 +647,7 @@ private struct ProviderDetailSheet: View {
 
     @State private var activeTab: ProviderDetailTab = .settings
     @State private var apiKeyInput: String = ""
+    @State private var showPrimaryKey: Bool = false
     @State private var modelSearchQuery: String = ""
     @State private var isTestingConnection = false
     @State private var connectionResultMessage: String? = nil
@@ -851,10 +873,28 @@ private struct ProviderDetailSheet: View {
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.white.opacity(0.65))
                             HStack(spacing: 8) {
-                                SecureField("sk-...", text: $apiKeyInput)
-                                    .padding(10)
-                                    .foregroundStyle(.white)
-                                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                Group {
+                                    if showPrimaryKey {
+                                        TextField("sk-...", text: $apiKeyInput)
+                                            .autocorrectionDisabled()
+                                            .textInputAutocapitalization(.never)
+                                    } else {
+                                        SecureField("sk-...", text: $apiKeyInput)
+                                    }
+                                }
+                                .padding(10)
+                                .foregroundStyle(.white)
+                                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                Button {
+                                    showPrimaryKey.toggle()
+                                } label: {
+                                    Image(systemName: showPrimaryKey ? "eye.slash.fill" : "eye.fill")
+                                        .font(.caption)
+                                        .foregroundStyle(.white.opacity(0.75))
+                                        .frame(width: 34, height: 34)
+                                        .background(Color.white.opacity(0.08), in: Circle())
+                                }
+                                .buttonStyle(.plain)
                                 Button("Save") {
                                     DomChatKeyboard.dismiss()
                                     savePrimaryKey()
@@ -1481,14 +1521,37 @@ private struct EditModelSheet: View {
                             DomChatSettingItem(title: "Backend Helper Model", subtitle: "Optimize for background tasks", showDivider: true) {
                                 DomChatGlassSwitch(isOn: $model.isBackendModel)
                             }
-                            DomChatSettingItem(
-                                title: "Context Window",
-                                subtitle: "\(model.contextWindowTokens / 1000)k tokens",
-                                showDivider: false
-                            ) {
-                                Stepper("", value: $model.contextWindowTokens, in: 4096...2_000_000, step: 4096)
-                                    .labelsHidden()
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text("Context Window (tokens)")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.white)
+                                    Spacer()
+                                    TextField("128000", value: $model.contextWindowTokens, format: .number)
+                                        .keyboardType(.numberPad)
+                                        .multilineTextAlignment(.trailing)
+                                        .font(.subheadline.monospacedDigit())
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .frame(width: 112)
+                                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                                }
+                                HStack(spacing: 6) {
+                                    ForEach([("32k", 32_768), ("128k", 131_072), ("200k", 204_800), ("1M", 1_000_000)], id: \.0) { label, tokens in
+                                        let active = model.contextWindowTokens == tokens
+                                        Button(label) { model.contextWindowTokens = tokens }
+                                            .font(.caption2.weight(.bold))
+                                            .foregroundStyle(active ? .black : .white.opacity(0.85))
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 5)
+                                            .background(active ? Color.white : Color.white.opacity(0.08), in: Capsule())
+                                            .buttonStyle(.plain)
+                                    }
+                                    Spacer()
+                                }
                             }
+                            .padding(14)
                         }
 
                         Button {
@@ -2085,16 +2148,30 @@ public struct DefaultModelsSettingsView: View {
             showDivider: showDivider,
             action: { pickerRole = role }
         ) {
-            Button {
-                configModalRole = role
-            } label: {
-                Image(systemName: hasPromptSettings ? "gearshape.fill" : "slider.horizontal.3")
-                    .font(.system(size: 14))
-                    .foregroundStyle(.white.opacity(0.75))
-                    .frame(width: 32, height: 32)
-                    .background(Color.white.opacity(0.08), in: Circle())
+            HStack(spacing: 6) {
+                if id != nil && role != .chat {
+                    Button {
+                        clear(role)
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.65))
+                            .frame(width: 28, height: 28)
+                            .background(Color.white.opacity(0.08), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                Button {
+                    configModalRole = role
+                } label: {
+                    Image(systemName: hasPromptSettings ? "gearshape.fill" : "slider.horizontal.3")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.white.opacity(0.75))
+                        .frame(width: 32, height: 32)
+                        .background(Color.white.opacity(0.08), in: Circle())
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
     }
 
@@ -2129,6 +2206,19 @@ public struct DefaultModelsSettingsView: View {
         case .image: settingsStore.imageGenerationModelId = modelId
         case .ocr: settingsStore.ocrModelId = modelId
         case .embedding: settingsStore.embeddingModelId = modelId
+        }
+    }
+
+    private func clear(_ role: DefaultModelRole) {
+        switch role {
+        case .chat: break
+        case .title: settingsStore.titleModelId = nil
+        case .summarizer: settingsStore.summarizerModelId = nil
+        case .subagent: settingsStore.subagentModelId = nil
+        case .suggestion: settingsStore.suggestionModelId = nil
+        case .image: settingsStore.imageGenerationModelId = nil
+        case .ocr: settingsStore.ocrModelId = nil
+        case .embedding: settingsStore.embeddingModelId = nil
         }
     }
 }

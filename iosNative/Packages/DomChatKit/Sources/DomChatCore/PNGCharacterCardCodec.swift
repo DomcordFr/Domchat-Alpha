@@ -61,7 +61,10 @@ public final class PNGCharacterCardCodec: CharacterCardCodecProtocol, Sendable {
                 "first_mes": assistant.firstMessage,
                 "mes_example": assistant.exampleDialogue ?? "",
                 "system_prompt": assistant.systemPrompt,
+                "post_history_instructions": "",
                 "alternate_greetings": assistant.alternateGreetings,
+                "tags": assistant.tags,
+                "character_version": assistant.characterVersion ?? "1.0",
                 "creator": assistant.creator ?? "",
                 "creator_notes": assistant.creatorNotes ?? "",
             ] as [String: Any],
@@ -127,19 +130,34 @@ public final class PNGCharacterCardCodec: CharacterCardCodecProtocol, Sendable {
         let firstMes = firstString(dataObj, rootDict, keys: ["first_mes", "first_message", "char_greeting", "greeting"]) ?? ""
         let creator = firstString(dataObj, rootDict, keys: ["creator", "author"])
         let creatorNotes = firstString(dataObj, rootDict, keys: ["creator_notes", "creator_comment"])
-        let altGreetings = (dataObj["alternate_greetings"] as? [String])
-            ?? (rootDict["alternate_greetings"] as? [String])
-            ?? []
+        let characterVersion = firstString(dataObj, rootDict, keys: ["character_version", "version"])
+        let postHistory = firstString(dataObj, rootDict, keys: ["post_history_instructions"]) ?? ""
+        let tags: [String] = (dataObj["tags"] as? [String]) ?? (rootDict["tags"] as? [String]) ?? []
+        let altGreetings: [String] = {
+            if let strs = (dataObj["alternate_greetings"] as? [String]) ?? (rootDict["alternate_greetings"] as? [String]) {
+                return strs
+            }
+            if let objs = (dataObj["alternate_greetings"] as? [[String: Any]]) ?? (rootDict["alternate_greetings"] as? [[String: Any]]) {
+                return objs.compactMap { ($0["content"] as? String) ?? ($0["text"] as? String) ?? ($0["message"] as? String) }
+            }
+            return []
+        }()
 
         let combinedSystemPrompt: String = {
+            var base: String
             if !sys.isEmpty && !personality.isEmpty && !sys.contains(personality) {
-                return "\(sys)\n\n\(personality)"
+                base = "\(sys)\n\n\(personality)"
+            } else if !sys.isEmpty {
+                base = sys
+            } else if !personality.isEmpty && !description.isEmpty && !personality.contains(description) {
+                base = "\(description)\n\n\(personality)"
+            } else {
+                base = !personality.isEmpty ? personality : description
             }
-            if !sys.isEmpty { return sys }
-            if !personality.isEmpty && !description.isEmpty && !personality.contains(description) {
-                return "\(description)\n\n\(personality)"
+            if !postHistory.isEmpty && !base.contains(postHistory) {
+                base += "\n\n\(postHistory)"
             }
-            return !personality.isEmpty ? personality : description
+            return base
         }()
 
         var embeddedLorebook: Lorebook? = nil
@@ -164,7 +182,9 @@ public final class PNGCharacterCardCodec: CharacterCardCodecProtocol, Sendable {
             exampleDialogue: examples.isEmpty ? nil : examples,
             creatorNotes: creatorNotes ?? (description.isEmpty ? nil : description),
             creator: creator,
-            enabledLorebookIds: embeddedLorebook.map { [$0.id] } ?? []
+            characterVersion: characterVersion,
+            tags: tags.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty },
+            enabledLorebookIds: embeddedLorebook.map { Set([$0.id]) } ?? []
         )
 
         return ParsedCharacterCard(

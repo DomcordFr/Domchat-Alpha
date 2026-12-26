@@ -38,13 +38,22 @@ public struct AddToChatSheet: View {
     private let onAction: (AddToChatAction) -> Void
     private let onClose: () -> Void
 
+    @Environment(\.domChatPalette) private var palette
+    @Environment(\.colorScheme) private var colorScheme
     @State private var selectedTab: AddToChatTab = .media
+
+    private let activeLorebookCount: Int
+    private let activeAuthorNoteDepth: Int?
+    private let activeTemperature: Double?
 
     public init(
         assistant: AssistantProfile,
         hasLorebooks: Bool,
         supportsReasoning: Bool,
         activeModelName: String,
+        activeLorebookCount: Int = 0,
+        activeAuthorNoteDepth: Int? = nil,
+        activeTemperature: Double? = nil,
         onAction: @escaping (AddToChatAction) -> Void,
         onClose: @escaping () -> Void
     ) {
@@ -52,6 +61,9 @@ public struct AddToChatSheet: View {
         self.hasLorebooks = hasLorebooks
         self.supportsReasoning = supportsReasoning
         self.activeModelName = activeModelName
+        self.activeLorebookCount = activeLorebookCount
+        self.activeAuthorNoteDepth = activeAuthorNoteDepth
+        self.activeTemperature = activeTemperature
         self.onAction = onAction
         self.onClose = onClose
     }
@@ -68,21 +80,25 @@ public struct AddToChatSheet: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
 
-            ScrollView {
-                VStack(spacing: 10) {
-                    switch selectedTab {
-                    case .media:
+            TabView(selection: $selectedTab) {
+                ScrollView {
+                    VStack(spacing: 10) {
                         actionRow("Photos", subtitle: "Attach images from your library", icon: "photo.on.rectangle", tint: .cyan) {
                             onAction(.pickPhotos)
                         }
                         actionRow("Files", subtitle: "Attach text, PDF, or JSON documents", icon: "doc.fill", tint: .orange) {
                             onAction(.pickFiles)
                         }
-                        actionRow("Camera", subtitle: "Take a photo right now", icon: "camera.fill", tint: .white) {
+                        actionRow("Camera", subtitle: "Take a photo right now", icon: "camera.fill", tint: palette.onSurface) {
                             onAction(.pickCamera)
                         }
+                    }
+                    .padding(16)
+                }
+                .tag(AddToChatTab.media)
 
-                    case .roleplay:
+                ScrollView {
+                    VStack(spacing: 10) {
                         if let notes = assistant.creatorNotes, !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             actionRow("Creator Notes", subtitle: "Inspect card bio & creator guidance", icon: "doc.plaintext.fill", tint: .mint) {
                                 onAction(.creatorNotes)
@@ -91,11 +107,21 @@ public struct AddToChatSheet: View {
                         actionRow("Prompt Presets", subtitle: "Switch SillyTavern presets & toggle blocks", icon: "slider.horizontal.3", tint: .purple) {
                             onAction(.promptPresets)
                         }
-                        actionRow("Author's Note", subtitle: "Inject directive at configurable chat depth", icon: "pin.fill", tint: .yellow) {
+                        actionRow(
+                            "Author's Note",
+                            subtitle: activeAuthorNoteDepth.map { "Active at depth \($0)" } ?? "Inject directive at configurable chat depth",
+                            icon: "pin.fill",
+                            tint: .yellow
+                        ) {
                             onAction(.authorsNote)
                         }
                         if hasLorebooks {
-                            actionRow("Lorebooks", subtitle: "Toggle World Info books for this chat", icon: "book.closed.fill", tint: .green) {
+                            actionRow(
+                                "Lorebooks",
+                                subtitle: activeLorebookCount > 0 ? "\(activeLorebookCount) active for this chat" : "Toggle World Info books for this chat",
+                                icon: "book.closed.fill",
+                                tint: .green
+                            ) {
                                 onAction(.lorebooks)
                             }
                         }
@@ -105,9 +131,14 @@ public struct AddToChatSheet: View {
                         actionRow("Text Styling", subtitle: "Custom *action*, \"dialogue\" & markdown colors", icon: "paintbrush.pointed.fill", tint: .pink) {
                             onAction(.textStyling)
                         }
+                    }
+                    .padding(16)
+                }
+                .tag(AddToChatTab.roleplay)
 
-                    case .models:
-                        actionRow("Select Model", subtitle: activeModelName, icon: "cpu", tint: .white) {
+                ScrollView {
+                    VStack(spacing: 10) {
+                        actionRow("Select Model", subtitle: activeModelName, icon: "cpu", tint: palette.onSurface) {
                             onAction(.selectModel)
                         }
                         actionRow("Context & Token Budget", subtitle: "Allocate window, history & compaction", icon: "gauge.with.needle.fill", tint: .orange) {
@@ -118,25 +149,32 @@ public struct AddToChatSheet: View {
                                 onAction(.reasoning)
                             }
                         }
-                        actionRow("Samplers & Generation", subtitle: "Temperature, Top-P, Top-K, Min-P & penalties", icon: "dial.medium.fill", tint: .cyan) {
+                        actionRow(
+                            "Samplers & Generation",
+                            subtitle: activeTemperature.map { String(format: "Temp %.2f · Top-P, Top-K & Min-P", $0) } ?? "Temperature, Top-P, Top-K, Min-P & penalties",
+                            icon: "dial.medium.fill",
+                            tint: .cyan
+                        ) {
                             onAction(.samplers)
                         }
                         actionRow("Streaming Animation", subtitle: "Smooth fade duration & fluid stream", icon: "sparkles", tint: .mint) {
                             onAction(.streamingAnimation)
                         }
                     }
+                    .padding(16)
                 }
-                .padding(16)
+                .tag(AddToChatTab.models)
             }
-            .frame(height: selectedTab == .media ? 232 : 400)
-            .domChatFadeEdges(topHeight: 16, bottomHeight: 36)
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .frame(height: selectedTab == .media ? 236 : 408)
             .animation(.spring(response: 0.34, dampingFraction: 0.84), value: selectedTab)
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(palette.background.ignoresSafeArea())
     }
 
     private func actionRow(_ title: String, subtitle: String, icon: String, tint: Color, action: @escaping () -> Void) -> some View {
-        Button {
+        let dark = colorScheme == .dark
+        return Button {
             DomChatKeyboard.dismiss()
             onClose()
             action()
@@ -148,15 +186,15 @@ public struct AddToChatSheet: View {
                     .frame(width: 34, height: 34)
                     .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                    Text(subtitle).font(.caption).foregroundStyle(.white.opacity(0.58)).lineLimit(1)
+                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(palette.onSurface)
+                    Text(subtitle).font(.caption).foregroundStyle(palette.onSurfaceVariant).lineLimit(1)
                 }
                 Spacer()
-                Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.38))
+                Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(palette.onSurfaceVariant.opacity(0.6))
             }
             .padding(12)
-            .background(Color.black, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+            .background(dark ? palette.surfaceContainer : palette.surface, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder, lineWidth: 0.5))
         }
         .buttonStyle(.plain)
     }
@@ -298,6 +336,18 @@ public struct ContextUsagePopupSheet: View {
 
             // Details Card
             VStack(spacing: 8) {
+                HStack {
+                    Text("Confidence")
+                        .font(.caption)
+                        .foregroundStyle(palette.onSurfaceVariant)
+                    Spacer()
+                    let isCounted = breakdown.lastObservedPromptTokens != nil
+                    Text(isCounted ? "Provider counted" : "Estimated")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(isCounted ? Color(rgbHex: 0x34D399) : Color(rgbHex: 0xF59E0B))
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background((isCounted ? Color(rgbHex: 0x34D399) : Color(rgbHex: 0xF59E0B)).opacity(0.16), in: Capsule())
+                }
                 detailRow("Active Model", modelName)
                 detailRow("Total Window", "\(breakdown.totalCapacityTokens.formatted()) tok")
                 detailRow("Available Input", "\(max(0, breakdown.totalCapacityTokens - breakdown.reservedResponseTokens - breakdown.usedInputTokens).formatted()) tok")
@@ -1143,6 +1193,8 @@ public struct ReasoningPickerSheet: View {
 public struct CharacterNotesBottomSheet: View {
     let assistant: AssistantProfile
     let onClose: () -> Void
+    @Environment(\.domChatPalette) private var palette
+    @State private var htmlHeight: CGFloat = 160
 
     public init(assistant: AssistantProfile, onClose: @escaping () -> Void) {
         self.assistant = assistant
@@ -1150,46 +1202,42 @@ public struct CharacterNotesBottomSheet: View {
     }
 
     public var body: some View {
+        let notes = (assistant.creatorNotes ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let creatorLabel = (assistant.creator?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? "Community"
+        let versionLabel = (assistant.characterVersion?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? "1.0"
         VStack(spacing: 0) {
-            DomChatSheetDragHandle()
-            HStack(spacing: 10) {
-                Image(systemName: "doc.plaintext.fill")
-                    .font(.system(size: 20))
-                    .foregroundStyle(.white)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(assistant.effectiveDisplayName)
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(.white)
-                    Text("By \(assistant.creator ?? "Unknown") · v\(assistant.characterVersion ?? "1.0")")
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.60))
-                }
-                Spacer()
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 30, height: 30)
-                        .background(Color.white.opacity(0.08), in: Circle())
-                }
-            }
-            .padding(.horizontal, 24)
-            .padding(.bottom, 12)
-
-            Rectangle().fill(Color.white.opacity(0.12)).frame(height: 0.5)
+            DomChatSheetHeader(
+                title: assistant.effectiveDisplayName,
+                subtitle: "By \(creatorLabel) · v\(versionLabel)",
+                onClose: onClose
+            )
 
             ScrollView {
-                Text(assistant.creatorNotes ?? "")
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.90))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(24)
-                    .textSelection(.enabled)
+                if notes.isEmpty {
+                    DomChatEmptyStateCard(
+                        icon: "doc.plaintext",
+                        title: "No Creator Notes",
+                        message: "This character card does not include creator guidance or bio notes."
+                    )
+                    .padding(20)
+                } else if HtmlBlockDetector.containsRenderableHtml(notes) {
+                    HtmlCardWebView(
+                        htmlContent: notes,
+                        isDark: palette.isDark,
+                        measuredHeight: $htmlHeight
+                    )
+                    .frame(height: htmlHeight)
+                    .padding(18)
+                } else {
+                    RoleplayRichTextView(text: notes, display: DisplaySetting(), palette: palette)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(20)
+                }
             }
             .frame(maxHeight: 520)
             .domChatFadeEdges(topHeight: 16, bottomHeight: 40)
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(palette.background.ignoresSafeArea())
     }
 }
 
@@ -1364,33 +1412,74 @@ public struct ZoomableImageSheet: View {
     let path: String
     @Environment(\.dismiss) private var dismiss
     @State private var scale: CGFloat = 1.0
+    @State private var lastScale: CGFloat = 1.0
+    @State private var offset: CGSize = .zero
+    @State private var lastOffset: CGSize = .zero
 
     public init(path: String) {
         self.path = path
     }
 
     public var body: some View {
-        ZStack(alignment: .topLeading) {
+        ZStack(alignment: .topTrailing) {
             Color.black.ignoresSafeArea()
             DomChatLocalImageView(pathOrURL: path, maxPixelDimension: 1800, contentMode: .fit)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .scaleEffect(scale)
+                .offset(offset)
                 .gesture(
-                    MagnificationGesture()
-                        .onChanged { val in scale = max(1, min(4, val)) }
+                    SimultaneousGesture(
+                        MagnificationGesture()
+                            .onChanged { val in scale = max(1, min(5, lastScale * val)) }
+                            .onEnded { _ in
+                                lastScale = scale
+                                if scale <= 1.05 { offset = .zero; lastOffset = .zero }
+                            },
+                        DragGesture()
+                            .onChanged { val in
+                                guard scale > 1.05 else { return }
+                                offset = CGSize(width: lastOffset.width + val.translation.width, height: lastOffset.height + val.translation.height)
+                            }
+                            .onEnded { _ in lastOffset = offset }
+                    )
                 )
                 .onTapGesture(count: 2) {
-                    withAnimation { scale = scale > 1.2 ? 1.0 : 2.0 }
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
+                        if scale > 1.2 {
+                            scale = 1.0; lastScale = 1.0; offset = .zero; lastOffset = .zero
+                        } else {
+                            scale = 2.2; lastScale = 2.2
+                        }
+                    }
                 }
 
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 36, height: 36)
-                    .background(Color.black.opacity(0.75), in: Circle())
+            HStack(spacing: 10) {
+                if !path.hasPrefix("http"), let ui = UIImage(contentsOfFile: path) {
+                    Button {
+                        UIImageWriteToSavedPhotosAlbum(ui, nil, nil, nil)
+                        DomChatToastCenter.shared.show("Saved image to Photos", style: .success)
+                    } label: {
+                        Image(systemName: "arrow.down.to.line")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 44, height: 44)
+                            .background(Color.black.opacity(0.65), in: Circle())
+                            .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.6))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 48, height: 48)
+                        .background(Color.black.opacity(0.65), in: Circle())
+                        .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.6))
+                }
+                .buttonStyle(.plain)
             }
             .padding(18)
         }
@@ -1401,6 +1490,10 @@ public struct ChatExportSheet: View {
     let conversation: Conversation
     let chatService: any ChatServiceProtocol
     @State private var format: ChatExportFormat = .markdown
+    @State private var includeReasoning = true
+    @State private var includeToolCalls = false
+    @State private var includeTroubleshooting = false
+    @Environment(\.domChatPalette) private var palette
     @Environment(\.dismiss) private var dismiss
 
     public init(conversation: Conversation, chatService: any ChatServiceProtocol) {
@@ -1408,23 +1501,96 @@ public struct ChatExportSheet: View {
         self.chatService = chatService
     }
 
+    private var exportPayload: String {
+        var base = chatService.exportConversation(conversation, format: format)
+        if format != .json && includeTroubleshooting {
+            let meta = "\n\n---\nMessages: \(conversation.messageNodes.count) · Fork: \(conversation.isFork)"
+            base += meta
+        }
+        return base
+    }
+
     public var body: some View {
         VStack(spacing: 0) {
             DomChatSheetHeader(title: "Export Chat", subtitle: conversation.title.isEmpty ? "Conversation" : conversation.title, onClose: { dismiss() })
-            VStack(spacing: 14) {
-                DomChatSegmentedTabs(tabs: ChatExportFormat.allCases, selection: $format, label: { $0.displayName })
-                let payload = chatService.exportConversation(conversation, format: format)
-                ShareLink(item: payload, preview: SharePreview("domchat_export.\(format == .json ? "json" : (format == .markdown ? "md" : "txt"))")) {
-                    Label("Share Exported Chat", systemImage: "square.and.arrow.up")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity).frame(height: 46)
-                        .background(Color.white, in: Capsule())
+            ScrollView {
+                VStack(spacing: 14) {
+                    DomChatSegmentedTabs(tabs: ChatExportFormat.allCases, selection: $format, label: { $0.displayName })
+
+                    DomChatSettingsGroup(title: "Export Options") {
+                        DomChatSettingItem(title: "Include reasoning", subtitle: "Keep thinking blocks in output") {
+                            DomChatGlassSwitch(isOn: $includeReasoning)
+                        }
+                        DomChatSettingItem(title: "Include tool calls", subtitle: "Include call arguments & results") {
+                            DomChatGlassSwitch(isOn: $includeToolCalls)
+                        }
+                        DomChatSettingItem(title: "Troubleshooting details", subtitle: "Append counts & metadata", showDivider: false) {
+                            DomChatGlassSwitch(isOn: $includeTroubleshooting)
+                        }
+                    }
+
+                    HStack(spacing: 10) {
+                        Button {
+                            UIPasteboard.general.string = exportPayload
+                            DomChatToastCenter.shared.show("Copied export to clipboard", style: .success)
+                        } label: {
+                            Label("Copy", systemImage: "doc.on.doc")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(palette.onSurface)
+                                .frame(maxWidth: .infinity).frame(height: 46)
+                                .background(palette.surfaceContainerHigh, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+
+                        ShareLink(item: exportPayload, preview: SharePreview("domchat_export.\(format == .json ? "json" : (format == .markdown ? "md" : "txt"))")) {
+                            Label("Share", systemImage: "square.and.arrow.up")
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(palette.onPrimary)
+                                .frame(maxWidth: .infinity).frame(height: 46)
+                                .background(palette.primary, in: Capsule())
+                        }
+                    }
                 }
-                Spacer()
+                .padding(16)
             }
-            .padding(16)
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(palette.background.ignoresSafeArea())
+    }
+}
+
+public struct ChatInfoBottomSheet: View {
+    let conversation: Conversation
+    let assistant: AssistantProfile
+    let modelName: String
+    let onClose: () -> Void
+    @Environment(\.domChatPalette) private var palette
+
+    public init(conversation: Conversation, assistant: AssistantProfile, modelName: String, onClose: @escaping () -> Void) {
+        self.conversation = conversation
+        self.assistant = assistant
+        self.modelName = modelName
+        self.onClose = onClose
+    }
+
+    public var body: some View {
+        let messages = conversation.currentMessages
+        let wordCount = messages.reduce(0) { $0 + $1.plainText.split(whereSeparator: \.isWhitespace).count }
+        let charCount = messages.reduce(0) { $0 + $1.plainText.count }
+        VStack(spacing: 0) {
+            DomChatSheetHeader(title: "Chat Info", subtitle: conversation.title.isEmpty ? assistant.effectiveDisplayName : conversation.title, onClose: onClose)
+            ScrollView {
+                DomChatSettingsGroup(title: "Overview") {
+                    DomChatSettingItem(title: "Character", subtitle: assistant.effectiveDisplayName)
+                    DomChatSettingItem(title: "Model", subtitle: modelName)
+                    DomChatSettingItem(title: "Messages", subtitle: "\(messages.count) visible · \(conversation.messageNodes.count) turns")
+                    DomChatSettingItem(title: "Volume", subtitle: "\(wordCount.formatted()) words · \(charCount.formatted()) chars")
+                    DomChatSettingItem(title: "Branch", subtitle: conversation.isFork ? "Forked branch" : "Primary thread")
+                    DomChatSettingItem(title: "Created", subtitle: conversation.createdAt.formatted(date: .abbreviated, time: .shortened))
+                    DomChatSettingItem(title: "Updated", subtitle: conversation.updatedAt.formatted(date: .abbreviated, time: .shortened), showDivider: false)
+                }
+                .padding(16)
+            }
+        }
+        .background(palette.background.ignoresSafeArea())
     }
 }

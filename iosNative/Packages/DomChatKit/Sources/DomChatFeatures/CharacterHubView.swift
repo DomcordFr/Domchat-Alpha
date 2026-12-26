@@ -26,6 +26,7 @@ public struct CharacterHubView: View {
     private let haptics: any HapticPerforming
     private let onImportedAndStartChat: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var topTab: JanitorHubTopTab = .bots
     @State private var selectedTab: HubBrowseTab = .popular
     @State private var sortOption: HubSortOption = .popular
@@ -33,6 +34,11 @@ public struct CharacterHubView: View {
     @State private var selectedTag: String = ""
     @State private var searchQuery: String = ""
     @State private var creatorsSubTab: JanitorCreatorsSubTab = .browse
+    @State private var creatorSearchQuery: String = ""
+    @State private var searchedCreators: [SavedJanitorCreator] = []
+    @State private var isSearchingCreators: Bool = false
+    @State private var followingBots: [HubCharacter] = []
+    @State private var isLoadingFollowing: Bool = false
 
     @State private var characters: [HubCharacter] = []
     @State private var page: Int = 1
@@ -287,10 +293,17 @@ public struct CharacterHubView: View {
         }
     }
 
+    private func compactStat(_ n: Int) -> String {
+        if n >= 1_000_000 { return String(format: "%.1fM", Double(n) / 1_000_000.0) }
+        if n >= 1_000 { return String(format: "%.1fK", Double(n) / 1_000.0) }
+        return "\(n)"
+    }
+
     private func janitorPortraitCard(_ char: HubCharacter) -> some View {
-        Color.white.opacity(0.06)
+        let cardBg = colorScheme == .dark ? Color.black : Color(rgbHex: 0xF2F2F7)
+        return cardBg
             .aspectRatio(0.68, contentMode: .fit)
-            .overlay {
+            .overlay(alignment: .top) {
                 if let avatarURL = char.avatarURL, !avatarURL.isEmpty {
                     DomChatLocalImageView(pathOrURL: avatarURL, maxPixelDimension: 520, contentMode: .fill)
                 }
@@ -298,7 +311,8 @@ public struct CharacterHubView: View {
             .overlay(alignment: .bottom) {
                 LinearGradient(
                     stops: [
-                        .init(color: .clear, location: 0.42),
+                        .init(color: .clear, location: 0.50),
+                        .init(color: .black.opacity(0.55), location: 0.72),
                         .init(color: .black.opacity(0.92), location: 1.0),
                     ],
                     startPoint: .top,
@@ -308,46 +322,77 @@ public struct CharacterHubView: View {
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(char.name)
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.system(size: 13.5, weight: .bold))
+                        .lineSpacing(3)
                         .foregroundStyle(.white)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .truncationMode(.tail)
 
-                    HStack(spacing: 4) {
-                        if char.chatCount > 0 {
-                            Text("\(char.chatCount) chats")
-                                .font(.caption2)
-                                .foregroundStyle(.white.opacity(0.75))
+                    HStack(spacing: 8) {
+                        if char.chatCount > 0 || char.messageCount > 0 {
+                            if char.chatCount > 0 {
+                                HStack(spacing: 3) {
+                                    Image(systemName: "bubble.left")
+                                        .font(.system(size: 10, weight: .medium))
+                                    Text(compactStat(char.chatCount))
+                                        .font(.system(size: 10, weight: .medium).monospacedDigit())
+                                }
+                                .foregroundStyle(.white.opacity(0.82))
+                            }
+                            if char.messageCount > 0 {
+                                HStack(spacing: 3) {
+                                    Image(systemName: "bubble.left.and.bubble.right")
+                                        .font(.system(size: 10, weight: .medium))
+                                    Text(compactStat(char.messageCount))
+                                        .font(.system(size: 10, weight: .medium).monospacedDigit())
+                                }
+                                .foregroundStyle(.white.opacity(0.82))
+                            }
                         } else {
-                            Text(char.creator.isEmpty ? "@community" : "@\(char.creator)")
-                                .font(.caption2)
-                                .foregroundStyle(.white.opacity(0.75))
-                                .lineLimit(1)
-                        }
-                        if char.creatorVerified {
-                            Image(systemName: "checkmark.seal.fill")
-                                .font(.system(size: 10))
-                                .foregroundStyle(Color(rgbHex: 0x60A5FA))
+                            HStack(spacing: 3) {
+                                Text(char.creator.isEmpty ? "@community" : "@\(char.creator)")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.78))
+                                    .lineLimit(1)
+                                if char.creatorVerified {
+                                    Image(systemName: "checkmark.seal.fill")
+                                        .font(.system(size: 9.5))
+                                        .foregroundStyle(Color(rgbHex: 0x60A5FA))
+                                }
+                            }
                         }
                     }
 
                     if !char.tags.isEmpty {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 4) {
-                                ForEach(char.tags.prefix(3), id: \.self) { t in
-                                    Text(t)
-                                        .font(.system(size: 9.5, weight: .medium))
-                                        .foregroundStyle(.white.opacity(0.85))
+                                ForEach(char.tags, id: \.self) { t in
+                                    Text(t.replacingOccurrences(of: "_", with: " "))
+                                        .font(.system(size: 9, weight: .medium))
+                                        .foregroundStyle(.white.opacity(0.92))
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 2)
-                                        .background(Color.white.opacity(0.16), in: Capsule())
+                                        .background(Color.black, in: Capsule())
+                                        .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                                 }
                             }
                         }
-                        .domChatHorizontalFadeEdges(width: 24)
+                        .domChatHorizontalFadeEdges(width: 28)
                         .allowsHitTesting(false)
                     }
                 }
                 .padding(10)
+            }
+            .overlay(alignment: .topTrailing) {
+                if char.isNsfw {
+                    Text("NSFW")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2.5)
+                        .background(Color(rgbHex: 0xE53935).opacity(0.88), in: Capsule())
+                        .padding(8)
+                }
             }
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(
@@ -363,12 +408,22 @@ public struct CharacterHubView: View {
             DomChatSegmentedTabs(tabs: JanitorCreatorsSubTab.allCases, selection: $creatorsSubTab, height: 38, label: { $0.rawValue })
                 .padding(.horizontal, 16)
 
-            let list = creatorsSubTab == .browse ? discoveredCreators : display.blockedJanitorCreators
-            DomChatSettingsGroup(title: creatorsSubTab == .browse ? "Active Creators (\(list.count))" : "Blocked Creators (\(list.count))") {
+            if creatorsSubTab == .browse {
+                DomChatSearchBar(text: $creatorSearchQuery, placeholder: "Search creators...") {
+                    Task { await runCreatorSearch() }
+                }
+                .padding(.horizontal, 16)
+            }
+
+            let list: [SavedJanitorCreator] = {
+                if creatorsSubTab == .blocked { return display.blockedJanitorCreators }
+                return creatorSearchQuery.trimmingCharacters(in: .whitespaces).isEmpty ? discoveredCreators : searchedCreators
+            }()
+            DomChatSettingsGroup(title: creatorsSubTab == .browse ? (isSearchingCreators ? "Searching Creators..." : "Active Creators (\(list.count))") : "Blocked Creators (\(list.count))") {
                 if list.isEmpty {
                     DomChatSettingItem(
                         icon: "person.crop.circle",
-                        title: creatorsSubTab == .browse ? "Browse Bots tab first to discover creators" : "No blocked creators",
+                        title: creatorsSubTab == .browse ? "Search or browse Bots to discover creators" : "No blocked creators",
                         showDivider: false
                     )
                 } else {
@@ -412,41 +467,95 @@ public struct CharacterHubView: View {
     }
 
     private var followingContent: some View {
-        DomChatSettingsGroup(title: "Followed Creators (\(display.followedJanitorCreators.count))") {
-            if display.followedJanitorCreators.isEmpty {
-                DomChatSettingItem(
-                    icon: "heart.circle",
-                    title: "Not following any creators yet",
-                    subtitle: "Tap a creator name on any character card to follow them.",
-                    showDivider: false
-                )
-            } else {
-                ForEach(Array(display.followedJanitorCreators.enumerated()), id: \.element.id) { idx, creator in
+        VStack(spacing: 12) {
+            DomChatSettingsGroup(title: "Followed Creators (\(display.followedJanitorCreators.count))") {
+                if display.followedJanitorCreators.isEmpty {
                     DomChatSettingItem(
-                        title: "@\(creator.name)",
-                        subtitle: creator.isVerified ? "Verified" : "Following",
-                        showDivider: idx < display.followedJanitorCreators.count - 1,
-                        action: {
-                            Task {
-                                if let p = try? await hubClient.fetchCreatorProfile(creatorId: creator.id, sort: .latest, page: 1) {
-                                    creatorProfileToShow = p
+                        icon: "heart.circle",
+                        title: "Not following any creators yet",
+                        subtitle: "Tap a creator name on any character card to follow them.",
+                        showDivider: false
+                    )
+                } else {
+                    ForEach(Array(display.followedJanitorCreators.enumerated()), id: \.element.id) { idx, creator in
+                        DomChatSettingItem(
+                            title: "@\(creator.name)",
+                            subtitle: creator.isVerified ? "Verified" : "Following",
+                            showDivider: idx < display.followedJanitorCreators.count - 1,
+                            action: {
+                                Task {
+                                    if let p = try? await hubClient.fetchCreatorProfile(creatorId: creator.id, sort: .latest, page: 1) {
+                                        creatorProfileToShow = p
+                                    }
                                 }
                             }
-                        }
-                    ) {
-                        Button("Unfollow") {
-                            settingsStore.updateDisplaySetting { d in
-                                d.followedJanitorCreators.removeAll { $0.id == creator.id }
+                        ) {
+                            Button("Unfollow") {
+                                settingsStore.updateDisplaySetting { d in
+                                    d.followedJanitorCreators.removeAll { $0.id == creator.id }
+                                }
                             }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.75))
+                            .buttonStyle(.bordered)
                         }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.75))
-                        .buttonStyle(.bordered)
                     }
                 }
             }
+            .padding(.horizontal, 16)
+
+            if !display.followedJanitorCreators.isEmpty {
+                HStack {
+                    Text(isLoadingFollowing ? "Loading Feed..." : "Recent From Following")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.white)
+                    Spacer()
+                    Button("Refresh") { Task { await loadFollowingFeed() } }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.75))
+                }
+                .padding(.horizontal, 16)
+                .task {
+                    if followingBots.isEmpty { await loadFollowingFeed() }
+                }
+
+                if !followingBots.isEmpty {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                        ForEach(followingBots) { char in
+                            Button {
+                                DomChatKeyboard.dismiss()
+                                selectedDetail = char
+                                Task { await inspectCreatorState(char) }
+                            } label: {
+                                janitorPortraitCard(char)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+            }
         }
-        .padding(.horizontal, 16)
+    }
+
+    private func runCreatorSearch() async {
+        let q = creatorSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { searchedCreators = []; return }
+        isSearchingCreators = true
+        defer { isSearchingCreators = false }
+        if let results = try? await hubClient.searchCreators(query: q, page: 1) {
+            searchedCreators = results
+        }
+    }
+
+    private func loadFollowingFeed() async {
+        let ids = display.followedJanitorCreators.map(\.id)
+        guard !ids.isEmpty else { followingBots = []; return }
+        isLoadingFollowing = true
+        defer { isLoadingFollowing = false }
+        if let res = try? await hubClient.fetchFollowingFeed(creatorIds: ids, page: 1) {
+            followingBots = res.items
+        }
     }
 
     private var discoveredCreators: [SavedJanitorCreator] {
@@ -605,6 +714,8 @@ public struct LocalCharacterHubView: View {
     @State private var showImportPicker = false
     @State private var newGroupAlert = false
     @State private var newGroupName = ""
+    @State private var actionPopoverAssistant: AssistantProfile? = nil
+    @State private var confirmDeleteActionAssistant = false
 
     public init(
         settingsStore: any SettingsStoring,
@@ -654,12 +765,17 @@ public struct LocalCharacterHubView: View {
                         Button {
                             showImportPicker = true
                         } label: {
-                            Image(systemName: "square.and.arrow.down")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .frame(width: 40, height: 40)
-                                .background(Color.black.opacity(0.75), in: Circle())
-                                .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.6))
+                            HStack(spacing: 5) {
+                                Image(systemName: "arrow.up.doc")
+                                    .font(.system(size: 14, weight: .semibold))
+                                Text("Upload")
+                                    .font(.caption.weight(.semibold))
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(Color.black, in: Capsule())
+                            .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                         }
                         .buttonStyle(.plain)
 
@@ -715,6 +831,18 @@ public struct LocalCharacterHubView: View {
                                 }
                                 .buttonStyle(.plain)
                             }
+                            Button {
+                                newGroupName = ""
+                                newGroupAlert = true
+                            } label: {
+                                Label("New", systemImage: "plus")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.white.opacity(0.78))
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 7)
+                                    .background(Color.white.opacity(0.08), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
                         }
                         .padding(.horizontal, 16)
                     }
@@ -722,26 +850,32 @@ public struct LocalCharacterHubView: View {
                     if isGridView {
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                             ForEach(visibleAssistants) { assistant in
-                                Button {
-                                    DomChatKeyboard.dismiss()
-                                    inspectedAssistant = assistant
-                                } label: {
-                                    portraitCard(assistant)
-                                }
-                                .buttonStyle(.plain)
+                                portraitCard(assistant)
+                                    .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                    .onTapGesture {
+                                        DomChatKeyboard.dismiss()
+                                        inspectedAssistant = assistant
+                                    }
+                                    .onLongPressGesture(minimumDuration: 0.42) {
+                                        haptics.perform(.pop, enabled: settingsStore.displaySetting.enableUIHaptics)
+                                        actionPopoverAssistant = assistant
+                                    }
                             }
                         }
                         .padding(.horizontal, 16)
                     } else {
                         LazyVStack(spacing: 8) {
                             ForEach(visibleAssistants) { assistant in
-                                Button {
-                                    DomChatKeyboard.dismiss()
-                                    inspectedAssistant = assistant
-                                } label: {
-                                    listRow(assistant)
-                                }
-                                .buttonStyle(.plain)
+                                listRow(assistant)
+                                    .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                    .onTapGesture {
+                                        DomChatKeyboard.dismiss()
+                                        inspectedAssistant = assistant
+                                    }
+                                    .onLongPressGesture(minimumDuration: 0.42) {
+                                        haptics.perform(.pop, enabled: settingsStore.displaySetting.enableUIHaptics)
+                                        actionPopoverAssistant = assistant
+                                    }
                             }
                         }
                         .padding(.horizontal, 16)
@@ -750,7 +884,7 @@ public struct LocalCharacterHubView: View {
                 .padding(.bottom, 76)
             }
 
-            // Bottom-Right Floating + New Character FAB (56pt)
+            // Bottom-Right Floating + New Character FAB (56pt OLED bordered circle)
             Button {
                 DomChatKeyboard.dismiss()
                 let created = AssistantProfile(name: "New Character")
@@ -760,13 +894,65 @@ public struct LocalCharacterHubView: View {
             } label: {
                 Image(systemName: "plus")
                     .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(.black)
+                    .foregroundStyle(.white)
                     .frame(width: 56, height: 56)
-                    .background(Color.white, in: Circle())
-                    .shadow(color: .black.opacity(0.5), radius: 10, y: 4)
+                    .background(Color.black, in: Circle())
+                    .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.7))
+                    .shadow(color: .black.opacity(0.6), radius: 12, y: 4)
             }
             .buttonStyle(.plain)
             .padding(20)
+
+            if let target = actionPopoverAssistant {
+                CharacterActionPopoverOverlay(
+                    assistant: target,
+                    groups: groups.filter { $0 != "All" },
+                    onEdit: {
+                        actionPopoverAssistant = nil
+                        onSelectAssistantEdit(target.id)
+                    },
+                    onClone: {
+                        var copy = target
+                        copy.id = UUID()
+                        copy.name = "\(target.name) (Copy)"
+                        copy.isDefault = false
+                        settingsStore.assistants.append(copy)
+                        actionPopoverAssistant = nil
+                        DomChatToastCenter.shared.show("Cloned \(target.effectiveDisplayName)", style: .success)
+                    },
+                    onMoveToGroup: { group in
+                        if let idx = settingsStore.assistants.firstIndex(where: { $0.id == target.id }) {
+                            settingsStore.assistants[idx].groupName = group
+                        }
+                        actionPopoverAssistant = nil
+                        DomChatToastCenter.shared.show("Moved to \(group ?? "Unassigned")", style: .info)
+                    },
+                    onExportJSON: {
+                        if let json = try? cardCodec.exportCharacterCardV2JSON(target) {
+                            UIPasteboard.general.string = json
+                            DomChatToastCenter.shared.show("Copied V2 JSON card", style: .success)
+                        }
+                        actionPopoverAssistant = nil
+                    },
+                    onDelete: {
+                        confirmDeleteActionAssistant = true
+                    },
+                    onDismiss: {
+                        actionPopoverAssistant = nil
+                    }
+                )
+            }
+        }
+        .domChatDestructiveConfirm(
+            isPresented: $confirmDeleteActionAssistant,
+            title: "Delete Character?",
+            message: actionPopoverAssistant.map { "Delete \"\($0.effectiveDisplayName)\" from your Character Hub?" } ?? "",
+            confirmLabel: "Delete"
+        ) {
+            if let target = actionPopoverAssistant, !target.isDefault {
+                settingsStore.assistants.removeAll { $0.id == target.id }
+            }
+            actionPopoverAssistant = nil
         }
         .sheet(item: $inspectedAssistant) { assistant in
             CharacterInspectorSheet(
@@ -803,6 +989,24 @@ public struct LocalCharacterHubView: View {
             )
             .presentationDetents([.fraction(0.92), .large])
             .presentationDragIndicator(.hidden)
+        }
+        .alert("New Character Group", isPresented: $newGroupAlert) {
+            TextField("Group name", text: $newGroupName)
+            Button("Cancel", role: .cancel) {}
+            Button("Create") {
+                let g = newGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !g.isEmpty {
+                    selectedGroup = g
+                    if let first = visibleAssistants.first,
+                       let idx = settingsStore.assistants.firstIndex(where: { $0.id == first.id }),
+                       settingsStore.assistants[idx].groupName == nil {
+                        settingsStore.assistants[idx].groupName = g
+                    }
+                    DomChatToastCenter.shared.show("Created group \(g)", style: .success)
+                }
+            }
+        } message: {
+            Text("Organize characters into collapsible collections.")
         }
         .fileImporter(isPresented: $showImportPicker, allowedContentTypes: [.png, .json], allowsMultipleSelection: false) { result in
             do {
@@ -847,8 +1051,14 @@ public struct LocalCharacterHubView: View {
         }
     }
 
+    private func stripHTML(_ text: String) -> String {
+        text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private func portraitCard(_ assistant: AssistantProfile) -> some View {
-        Color.white.opacity(0.06)
+        Color.black
             .aspectRatio(0.68, contentMode: .fit)
             .overlay(alignment: .top) {
                 switch assistant.avatar {
@@ -868,7 +1078,7 @@ public struct LocalCharacterHubView: View {
             .overlay(alignment: .bottom) {
                 LinearGradient(
                     stops: [
-                        .init(color: .clear, location: 0.42),
+                        .init(color: .clear, location: 0.58),
                         .init(color: .black.opacity(0.90), location: 1.0),
                     ],
                     startPoint: .top,
@@ -876,25 +1086,27 @@ public struct LocalCharacterHubView: View {
                 )
             }
             .overlay(alignment: .bottomLeading) {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 8) {
                     Text(assistant.effectiveDisplayName)
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(.white)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .truncationMode(.tail)
                     if !assistant.tags.isEmpty {
                         ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 4) {
-                                ForEach(assistant.tags.prefix(3), id: \.self) { t in
-                                    Text(t)
-                                        .font(.system(size: 9.5, weight: .medium))
-                                        .foregroundStyle(.white.opacity(0.85))
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(Color.white.opacity(0.16), in: Capsule())
+                            HStack(spacing: 6) {
+                                ForEach(assistant.tags, id: \.self) { t in
+                                    Text(t.replacingOccurrences(of: "_", with: " "))
+                                        .font(.system(size: 10, weight: .medium))
+                                        .foregroundStyle(.white.opacity(0.92))
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(Color.black, in: Capsule())
+                                        .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                                 }
                             }
                         }
-                        .domChatHorizontalFadeEdges(width: 24)
+                        .domChatHorizontalFadeEdges(width: 28)
                         .allowsHitTesting(false)
                     }
                 }
@@ -906,24 +1118,164 @@ public struct LocalCharacterHubView: View {
 
     private func listRow(_ assistant: AssistantProfile) -> some View {
         HStack(spacing: 12) {
-            DomChatAvatarView(source: assistant.avatar, fallbackName: assistant.effectiveDisplayName, size: 48, cornerRadius: 12)
-            VStack(alignment: .leading, spacing: 2) {
+            Color.black
+                .frame(width: 48, height: 64)
+                .overlay(alignment: .top) {
+                    switch assistant.avatar {
+                    case .asset(let name):
+                        Image(name, bundle: .main)
+                            .resizable()
+                            .scaledToFill()
+                    case .file(let path):
+                        DomChatLocalImageView(pathOrURL: path, maxPixelDimension: 180, contentMode: .fill)
+                    default:
+                        Text(String(assistant.effectiveDisplayName.prefix(1)).uppercased())
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.35))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+            VStack(alignment: .leading, spacing: 3) {
                 Text(assistant.effectiveDisplayName)
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(.white)
+                    .lineLimit(1)
                 if let c = assistant.creator, !c.isEmpty {
                     Text("by \(c)").font(.caption2).foregroundStyle(.white.opacity(0.55))
                 }
+                if let notes = assistant.creatorNotes, !notes.isEmpty {
+                    Text(stripHTML(notes))
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.48))
+                        .lineLimit(2)
+                }
                 Text((1 + assistant.alternateGreetings.count) == 1 ? "1 greeting" : "\(1 + assistant.alternateGreetings.count) greetings")
                     .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(.white.opacity(0.42))
             }
             Spacer()
             Image(systemName: "chevron.right").font(.caption).foregroundStyle(.white.opacity(0.35))
         }
-        .padding(10)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
         .background(Color.black, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+    }
+}
+
+private struct CharacterActionPopoverOverlay: View {
+    let assistant: AssistantProfile
+    let groups: [String]
+    let onEdit: () -> Void
+    let onClone: () -> Void
+    let onMoveToGroup: (String?) -> Void
+    let onExportJSON: () -> Void
+    let onDelete: () -> Void
+    let onDismiss: () -> Void
+
+    @State private var showingExport = false
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.62)
+                .ignoresSafeArea()
+                .onTapGesture(perform: onDismiss)
+
+            VStack(spacing: 12) {
+                HStack(spacing: 12) {
+                    DomChatAvatarView(source: assistant.avatar, fallbackName: assistant.effectiveDisplayName, size: 42)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(assistant.effectiveDisplayName)
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Text("Manage groups & character")
+                            .font(.caption2)
+                            .foregroundStyle(.white.opacity(0.55))
+                    }
+                    Spacer()
+                    Button(action: onDismiss) {
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.white.opacity(0.8))
+                            .frame(width: 30, height: 30)
+                            .background(Color.white.opacity(0.10), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                if showingExport {
+                    VStack(spacing: 8) {
+                        Button {
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) { showingExport = false }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "chevron.left").font(.caption.bold())
+                                Text("Back to Actions").font(.caption.weight(.semibold))
+                                Spacer()
+                            }
+                            .foregroundStyle(.white.opacity(0.75))
+                        }
+                        .buttonStyle(.plain)
+
+                        actionButton("Copy V2 JSON Card", icon: "doc.on.doc", action: onExportJSON)
+                    }
+                } else {
+                    VStack(spacing: 6) {
+                        actionButton("Edit Character", icon: "pencil", action: onEdit)
+                        actionButton("Clone (Copy)", icon: "plus.square.on.square", action: onClone)
+                        actionButton("Export Card", icon: "square.and.arrow.up") {
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) { showingExport = true }
+                        }
+                        if !groups.isEmpty {
+                            Menu {
+                                Button("Unassigned") { onMoveToGroup(nil) }
+                                ForEach(groups, id: \.self) { g in
+                                    Button(g) { onMoveToGroup(g) }
+                                }
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "folder").frame(width: 20)
+                                    Text("Move to Group").font(.subheadline.weight(.semibold))
+                                    Spacer()
+                                    Image(systemName: "chevron.right").font(.caption2).opacity(0.6)
+                                }
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 14).frame(height: 44)
+                                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+                            }
+                        }
+                        if !assistant.isDefault {
+                            actionButton("Delete Character", icon: "trash", tint: Color(rgbHex: 0xE53935), action: onDelete)
+                        }
+                    }
+                }
+            }
+            .padding(18)
+            .frame(maxWidth: 360)
+            .background(Color.black, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+            .padding(.horizontal, 24)
+        }
+    }
+
+    private func actionButton(_ title: String, icon: String, tint: Color = .white, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: icon).frame(width: 20)
+                Text(title).font(.subheadline.weight(.semibold))
+                Spacer()
+            }
+            .foregroundStyle(tint)
+            .padding(.horizontal, 14).frame(height: 44)
+            .background(tint == .white ? Color.white.opacity(0.06) : tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -938,27 +1290,98 @@ private struct JanitorCharacterInspectorSheet: View {
     let onConfigureImport: () -> Void
     let onQuickImport: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.domChatPalette) private var palette
+    @State private var selectedTab: InspectorTab = .notes
+    @State private var htmlHeight: CGFloat = 140
+    @State private var greetingIndex = 0
+
+    private enum InspectorTab: String, CaseIterable, Identifiable {
+        case notes = "Notes"
+        case personality = "Personality"
+        case greetings = "Greetings"
+        var id: String { rawValue }
+    }
+
+    private func compact(_ n: Int) -> String {
+        if n >= 1_000_000 { return String(format: "%.1fM", Double(n) / 1_000_000.0) }
+        if n >= 1_000 { return String(format: "%.1fK", Double(n) / 1_000.0) }
+        return "\(n)"
+    }
 
     var body: some View {
+        let allGreetings = ([detail.firstMessage] + detail.alternateGreetings).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         ZStack(alignment: .topTrailing) {
             Color.black.ignoresSafeArea()
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if let urlStr = detail.avatarURL, !urlStr.isEmpty {
-                        DomChatLocalImageView(pathOrURL: urlStr, maxPixelDimension: 1024, contentMode: .fill)
+                        Color.white.opacity(0.05)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 300)
+                            .frame(height: 320)
+                            .overlay(alignment: .top) {
+                                DomChatLocalImageView(pathOrURL: urlStr, maxPixelDimension: 1024, contentMode: .fill)
+                            }
                             .clipped()
+                            .overlay(alignment: .bottom) {
+                                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                                    .frame(height: 110)
+                            }
                     }
                     VStack(alignment: .leading, spacing: 12) {
-                        Text(detail.name).font(.system(size: 26, weight: .bold)).foregroundStyle(.white)
-                        if !detail.creator.isEmpty && !privacyMode {
-                            Button(action: onOpenCreator) {
-                                Text("Created by @\(detail.creator) >")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.white.opacity(0.78))
+                        HStack(spacing: 8) {
+                            Text(detail.name)
+                                .font(.system(size: 26, weight: .bold))
+                                .foregroundStyle(.white)
+                            if detail.isNsfw {
+                                Text("NSFW")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                    .background(Color(rgbHex: 0xE53935).opacity(0.85), in: Capsule())
                             }
                         }
+                        if !detail.creator.isEmpty && !privacyMode {
+                            Button(action: onOpenCreator) {
+                                HStack(spacing: 5) {
+                                    Text("Created by @\(detail.creator)")
+                                    if detail.creatorVerified {
+                                        Image(systemName: "checkmark.seal.fill").foregroundStyle(Color(rgbHex: 0x60A5FA))
+                                    }
+                                    if let creatorStatusBadge {
+                                        Text(creatorStatusBadge)
+                                            .font(.caption2.bold())
+                                            .padding(.horizontal, 6).padding(.vertical, 2)
+                                            .background(Color.white.opacity(0.14), in: Capsule())
+                                    }
+                                }
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.80))
+                            }
+                        }
+
+                        // Stats Strip
+                        HStack(spacing: 12) {
+                            Label(compact(detail.chatCount), systemImage: "bubble.left.and.bubble.right")
+                            Label(compact(detail.messageCount), systemImage: "text.bubble")
+                            Label("\(compact(detail.totalTokens)) tok", systemImage: "dial.high")
+                        }
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.65))
+
+                        if !detail.tags.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    ForEach(detail.tags, id: \.self) { tag in
+                                        Text(tag)
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(.white.opacity(0.85))
+                                            .padding(.horizontal, 9).padding(.vertical, 4)
+                                            .background(Color.white.opacity(0.10), in: Capsule())
+                                    }
+                                }
+                            }
+                        }
+
                         HStack(spacing: 10) {
                             Button(action: onQuickImport) {
                                 Text(isImporting ? "Importing..." : "Import to Character Hub")
@@ -979,9 +1402,52 @@ private struct JanitorCharacterInspectorSheet: View {
                                 .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.6))
                                 .buttonStyle(.plain)
                         }
-                        Text(detail.bio.isEmpty ? detail.description : detail.bio)
-                            .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.86))
+
+                        DomChatSegmentedTabs(tabs: InspectorTab.allCases, selection: $selectedTab, height: 38, label: \.rawValue)
+
+                        switch selectedTab {
+                        case .notes:
+                            let bioText = detail.bio.isEmpty ? detail.description : detail.bio
+                            if HtmlBlockDetector.containsRenderableHtml(bioText) {
+                                HtmlCardWebView(htmlContent: bioText, isDark: true, measuredHeight: $htmlHeight)
+                                    .frame(height: htmlHeight)
+                            } else {
+                                RoleplayRichTextView(text: bioText.isEmpty ? "No creator notes provided." : bioText, display: DisplaySetting(), palette: .defaultDark)
+                            }
+                        case .personality:
+                            let defText = [detail.systemPrompt, detail.scenario ?? "", detail.exampleDialogue ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
+                            RoleplayRichTextView(text: defText.isEmpty ? "Definition hidden or empty." : defText, display: DisplaySetting(), palette: .defaultDark)
+                        case .greetings:
+                            if allGreetings.isEmpty {
+                                Text("No greetings available.")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.white.opacity(0.6))
+                            } else {
+                                let safeIdx = min(greetingIndex, allGreetings.count - 1)
+                                VStack(alignment: .leading, spacing: 8) {
+                                    if allGreetings.count > 1 {
+                                        HStack {
+                                            Button {
+                                                greetingIndex = (safeIdx - 1 + allGreetings.count) % allGreetings.count
+                                            } label: {
+                                                Image(systemName: "chevron.left.circle.fill").font(.title3).foregroundStyle(.white.opacity(0.8))
+                                            }
+                                            Spacer()
+                                            Text("Greeting \(safeIdx + 1) of \(allGreetings.count)")
+                                                .font(.caption.monospacedDigit().weight(.semibold))
+                                                .foregroundStyle(.white.opacity(0.75))
+                                            Spacer()
+                                            Button {
+                                                greetingIndex = (safeIdx + 1) % allGreetings.count
+                                            } label: {
+                                                Image(systemName: "chevron.right.circle.fill").font(.title3).foregroundStyle(.white.opacity(0.8))
+                                            }
+                                        }
+                                    }
+                                    RoleplayRichTextView(text: allGreetings[safeIdx], display: DisplaySetting(), palette: .defaultDark)
+                                }
+                            }
+                        }
                     }
                     .padding(20)
                 }

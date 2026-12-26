@@ -216,7 +216,9 @@ public struct DomChatRootView: View {
                         ContextBudgetSettingsView(settingsStore: container.settingsStore)
                     case .rpOptimizations:
                         RpOptimizationsSettingsView(settingsStore: container.settingsStore)
-                    case .promptInjections, .presetsSettings:
+                    case .promptInjections:
+                        PromptInjectionsSettingsView(settingsStore: container.settingsStore)
+                    case .presetsSettings:
                         PresetsSettingsView(
                             settingsStore: container.settingsStore,
                             presetCodec: container.presetCodec,
@@ -337,6 +339,10 @@ public struct DomChatRootView: View {
             }
 
             DomChatToastOverlay()
+
+            if !ProcessInfo.processInfo.arguments.contains("--seed-demo") {
+                SplashRevealOverlay()
+            }
         }
         .sheet(isPresented: $showAssistantPicker) {
             AssistantPickerSheet(
@@ -631,6 +637,8 @@ public struct PersonasSettingsView: View {
 
     @State private var searchQuery = ""
     @State private var editingPersona: UserPersona? = nil
+    @State private var personaPendingDelete: UserPersona? = nil
+    @State private var showDeletePersonaConfirm = false
 
     public init(settingsStore: any SettingsStoring, haptics: any HapticPerforming) {
         self.settingsStore = settingsStore
@@ -640,7 +648,11 @@ public struct PersonasSettingsView: View {
     private var filtered: [UserPersona] {
         let q = searchQuery.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty else { return settingsStore.personas }
-        return settingsStore.personas.filter { $0.name.lowercased().contains(q) || $0.description.lowercased().contains(q) }
+        return settingsStore.personas.filter {
+            $0.name.lowercased().contains(q)
+                || $0.pronouns.lowercased().contains(q)
+                || $0.description.lowercased().contains(q)
+        }
     }
 
     public var body: some View {
@@ -718,8 +730,8 @@ public struct PersonasSettingsView: View {
 
                             if settingsStore.personas.count > 1 {
                                 Button(role: .destructive) {
-                                    settingsStore.personas.removeAll { $0.id == p.id }
-                                    haptics.perform(.thud, enabled: settingsStore.displaySetting.enableUIHaptics)
+                                    personaPendingDelete = p
+                                    showDeletePersonaConfirm = true
                                 } label: {
                                     Image(systemName: "trash")
                                         .font(.caption)
@@ -756,6 +768,21 @@ public struct PersonasSettingsView: View {
             .presentationDetents([.fraction(0.80), .large])
             .presentationDragIndicator(.hidden)
         }
+        .domChatDestructiveConfirm(
+            isPresented: $showDeletePersonaConfirm,
+            title: "Delete Persona?",
+            message: personaPendingDelete.map { "Delete \"\($0.name)\"? If it is active, another persona will be selected automatically." } ?? "",
+            confirmLabel: "Delete"
+        ) {
+            guard let target = personaPendingDelete else { return }
+            settingsStore.personas.removeAll { $0.id == target.id }
+            if settingsStore.displaySetting.activePersonaId == target.id {
+                let fallback = settingsStore.personas.first?.id
+                settingsStore.updateDisplaySetting { $0.activePersonaId = fallback }
+            }
+            haptics.perform(.thud, enabled: settingsStore.displaySetting.enableUIHaptics)
+            personaPendingDelete = nil
+        }
     }
 }
 
@@ -769,6 +796,7 @@ private struct PersonaTwoStepDialogSheet: View {
     @State private var step: Int = 1 // 1=Details, 2=Lorebooks
     @State private var lorebookSearch = ""
     @State private var pickedAvatar: PhotosPickerItem? = nil
+    @State private var imageToCrop: UIImage? = nil
 
     init(initialPersona: UserPersona, settingsStore: any SettingsStoring, onSave: @escaping (UserPersona) -> Void, onCancel: @escaping () -> Void) {
         self.initialPersona = initialPersona
@@ -888,9 +916,27 @@ private struct PersonaTwoStepDialogSheet: View {
             guard let item else { return }
             Task {
                 if let data = try? await item.loadTransferable(type: Data.self),
-                   let path = settingsStore.saveLocalAssetImage(data: data, folder: "avatars", fileExtension: "png") {
-                    draft.avatar = .file(path: path)
+                   let img = UIImage(data: data) {
+                    imageToCrop = img
                 }
+                pickedAvatar = nil
+            }
+        }
+        .fullScreenCover(isPresented: Binding(get: { imageToCrop != nil }, set: { if !$0 { imageToCrop = nil } })) {
+            if let img = imageToCrop {
+                DomChatImageCropperView(
+                    image: img,
+                    aspect: .square,
+                    title: "Crop Avatar",
+                    onCancel: { imageToCrop = nil },
+                    onCrop: { cropped in
+                        if let data = cropped.pngData(),
+                           let path = settingsStore.saveLocalAssetImage(data: data, folder: "avatars", fileExtension: "png") {
+                            draft.avatar = .file(path: path)
+                        }
+                        imageToCrop = nil
+                    }
+                )
             }
         }
     }
@@ -916,6 +962,17 @@ public struct AllChatsHistoryView: View {
 
     @State private var searchQuery = ""
     @State private var selectedAssistantFilter: UUID? = nil
+    @State private var sortMode: ChatSortMode = .newest
+    @State private var pendingDeleteChat: ConversationSummary? = nil
+    @State private var showDeleteChatConfirm = false
+
+    private enum ChatSortMode: String, CaseIterable, Identifiable {
+        case newest = "Newest"
+        case oldest = "Oldest"
+        case titleAZ = "Title A–Z"
+        case pinnedFirst = "Pinned First"
+        var id: String { rawValue }
+    }
 
     public init(settingsStore: any SettingsStoring, chatService: any ChatServiceProtocol, haptics: any HapticPerforming, onOpenChat: @escaping () -> Void) {
         self.settingsStore = settingsStore
@@ -925,16 +982,53 @@ public struct AllChatsHistoryView: View {
     }
 
     private var filtered: [ConversationSummary] {
-        chatService.conversations.filter { c in
+        let base = chatService.conversations.filter { c in
             let matchChar = selectedAssistantFilter == nil || c.assistantId == selectedAssistantFilter
             let q = searchQuery.trimmingCharacters(in: .whitespaces).lowercased()
             let matchQuery = q.isEmpty || c.title.lowercased().contains(q)
             return matchChar && matchQuery
         }
+        switch sortMode {
+        case .newest: return base.sorted { $0.updatedAt > $1.updatedAt }
+        case .oldest: return base.sorted { $0.updatedAt < $1.updatedAt }
+        case .titleAZ: return base.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        case .pinnedFirst:
+            return base.sorted {
+                if $0.isPinned != $1.isPinned { return $0.isPinned }
+                return $0.updatedAt > $1.updatedAt
+            }
+        }
+    }
+
+    private func assistant(for id: UUID) -> AssistantProfile? {
+        settingsStore.assistants.first(where: { $0.id == id })
     }
 
     public var body: some View {
-        DomChatOneUIScaffold(title: "All Chats") {
+        DomChatOneUIScaffold(
+            title: "All Chats",
+            trailing: {
+                Menu {
+                    ForEach(ChatSortMode.allCases) { mode in
+                        Button {
+                            sortMode = mode
+                        } label: {
+                            HStack {
+                                Text(mode.rawValue)
+                                if sortMode == mode { Image(systemName: "checkmark") }
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 40, height: 40)
+                        .background(Color.black.opacity(0.75), in: Circle())
+                        .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.6))
+                }
+            }
+        ) {
             VStack(spacing: 12) {
                 DomChatSearchBar(text: $searchQuery, placeholder: "Search all chats...")
                     .padding(.horizontal, 16)
@@ -963,46 +1057,99 @@ public struct AllChatsHistoryView: View {
                     .padding(.horizontal, 16)
                 }
 
-                DomChatSettingsGroup(title: "Conversations (\(filtered.count))") {
-                    ForEach(Array(filtered.enumerated()), id: \.element.id) { idx, conv in
-                        DomChatSettingItem(
-                            icon: conv.isPinned ? "pin.fill" : "bubble.left",
-                            iconColor: conv.isPinned ? Color(rgbHex: 0xFFD60A) : .white.opacity(0.75),
-                            title: conv.title.isEmpty ? "Untitled Chat" : conv.title,
-                            subtitle: conv.updatedAt.formatted(date: .abbreviated, time: .shortened),
-                            showDivider: idx < filtered.count - 1,
-                            action: {
+                if filtered.isEmpty {
+                    DomChatEmptyStateCard(
+                        icon: "bubble.left.and.bubble.right",
+                        title: "No Conversations Found",
+                        message: searchQuery.isEmpty ? "Start a new chat from the drawer or Character Hub." : "Try a different search or clear the character filter."
+                    )
+                    .padding(.horizontal, 16)
+                } else {
+                    DomChatSettingsGroup(title: "Conversations (\(filtered.count))") {
+                        ForEach(Array(filtered.enumerated()), id: \.element.id) { idx, conv in
+                            let char = assistant(for: conv.assistantId)
+                            HStack(spacing: 12) {
+                                DomChatAvatarView(
+                                    source: char?.avatar ?? .dummy,
+                                    fallbackName: char?.effectiveDisplayName ?? "C",
+                                    size: 40
+                                )
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack(spacing: 6) {
+                                        if conv.isPinned {
+                                            Image(systemName: "pin.fill")
+                                                .font(.system(size: 10))
+                                                .foregroundStyle(Color(rgbHex: 0xFFD60A))
+                                        }
+                                        Text(conv.title.isEmpty ? "Untitled Chat" : conv.title)
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(.white)
+                                            .lineLimit(1)
+                                    }
+                                    HStack(spacing: 6) {
+                                        if let char {
+                                            Text(char.effectiveDisplayName)
+                                                .font(.system(size: 10, weight: .semibold))
+                                                .foregroundStyle(.white.opacity(0.78))
+                                                .padding(.horizontal, 7).padding(.vertical, 2)
+                                                .background(Color.white.opacity(0.10), in: Capsule())
+                                        }
+                                        Text(conv.updatedAt.formatted(date: .abbreviated, time: .shortened))
+                                            .font(.caption2)
+                                            .foregroundStyle(.white.opacity(0.50))
+                                    }
+                                }
+                                Spacer()
+                                if conv.isFork {
+                                    Text("Branch")
+                                        .font(.system(size: 9.5, weight: .medium))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color.black, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5)
+                                        )
+                                }
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 11)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
                                 Task {
                                     await chatService.selectConversation(id: conv.id)
                                     onOpenChat()
                                 }
                             }
-                        ) {
-                            if conv.isFork {
-                                Text("Branch")
-                                    .font(.system(size: 9.5, weight: .medium))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(Color.black, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5)
-                                    )
+                            .contextMenu {
+                                Button(conv.isPinned ? "Unpin" : "Pin") {
+                                    Task { await chatService.togglePin(id: conv.id) }
+                                }
+                                Button("Delete Chat", role: .destructive) {
+                                    pendingDeleteChat = conv
+                                    showDeleteChatConfirm = true
+                                }
                             }
-                        }
-                        .contextMenu {
-                            Button(conv.isPinned ? "Unpin" : "Pin") {
-                                Task { await chatService.togglePin(id: conv.id) }
-                            }
-                            Button("Delete Chat", role: .destructive) {
-                                Task { await chatService.deleteConversation(id: conv.id) }
+                            if idx < filtered.count - 1 {
+                                Divider().overlay(Color.white.opacity(0.08)).padding(.leading, 66)
                             }
                         }
                     }
+                    .padding(.horizontal, 16)
                 }
-                .padding(.horizontal, 16)
             }
+        }
+        .domChatDestructiveConfirm(
+            isPresented: $showDeleteChatConfirm,
+            title: "Delete Conversation?",
+            message: pendingDeleteChat.map { "Permanently delete \"\($0.title.isEmpty ? "Untitled Chat" : $0.title)\"?" } ?? "",
+            confirmLabel: "Delete"
+        ) {
+            guard let target = pendingDeleteChat else { return }
+            Task { await chatService.deleteConversation(id: target.id) }
+            haptics.perform(.thud, enabled: settingsStore.displaySetting.enableUIHaptics)
+            pendingDeleteChat = nil
         }
     }
 }
@@ -1034,6 +1181,7 @@ private struct CharacterDetailEditorView: View {
 
     @State private var openSubPage: AssistantSubPage? = nil
     @State private var selectedAvatarPhoto: PhotosPickerItem? = nil
+    @State private var confirmDeleteAssistant = false
 
     var body: some View {
         DomChatOneUIScaffold(
@@ -1088,8 +1236,7 @@ private struct CharacterDetailEditorView: View {
 
                 if !assistant.isDefault {
                     Button("Delete Character", role: .destructive) {
-                        assistant.isDeleted = true
-                        dismiss()
+                        confirmDeleteAssistant = true
                     }
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(.white)
@@ -1098,6 +1245,15 @@ private struct CharacterDetailEditorView: View {
                     .padding(.horizontal, 16)
                 }
             }
+        }
+        .domChatDestructiveConfirm(
+            isPresented: $confirmDeleteAssistant,
+            title: "Delete Character?",
+            message: "Remove \(assistant.effectiveDisplayName) from your Character Hub? Existing chats stay searchable in History.",
+            confirmLabel: "Delete"
+        ) {
+            assistant.isDeleted = true
+            dismiss()
         }
         .onChange(of: selectedAvatarPhoto) { _, item in
             guard let item else { return }
@@ -1188,6 +1344,27 @@ private struct AssistantProfileSubPage: View {
                         pField("Character Name", text: $assistant.name)
                         pField("Display Name", text: Binding(get: { assistant.displayName ?? "" }, set: { assistant.displayName = $0.isEmpty ? nil : $0 }))
                         pField("Chat Name ({{char}})", text: Binding(get: { assistant.chatName ?? "" }, set: { assistant.chatName = $0.isEmpty ? nil : $0 }))
+                        pField("Creator", text: Binding(get: { assistant.creator ?? "" }, set: { assistant.creator = $0.isEmpty ? nil : $0 }))
+                        pField("Version", text: Binding(get: { assistant.characterVersion ?? "" }, set: { assistant.characterVersion = $0.isEmpty ? nil : $0 }))
+                        if !assistant.tags.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    ForEach(assistant.tags, id: \.self) { tag in
+                                        HStack(spacing: 4) {
+                                            Text(tag).font(.caption2.weight(.semibold)).foregroundStyle(.white)
+                                            Button {
+                                                assistant.tags.removeAll { $0 == tag }
+                                            } label: {
+                                                Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(.white.opacity(0.75))
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                        .padding(.horizontal, 9).padding(.vertical, 5)
+                                        .background(Color.white.opacity(0.12), in: Capsule())
+                                    }
+                                }
+                            }
+                        }
                         HStack {
                             TextField("Add tag...", text: $tagInput)
                                 .padding(10).foregroundStyle(.white)

@@ -227,6 +227,9 @@ public struct ChatScreen: View {
                 hasLorebooks: !settingsStore.lorebooks.isEmpty,
                 supportsReasoning: settingsStore.activeModel()?.model.supportsReasoning ?? false,
                 activeModelName: settingsStore.activeModel()?.model.displayName ?? "Select AI Model",
+                activeLorebookCount: (chatService.activeConversation.enabledLorebookIds ?? activeAssistant.enabledLorebookIds).count,
+                activeAuthorNoteDepth: chatService.activeConversation.authorNote.isEmpty ? nil : chatService.activeConversation.authorNoteDepth,
+                activeTemperature: chatService.activeConversation.overrideTemperature ?? activeAssistant.temperature,
                 onAction: handleAddToChatAction,
                 onClose: { showPlusMenu = false }
             )
@@ -643,30 +646,36 @@ public struct ChatScreen: View {
                     case .bigIcon:
                         VStack(spacing: 12) {
                             if display.showNewChatAvatar {
-                                DomChatAvatarView(
-                                    source: activeAssistant.avatar,
-                                    fallbackName: activeAssistant.effectiveChatName,
-                                    size: 80,
-                                    tint: effectivePalette.primary
-                                )
+                                Button(action: onOpenAssistantPicker) {
+                                    DomChatAvatarView(
+                                        source: activeAssistant.avatar,
+                                        fallbackName: activeAssistant.effectiveChatName,
+                                        size: 80,
+                                        tint: effectivePalette.primary
+                                    )
+                                }
+                                .buttonStyle(.plain)
                             }
                             Text(activeAssistant.effectiveChatName)
                                 .font(.system(size: 24, weight: .medium))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(effectivePalette.onSurface)
                         }
                     case .greeting:
                         HStack(spacing: 12) {
                             if display.showNewChatAvatar {
-                                DomChatAvatarView(
-                                    source: activeAssistant.avatar,
-                                    fallbackName: activeAssistant.effectiveChatName,
-                                    size: 44,
-                                    tint: effectivePalette.primary
-                                )
+                                Button(action: onOpenAssistantPicker) {
+                                    DomChatAvatarView(
+                                        source: activeAssistant.avatar,
+                                        fallbackName: activeAssistant.effectiveChatName,
+                                        size: 44,
+                                        tint: effectivePalette.primary
+                                    )
+                                }
+                                .buttonStyle(.plain)
                             }
                             Text("Ready to chat with \(activeAssistant.effectiveChatName)")
                                 .font(.title3.weight(.semibold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(effectivePalette.onSurface)
                         }
                     case .none:
                         EmptyView()
@@ -713,10 +722,9 @@ public struct ChatScreen: View {
                 Image(systemName: icon).font(.caption)
                 Text(title).font(.caption.weight(.semibold)).lineLimit(1)
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(effectivePalette.onSurface)
             .frame(maxWidth: .infinity).frame(height: 42)
-            .background(Color.black.opacity(0.75), in: Capsule())
-            .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+            .adaptiveGlassSurface(in: Capsule(), kind: .uiChrome, display: display, interactive: true)
         }
         .buttonStyle(.plain)
     }

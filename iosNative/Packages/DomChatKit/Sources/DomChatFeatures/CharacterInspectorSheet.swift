@@ -292,15 +292,15 @@ public struct CharacterInspectorSheet: View {
             }
             .padding(16)
         }
-        .alert("Delete Character?", isPresented: $confirmDelete) {
-            Button("Cancel", role: .cancel) {}
-            Button("Delete", role: .destructive) {
-                haptics.perform(.thud, enabled: settingsStore.displaySetting.enableUIHaptics)
-                onClose()
-                onDelete(assistant)
-            }
-        } message: {
-            Text("Delete \(assistant.effectiveDisplayName)? This action cannot be undone.")
+        .domChatDestructiveConfirm(
+            isPresented: $confirmDelete,
+            title: "Delete Character?",
+            message: "Delete \(assistant.effectiveDisplayName)? This action cannot be undone.",
+            confirmLabel: "Delete"
+        ) {
+            haptics.perform(.thud, enabled: settingsStore.displaySetting.enableUIHaptics)
+            onClose()
+            onDelete(assistant)
         }
         .sheet(isPresented: Binding(
             get: { zoomImage != nil },

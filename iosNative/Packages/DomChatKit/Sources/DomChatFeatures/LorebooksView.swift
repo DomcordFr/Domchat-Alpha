@@ -11,6 +11,8 @@ public struct LorebooksView: View {
     @State private var showImporter = false
     @State private var selectedLorebookId: UUID? = nil
     @State private var errorMessage: String? = nil
+    @State private var lorebookPendingDelete: Lorebook? = nil
+    @State private var searchQuery = ""
 
     public init(
         settingsStore: any SettingsStoring,
@@ -35,21 +37,30 @@ public struct LorebooksView: View {
                         .padding(.horizontal, 16)
                     }
 
-                    DomChatSettingsGroup(title: "Installed Lorebooks (\(settingsStore.lorebooks.count))") {
-                        if settingsStore.lorebooks.isEmpty {
+                    DomChatSearchBar(text: $searchQuery, placeholder: "Search lorebooks...")
+                        .padding(.horizontal, 16)
+
+                    let visibleBooks = settingsStore.lorebooks.filter {
+                        searchQuery.trimmingCharacters(in: .whitespaces).isEmpty
+                            || $0.name.localizedCaseInsensitiveContains(searchQuery)
+                            || $0.description.localizedCaseInsensitiveContains(searchQuery)
+                    }
+
+                    DomChatSettingsGroup(title: "Installed Lorebooks (\(visibleBooks.count))") {
+                        if visibleBooks.isEmpty {
                             DomChatSettingItem(
                                 icon: "book.closed.fill",
                                 iconColor: .mint,
-                                title: "No Lorebooks Installed",
+                                title: settingsStore.lorebooks.isEmpty ? "No Lorebooks Installed" : "No Matching Lorebooks",
                                 subtitle: "Import SillyTavern World Info (.json) or create a custom lorebook below.",
                                 showDivider: false
                             )
                         } else {
-                            ForEach(Array(settingsStore.lorebooks.enumerated()), id: \.element.id) { idx, book in
+                            ForEach(Array(visibleBooks.enumerated()), id: \.element.id) { idx, book in
                                 DomChatSettingItem(
                                     title: book.name,
-                                    subtitle: "\(book.entries.filter(\.enabled).count)/\(book.entries.count) active · Budget \(book.tokenBudget)",
-                                    showDivider: idx < settingsStore.lorebooks.count - 1,
+                                    subtitle: "\(book.entries.filter(\.enabled).count)/\(book.entries.count) active · \(book.tokenBudget == 0 ? "Unlimited" : "Budget \(book.tokenBudget)")",
+                                    showDivider: idx < visibleBooks.count - 1,
                                     action: { selectedLorebookId = book.id }
                                 ) {
                                     DomChatGlassSwitch(
@@ -65,13 +76,24 @@ public struct LorebooksView: View {
                                 }
                                 .contextMenu {
                                     Button("Delete Lorebook", systemImage: "trash", role: .destructive) {
-                                        settingsStore.lorebooks.removeAll { $0.id == book.id }
+                                        lorebookPendingDelete = book
                                     }
                                 }
                             }
                         }
                     }
                     .padding(.horizontal, 16)
+                    .domChatDestructiveConfirm(
+                        isPresented: Binding(get: { lorebookPendingDelete != nil }, set: { if !$0 { lorebookPendingDelete = nil } }),
+                        title: "Delete Lorebook?",
+                        message: "Delete \"\(lorebookPendingDelete?.name ?? "Lorebook")\" and all of its entries?",
+                        confirmLabel: "Delete"
+                    ) {
+                        if let book = lorebookPendingDelete {
+                            settingsStore.lorebooks.removeAll { $0.id == book.id }
+                        }
+                        lorebookPendingDelete = nil
+                    }
                 }
                 .padding(.bottom, 76)
             }

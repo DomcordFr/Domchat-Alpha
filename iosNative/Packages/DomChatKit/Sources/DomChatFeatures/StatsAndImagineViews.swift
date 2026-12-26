@@ -172,6 +172,9 @@ public struct ImagineGalleryView: View {
     @State private var isGenerating: Bool = false
     @State private var showSettings = false
     @State private var errorMessage: String? = nil
+    @State private var previewImagePath: String? = nil
+    @State private var imagePendingDelete: GeneratedImageItem? = nil
+    @State private var showDeleteImageConfirm = false
 
     private let sizes = [("Square", "1024x1024"), ("Portrait", "1024x1792"), ("Landscape", "1792x1024")]
 
@@ -215,14 +218,11 @@ public struct ImagineGalleryView: View {
                     }
 
                     if settingsStore.generatedImages.isEmpty {
-                        DomChatSettingsGroup {
-                            DomChatSettingItem(
-                                icon: "photo.on.rectangle.angled",
-                                title: "No generated images yet",
-                                subtitle: "Describe a scene below to create artwork.",
-                                showDivider: false
-                            )
-                        }
+                        DomChatEmptyStateCard(
+                            icon: "photo.on.rectangle.angled",
+                            title: "No Generated Images Yet",
+                            message: "Describe a scene below to create artwork with your configured image model."
+                        )
                         .padding(.horizontal, 16)
                     } else {
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
@@ -240,14 +240,21 @@ public struct ImagineGalleryView: View {
                                         .padding(10)
                                 }
                                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                                .contentShape(Rectangle())
+                                .onTapGesture {
+                                    previewImagePath = item.filePath
+                                }
                                 .contextMenu {
+                                    Button("View Fullscreen") {
+                                        previewImagePath = item.filePath
+                                    }
                                     Button("Copy Prompt") {
                                         UIPasteboard.general.string = item.prompt
                                         DomChatToastCenter.shared.show("Prompt copied", style: .success)
                                     }
                                     Button(role: .destructive) {
-                                        try? FileManager.default.removeItem(atPath: item.filePath)
-                                        settingsStore.generatedImages.removeAll { $0.id == item.id }
+                                        imagePendingDelete = item
+                                        showDeleteImageConfirm = true
                                     } label: {
                                         Label("Delete", systemImage: "trash")
                                     }
@@ -318,6 +325,22 @@ public struct ImagineGalleryView: View {
             .presentationDetents([.fraction(0.42)])
             .presentationDragIndicator(.hidden)
         }
+        .fullScreenCover(isPresented: Binding(get: { previewImagePath != nil }, set: { if !$0 { previewImagePath = nil } })) {
+            if let path = previewImagePath {
+                ZoomableImageSheet(path: path)
+            }
+        }
+        .domChatDestructiveConfirm(
+            isPresented: $showDeleteImageConfirm,
+            title: "Delete Image?",
+            message: "Remove this generated artwork from disk and gallery?",
+            confirmLabel: "Delete"
+        ) {
+            guard let item = imagePendingDelete else { return }
+            try? FileManager.default.removeItem(atPath: item.filePath)
+            settingsStore.generatedImages.removeAll { $0.id == item.id }
+            imagePendingDelete = nil
+        }
     }
 
     private func generate() async {
@@ -373,6 +396,8 @@ public struct MemorySettingsView: View {
     @State private var ragLimit: Double
     @State private var enableMemory: Bool
     @State private var memoryMode: MemoryMode
+    @State private var memoryPendingDelete: AssistantMemory? = nil
+    @State private var showDeleteMemoryConfirm = false
 
     public init(
         assistant: AssistantProfile,
@@ -462,17 +487,27 @@ public struct MemorySettingsView: View {
                     }
                     .padding(14)
 
-                    ForEach(Array(memories.enumerated()), id: \.element.id) { idx, mem in
-                        DomChatSettingItem(
-                            title: mem.content,
-                            subtitle: "\(mem.kind == .core ? "CORE" : "ADAPTIVE") · \(mem.createdAt.formatted(date: .abbreviated, time: .shortened))",
-                            showDivider: idx < memories.count - 1
-                        ) {
-                            Button(role: .destructive) {
-                                try? memoryManager.deleteMemory(id: mem.id)
-                                memories.removeAll { $0.id == mem.id }
-                            } label: { Image(systemName: "trash").font(.caption).foregroundStyle(.red) }
-                            .buttonStyle(.plain)
+                    if memories.isEmpty {
+                        DomChatEmptyStateCard(
+                            icon: "brain.head.profile",
+                            title: "No Saved Memories",
+                            message: "Add a core fact above or let DomChat extract memories automatically."
+                        )
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 14)
+                    } else {
+                        ForEach(Array(memories.enumerated()), id: \.element.id) { idx, mem in
+                            DomChatSettingItem(
+                                title: mem.content,
+                                subtitle: "\(mem.kind == .core ? "CORE" : "ADAPTIVE") · \(mem.createdAt.formatted(date: .abbreviated, time: .shortened))",
+                                showDivider: idx < memories.count - 1
+                            ) {
+                                Button(role: .destructive) {
+                                    memoryPendingDelete = mem
+                                    showDeleteMemoryConfirm = true
+                                } label: { Image(systemName: "trash").font(.caption).foregroundStyle(.red) }
+                                .buttonStyle(.plain)
+                            }
                         }
                     }
                 }
@@ -494,6 +529,17 @@ public struct MemorySettingsView: View {
         .domChatKeyboardDoneToolbar()
         .task {
             memories = (try? memoryManager.fetchMemories(assistantId: assistant.id)) ?? []
+        }
+        .domChatDestructiveConfirm(
+            isPresented: $showDeleteMemoryConfirm,
+            title: "Delete Memory?",
+            message: "Remove this memory entry from \(assistant.effectiveDisplayName)?",
+            confirmLabel: "Delete"
+        ) {
+            guard let target = memoryPendingDelete else { return }
+            try? memoryManager.deleteMemory(id: target.id)
+            memories.removeAll { $0.id == target.id }
+            memoryPendingDelete = nil
         }
     }
 }

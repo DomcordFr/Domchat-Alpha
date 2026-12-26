@@ -324,9 +324,10 @@ public struct PresetsSettingsView: View {
             if let preset = activePreset, let pIdx = settingsStore.chatPresets.firstIndex(where: { $0.id == preset.id }) {
                 DomChatSettingsGroup(title: "Preset Regex Scripts (\(preset.regexes.count))") {
                     ForEach(Array(preset.regexes.enumerated()), id: \.element.id) { idx, rule in
+                        let stageLabel = (rule.markdownOnly && rule.promptOnly) ? "Both" : (rule.markdownOnly ? "Display Only" : (rule.promptOnly ? "Prompt Only" : "Persist"))
                         DomChatSettingItem(
                             title: rule.scriptName,
-                            subtitle: rule.markdownOnly ? "Display Only" : (rule.promptOnly ? "Prompt Only" : "Persist"),
+                            subtitle: stageLabel,
                             showDivider: idx < preset.regexes.count - 1,
                             action: { editingRegexTarget = (false, rule) }
                         ) {
@@ -367,9 +368,10 @@ public struct PresetsSettingsView: View {
     private var globalRegexGroup: some View {
         DomChatSettingsGroup(title: "Global Regex Scripts (\(settingsStore.globalRegexes.count))") {
             ForEach(Array(settingsStore.globalRegexes.enumerated()), id: \.element.id) { idx, rule in
+                let stageLabel = (rule.markdownOnly && rule.promptOnly) ? "Both" : (rule.markdownOnly ? "Display Only" : (rule.promptOnly ? "Prompt Only" : "Persist"))
                 DomChatSettingItem(
                     title: rule.scriptName,
-                    subtitle: rule.markdownOnly ? "Display Only" : (rule.promptOnly ? "Prompt Only" : "Persist"),
+                    subtitle: stageLabel,
                     showDivider: idx < settingsStore.globalRegexes.count - 1,
                     action: { editingRegexTarget = (true, rule) }
                 ) {
@@ -443,6 +445,14 @@ public struct PresetsSettingsView: View {
                             label: "Min P",
                             display: display,
                             valueFormatter: { String(format: "%.2f", $0) }
+                        )
+                        DomChatSlider(
+                            value: Binding(get: { settingsStore.chatPresets[pIdx].samplers.topA ?? 0.0 }, set: { settingsStore.chatPresets[pIdx].samplers.topA = $0 == 0 ? nil : $0 }),
+                            in: 0...1.0,
+                            step: 0.025,
+                            label: "Top A",
+                            display: display,
+                            valueFormatter: { $0 == 0 ? "Off" : String(format: "%.2f", $0) }
                         )
                         DomChatSlider(
                             value: Binding(get: { settingsStore.chatPresets[pIdx].samplers.repetitionPenalty ?? 1.0 }, set: { settingsStore.chatPresets[pIdx].samplers.repetitionPenalty = $0 }),
@@ -790,11 +800,50 @@ private struct RegexRuleEditorSheet: View {
                                 .textInputAutocapitalization(.never)
                                 .padding(10).foregroundStyle(.white)
                                 .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                            if !rule.findRegex.isEmpty && (try? NSRegularExpression(pattern: rule.findRegex.trimmingCharacters(in: CharacterSet(charactersIn: "/")))) == nil {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                    Text("Invalid regular expression syntax")
+                                }
+                                .font(.caption2)
+                                .foregroundStyle(Color(rgbHex: 0xFF6B6B))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
                             TextField("Replace With", text: $rule.replaceString, axis: .vertical)
                                 .font(.caption.monospaced())
                                 .lineLimit(2...6)
                                 .padding(10).foregroundStyle(.white)
                                 .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                            HStack(spacing: 12) {
+                                Stepper("Min Depth: \(rule.minDepth ?? 0)", value: Binding(
+                                    get: { rule.minDepth ?? 0 },
+                                    set: { rule.minDepth = $0 == 0 ? nil : $0 }
+                                ), in: 0...999)
+                                .font(.caption)
+                                .foregroundStyle(.white)
+                            }
+                            HStack(spacing: 12) {
+                                Stepper("Max Depth: \(rule.maxDepth.map(String.init) ?? "∞")", value: Binding(
+                                    get: { rule.maxDepth ?? 0 },
+                                    set: { rule.maxDepth = $0 == 0 ? nil : $0 }
+                                ), in: 0...999)
+                                .font(.caption)
+                                .foregroundStyle(.white)
+                            }
+                            Toggle("Substitute Macros in Pattern", isOn: Binding(
+                                get: { rule.substituteRegex != 0 },
+                                set: { rule.substituteRegex = $0 ? 1 : 0 }
+                            ))
+                            .font(.caption)
+                            .foregroundStyle(.white)
+                            .tint(Color(rgbHex: 0x34C759))
+                            TextField("Trim Out Strings (comma-separated)", text: Binding(
+                                get: { rule.trimStrings.joined(separator: ", ") },
+                                set: { rule.trimStrings = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
+                            ))
+                            .font(.caption.monospaced())
+                            .padding(10).foregroundStyle(.white)
+                            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
                         }
                         .padding(14)
                     }

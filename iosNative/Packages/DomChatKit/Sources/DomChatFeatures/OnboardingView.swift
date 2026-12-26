@@ -222,15 +222,44 @@ public struct OnboardingView: View {
 
     private var bottomNavButtons: some View {
         HStack(spacing: 12) {
-            if step == .providerOverview || step == .guidedKey {
-                Button("Skip") {
+            if step == .intro {
+                Button("Skip intro") {
                     DomChatKeyboard.dismiss()
+                    commitSelectedProvider()
                     settingsStore.hasCompletedOnboarding = true
                     onComplete()
                 }
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.75))
-                .frame(width: 90, height: 48)
+                .frame(width: 108, height: 52)
+                .background(Color.white.opacity(0.08), in: Capsule())
+                .buttonStyle(.plain)
+            } else if step != .success {
+                Button {
+                    DomChatKeyboard.dismiss()
+                    if let prev = OnboardingStep(rawValue: step.rawValue - 1) {
+                        withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) { step = prev }
+                    }
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .frame(width: 52, height: 52)
+                        .background(Color.white.opacity(0.08), in: Circle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            if step == .providerOverview || step == .guidedKey {
+                Button("Skip") {
+                    DomChatKeyboard.dismiss()
+                    commitSelectedProvider()
+                    settingsStore.hasCompletedOnboarding = true
+                    onComplete()
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.75))
+                .frame(width: 78, height: 52)
                 .background(Color.white.opacity(0.08), in: Capsule())
                 .buttonStyle(.plain)
             }
@@ -250,6 +279,7 @@ public struct OnboardingView: View {
                     withAnimation { step = .success }
                 case .success:
                     haptics.perform(.success, enabled: settingsStore.displaySetting.enableUIHaptics)
+                    commitSelectedProvider()
                     settingsStore.hasCompletedOnboarding = true
                     onComplete()
                 }
@@ -257,7 +287,7 @@ public struct OnboardingView: View {
                 Text(step == .success ? "Start chatting" : "Continue")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(.black)
-                    .frame(maxWidth: .infinity).frame(height: 48)
+                    .frame(maxWidth: .infinity).frame(height: 52)
                     .background(Color.white, in: Capsule())
             }
             .buttonStyle(.plain)
