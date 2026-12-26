@@ -583,13 +583,13 @@ public struct BackupImportView: View {
         }
         .onAppear {
             storage = backupImporter.computeStorageBreakdown()
-            if let res = settingsStore?.displaySetting.uploadMaxResolution,
+            if let res = settingsStore?.displaySetting.uploadMaxResolution ?? nil,
                let idx = resolutionValues.firstIndex(where: { $0 == res }) {
                 resolutionIdx = Double(idx)
-            } else if settingsStore != nil {
+            } else {
                 resolutionIdx = 0
             }
-            if let days = settingsStore?.displaySetting.autoDeleteChatDays,
+            if let days = settingsStore?.displaySetting.autoDeleteChatDays ?? nil,
                let idx = autoDeleteValues.firstIndex(where: { $0 == days }) {
                 autoDeleteIdx = Double(idx)
             } else {

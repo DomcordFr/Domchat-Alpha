@@ -1030,8 +1030,8 @@ private struct TTSProviderDetailSheet: View {
                                             Button {
                                                 var previewProvider = provider
                                                 previewProvider.voiceId = v.providerVoiceId
-                                                if let overrideModel = v.modelOverride, !overrideModel.isEmpty {
-                                                    previewProvider.modelId = overrideModel
+                                                if !v.modelOverride.isEmpty {
+                                                    previewProvider.modelId = v.modelOverride
                                                 }
                                                 speechSynthesizer.speak(
                                                     "Hello, this is what this voice sounds like.",
