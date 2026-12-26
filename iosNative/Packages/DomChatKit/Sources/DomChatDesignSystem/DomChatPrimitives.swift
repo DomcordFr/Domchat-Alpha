@@ -992,9 +992,9 @@ public struct DomChatToastOverlay: View {
 
     private func toastCard(_ toast: DomChatToastMessage, dark: Bool, center: DomChatToastCenter) -> some View {
         let isLong = toast.message.count > 80
-        let strokeColor: Color = toast.style == .normal
-            ? (dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder)
-            : toast.style.accentColor.opacity(0.45)
+        let strokeStyle: AnyShapeStyle = toast.style == .normal
+            ? AnyShapeStyle(dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder)
+            : AnyShapeStyle(toast.style.accentColor.opacity(0.45))
         let fillColor: Color = dark ? Color.black.opacity(0.92) : palette.surface.opacity(0.96)
         let borderShape = RoundedRectangle(cornerRadius: 20, style: .continuous)
 
@@ -1028,7 +1028,7 @@ public struct DomChatToastOverlay: View {
         .background(
             borderShape
                 .fill(fillColor)
-                .overlay(borderShape.strokeBorder(strokeColor, lineWidth: 0.8))
+                .overlay(borderShape.strokeBorder(strokeStyle, lineWidth: 0.8))
         )
         .shadow(color: .black.opacity(dark ? 0.55 : 0.16), radius: 14, y: 6)
         .padding(.horizontal, 18)

@@ -659,7 +659,9 @@ public struct FontsAndTypographyView: View {
     private func fontGridCard(_ spec: BundledFontSpec) -> some View {
         let isSelected: Bool = (display.customFontName ?? "") == spec.psName && (spec.psName.isEmpty == display.useSystemFont)
         let sampleFont: Font = spec.psName.isEmpty ? Font.system(size: 26, weight: .semibold) : Font.custom(spec.psName, size: 26)
-        let strokeColor: Color = isSelected ? Color(rgbHex: 0x34D399) : DomChatTokens.specularBorderSubtle
+        let strokeStyle: AnyShapeStyle = isSelected
+            ? AnyShapeStyle(Color(rgbHex: 0x34D399))
+            : AnyShapeStyle(DomChatTokens.specularBorderSubtle)
         let strokeWidth: CGFloat = isSelected ? 1.2 : 0.5
 
         return Button {
@@ -689,7 +691,7 @@ public struct FontsAndTypographyView: View {
             .background(Color.black, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(strokeColor, lineWidth: strokeWidth)
+                    .strokeBorder(strokeStyle, lineWidth: strokeWidth)
             )
         }
         .buttonStyle(.plain)
