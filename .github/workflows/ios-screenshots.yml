@@ -1,14 +1,9 @@
 name: iOS Automated Screenshots
 
+# Merged into ios-native-ci.yml for push runs to avoid duplicate macos-26
+# runner contention. Retained here for standalone manual triggers only.
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - ios-native
-      - 'ios/**'
-    paths:
-      - 'iosNative/**'
-      - '.github/workflows/ios-screenshots.yml'
 
 jobs:
   screenshots:

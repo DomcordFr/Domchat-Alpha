@@ -254,9 +254,9 @@ final class LiveAppContainer: AppContainerProtocol {
                         ],
                         createdAt: now.addingTimeInterval(-120),
                         modelDisplayName: "GPT-4o Mini",
-                        versionTag: "v0",
                         usage: TokenUsage(promptTokens: 1420, completionTokens: 86),
                         generationDurationMs: 1850,
+                        versionTag: "v0",
                         usedLorebookNames: ["Obsidian Archive"],
                         usedMemoryCount: 1
                     )
