@@ -201,7 +201,9 @@ public struct AdaptiveGlassModifier<S: InsettableShape>: ViewModifier {
             let isFullLens = activeTier == .fullWaterLens
             let lensRim = DomChatTokens.chromaticRim(
                 intensity: specularIntensity * (isFullLens ? 1.25 : 1.0),
-                dispersion: isFullLens ? max(0.45, display.glassChromaticDispersion) : display.glassChromaticDispersion
+                dispersion: isFullLens
+                    ? (display.glassChromaticDispersion ? 0.75 : 0.45)
+                    : (display.glassChromaticDispersion ? 0.45 : 0.0)
             )
             let rimWidth: CGFloat = isFullLens ? min(1.5, 0.7 + CGFloat(depthScale) * 0.14) : 0.75
 

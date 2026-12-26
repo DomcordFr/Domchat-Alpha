@@ -271,22 +271,36 @@ public struct PresetsSettingsView: View {
         if let preset = activePreset, let pIdx = settingsStore.chatPresets.firstIndex(where: { $0.id == preset.id }) {
             DomChatSettingsGroup(title: "Prompt Blocks (\(preset.prompts.filter(\.enabled).count)/\(preset.prompts.count))") {
                 ForEach(Array(preset.prompts.enumerated()), id: \.element.id) { idx, block in
+                    let isRequiredHistory = block.identifier == "chatHistory"
                     DomChatSettingItem(
                         title: block.name,
-                        subtitle: block.marker ? "Marker" : "\(block.role.rawValue.capitalized) · \(block.injectionPosition == .depth ? "Depth \(block.injectionDepth)" : "In Stack Order")",
+                        subtitle: block.marker
+                            ? (isRequiredHistory ? "Marker · Required" : "Marker")
+                            : "\(block.role.rawValue.capitalized) · \(block.injectionPosition == .depth ? "Depth \(block.injectionDepth)" : "In Stack Order")",
                         showDivider: idx < preset.prompts.count - 1,
                         action: { editingBlockId = block.identifier }
                     ) {
-                        DomChatGlassSwitch(
-                            isOn: Binding(
-                                get: { settingsStore.chatPresets[pIdx].prompts[idx].enabled },
-                                set: { settingsStore.chatPresets[pIdx].prompts[idx].enabled = $0 }
+                        if isRequiredHistory {
+                            Text("Core")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(Color(rgbHex: 0x34D399))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Color(rgbHex: 0x34D399).opacity(0.14), in: Capsule())
+                        } else {
+                            DomChatGlassSwitch(
+                                isOn: Binding(
+                                    get: { settingsStore.chatPresets[pIdx].prompts[idx].enabled },
+                                    set: { settingsStore.chatPresets[pIdx].prompts[idx].enabled = $0 }
+                                )
                             )
-                        )
+                        }
                     }
                     .contextMenu {
-                        Button("Delete Block", systemImage: "trash", role: .destructive) {
-                            settingsStore.chatPresets[pIdx].prompts.remove(at: idx)
+                        if !isRequiredHistory {
+                            Button("Delete Block", systemImage: "trash", role: .destructive) {
+                                settingsStore.chatPresets[pIdx].prompts.remove(at: idx)
+                            }
                         }
                     }
                 }

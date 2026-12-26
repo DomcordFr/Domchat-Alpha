@@ -495,12 +495,12 @@ private struct LorebookEntryEditorSheet: View {
                                 .labelsHidden()
                                 .tint(.white)
                             }
-                            Stepper("Injection Depth: \(entry.depth)", value: $entry.depth, in: 0...25)
+                            Stepper("Injection Depth: \(entry.depth)", value: $entry.depth, in: 0...999)
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 8)
                                 .foregroundStyle(.white)
                         }
-                        Stepper("Scan Depth: \(entry.scanDepth)", value: $entry.scanDepth, in: 1...50)
+                        Stepper("Scan Depth: \(entry.scanDepth)", value: $entry.scanDepth, in: 1...500)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 6)
                             .foregroundStyle(.white)
@@ -508,6 +508,24 @@ private struct LorebookEntryEditorSheet: View {
                             .padding(.horizontal, 16)
                             .padding(.vertical, 6)
                             .foregroundStyle(.white)
+                        Stepper("Sticky Turns: \(entry.sticky)", value: $entry.sticky, in: 0...50)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 6)
+                            .foregroundStyle(.white)
+                        Stepper("Cooldown Turns: \(entry.cooldown)", value: $entry.cooldown, in: 0...50)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 6)
+                            .foregroundStyle(.white)
+                        Stepper("Delay Turns: \(entry.delay)", value: $entry.delay, in: 0...100)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 6)
+                            .foregroundStyle(.white)
+                        DomChatSettingItem(title: "Exclude from Recursion", subtitle: "Ignore matches triggered by other lore entries") {
+                            DomChatGlassSwitch(isOn: $entry.excludeRecursion)
+                        }
+                        DomChatSettingItem(title: "Prevent Further Recursion", subtitle: "Do not trigger other entries from this prompt", showDivider: false) {
+                            DomChatGlassSwitch(isOn: $entry.preventRecursion)
+                        }
                     }
 
                     DomChatSettingsGroup(title: "Token Budget") {

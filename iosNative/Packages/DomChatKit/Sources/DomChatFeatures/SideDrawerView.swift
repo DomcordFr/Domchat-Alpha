@@ -24,6 +24,7 @@ public struct SideDrawerView: View {
     @State private var searchQuery = ""
     @State private var renamingConv: ConversationSummary? = nil
     @State private var renameText = ""
+    @State private var pendingDeleteConv: ConversationSummary? = nil
     @FocusState private var searchFocused: Bool
 
     public init(
@@ -45,30 +46,54 @@ public struct SideDrawerView: View {
     }
 
     private var display: DisplaySetting { settingsStore.displaySetting }
+    private var dark: Bool { palette.isDark }
+    private var borderGrad: LinearGradient {
+        dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder
+    }
+
     private var activePersona: UserPersona {
         settingsStore.personas.first(where: { $0.id == display.activePersonaId })
             ?? settingsStore.personas.first
             ?? UserPersona()
     }
+
     private var currentAssistant: AssistantProfile {
         settingsStore.activeAssistant(for: chatService.activeConversation)
     }
 
+    // 8 time-bucket greetings matching Android ChatDrawer
     private var timeGreeting: String {
         let hour = Calendar.current.component(.hour, from: Date())
         switch hour {
-        case 5..<12: return "Good morning"
-        case 12..<17: return "Good afternoon"
-        case 17..<22: return "Good evening"
-        default: return "Good night"
+        case 0..<4: return "Late night"
+        case 4..<6: return "Early morning"
+        case 6..<12: return "Good morning"
+        case 12..<14: return "Good midday"
+        case 14..<17: return "Good afternoon"
+        case 17..<21: return "Good evening"
+        case 21..<23: return "Good night"
+        default: return "Still up late?"
         }
+    }
+
+    private func assistant(for id: UUID) -> AssistantProfile? {
+        settingsStore.assistants.first(where: { $0.id == id })
+    }
+
+    private func truncatedTitle(_ raw: String) -> String {
+        let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if clean.isEmpty { return "Untitled Chat" }
+        let words = clean.split(separator: " ")
+        if words.count <= 4 { return clean }
+        return words.prefix(4).joined(separator: " ") + "…"
     }
 
     private var filteredConversations: [ConversationSummary] {
         let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return chatService.conversations }
-        return chatService.conversations.filter {
-            $0.title.localizedCaseInsensitiveContains(trimmed)
+        return chatService.conversations.filter { conv in
+            conv.title.localizedCaseInsensitiveContains(trimmed)
+                || (assistant(for: conv.assistantId)?.effectiveDisplayName.localizedCaseInsensitiveContains(trimmed) ?? false)
         }
     }
 
@@ -111,72 +136,66 @@ public struct SideDrawerView: View {
 
     public var body: some View {
         VStack(spacing: 10) {
-            // 1. Non-Interactive Top User Profile Card (Avatar + Display Name + Greeting(...))
+            // 1. User Profile Card
             HStack(spacing: 12) {
                 DomChatAvatarView(
                     source: activePersona.avatar,
                     fallbackName: activePersona.name,
-                    size: 48,
+                    size: 46,
                     tint: palette.primary
                 )
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(activePersona.name)
                         .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(palette.onSurface)
                         .lineLimit(1)
                     Text(timeGreeting)
                         .font(.caption)
-                        .foregroundStyle(.white.opacity(0.62))
+                        .foregroundStyle(palette.onSurfaceVariant)
                 }
                 Spacer()
             }
             .padding(12)
-            .background(Color.black, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+            .background(dark ? palette.surfaceContainer : palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(borderGrad, lineWidth: 0.5))
 
-            // 2. Quick Action Tiles (hidden while typing search query)
+            // 2. Quick Action Tiles (scroll cleanly above search when empty)
             if searchQuery.trimmingCharacters(in: .whitespaces).isEmpty {
                 HStack(spacing: 8) {
-                    quickActionCard(title: "Home", icon: "house.fill") {
-                        performNav(.home)
-                    }
-                    quickActionCard(title: "Stats", icon: "chart.bar.fill") {
-                        performNav(.stats)
-                    }
+                    quickActionCard(title: "Home", icon: "house.fill") { performNav(.home) }
+                    quickActionCard(title: "Stats", icon: "chart.bar.fill") { performNav(.stats) }
                     if display.enableJanitorHub {
                         Button {
                             performNav(.janitorHub)
                         } label: {
                             VStack(spacing: 5) {
-                                DomChatSvgIconView(slug: "janitorai", size: 17, color: .white)
+                                DomChatSvgIconView(slug: "janitorai", size: 17, color: palette.onSurface)
                                 Text("Janitor")
                                     .font(.caption2.weight(.medium))
-                                    .foregroundStyle(.white.opacity(0.75))
+                                    .foregroundStyle(palette.onSurfaceVariant)
                                     .lineLimit(1)
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
-                            .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                            .background(dark ? palette.surfaceContainer : palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(borderGrad, lineWidth: 0.5))
                         }
                         .buttonStyle(.plain)
                     }
-                    quickActionCard(title: "Characters", icon: "person.2.fill") {
-                        performNav(.characterHub)
-                    }
+                    quickActionCard(title: "Characters", icon: "person.2.fill") { performNav(.characterHub) }
                 }
             }
 
-            // 3. Search Capsule
+            // 3. Search Bar
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(palette.onSurfaceVariant)
                 TextField("Search conversations...", text: $searchQuery)
                     .focused($searchFocused)
                     .font(.subheadline)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(palette.onSurface)
                     .tint(palette.primary)
                     .submitLabel(.search)
                     .onSubmit { DomChatKeyboard.dismiss() }
@@ -185,22 +204,22 @@ public struct SideDrawerView: View {
                         searchQuery = ""
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.white.opacity(0.55))
+                            .foregroundStyle(palette.onSurfaceVariant)
                     }
                     .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 12)
             .frame(height: 46)
-            .background(Color.black, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+            .background(dark ? palette.surfaceContainer : palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(borderGrad, lineWidth: 0.5))
 
-            // Deleted Undo Banner
+            // Undo Delete Banner
             if let recentDeleted = chatService.deletedHistory.first {
                 HStack(spacing: 8) {
                     Text("Deleted \"\(recentDeleted.title.isEmpty ? "Chat" : recentDeleted.title)\"")
                         .font(.caption)
-                        .foregroundStyle(.white.opacity(0.70))
+                        .foregroundStyle(palette.onSurfaceVariant)
                         .lineLimit(1)
                     Spacer()
                     Button("Undo") {
@@ -211,38 +230,49 @@ public struct SideDrawerView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                .background(dark ? palette.surfaceContainer : palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(borderGrad, lineWidth: 0.5))
             }
 
-            // 4. Grouped Conversation History (Top-only 44pt fade, footer sits cleanly below list)
+            // 4. Grouped 72pt Conversation Cards with Faded Character Portraits
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 6) {
                     if groupedConversations.isEmpty {
-                        VStack(spacing: 6) {
+                        VStack(spacing: 8) {
+                            Image(systemName: "bubble.left.and.bubble.right")
+                                .font(.title2)
+                                .foregroundStyle(palette.onSurfaceVariant.opacity(0.6))
                             Text(searchQuery.isEmpty ? "No conversations yet" : "No Matching Chats")
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(.white)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(palette.onSurface)
                             Text("Start chatting with \(currentAssistant.effectiveChatName) or pick a character.")
                                 .font(.caption)
-                                .foregroundStyle(.white.opacity(0.60))
+                                .foregroundStyle(palette.onSurfaceVariant)
                                 .multilineTextAlignment(.center)
                         }
-                        .padding(20)
+                        .padding(22)
                         .frame(maxWidth: .infinity)
-                        .background(Color.black, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                        .background(dark ? palette.surfaceContainer : palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(borderGrad, lineWidth: 0.5))
                     } else {
                         ForEach(groupedConversations, id: \.bucket.id) { section in
-                            Text(section.bucket.rawValue)
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(.white.opacity(0.55))
-                                .padding(.horizontal, 10)
-                                .padding(.top, 8)
-                                .padding(.bottom, 2)
+                            HStack(spacing: 5) {
+                                if section.bucket == .pinned {
+                                    Image(systemName: "pin.fill")
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(Color(rgbHex: 0xFFD60A))
+                                }
+                                Text(section.bucket.rawValue)
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(section.bucket == .pinned ? palette.primary : palette.onSurfaceVariant)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.top, 8)
+                            .padding(.bottom, 2)
 
                             ForEach(section.items) { conv in
                                 let isSelected = conv.id == chatService.activeConversation.id
+                                let owner = assistant(for: conv.assistantId)
                                 Button {
                                     DomChatKeyboard.dismiss()
                                     haptics.perform(.pop, enabled: display.enableUIHaptics)
@@ -251,23 +281,69 @@ public struct SideDrawerView: View {
                                         onClose()
                                     }
                                 } label: {
-                                    HStack(spacing: 10) {
-                                        if conv.isPinned {
-                                            Image(systemName: "pin.fill")
-                                                .font(.caption2)
-                                                .foregroundStyle(Color(rgbHex: 0xFFD60A))
+                                    ZStack(alignment: .trailing) {
+                                        // Right-edge 35% faded character portrait
+                                        if let owner {
+                                            drawerPortraitBackground(owner.avatar)
+                                                .frame(width: 96, height: 64)
+                                                .mask(
+                                                    LinearGradient(
+                                                        colors: [.clear, .black.opacity(0.35)],
+                                                        startPoint: .leading,
+                                                        endPoint: .trailing
+                                                    )
+                                                )
+                                                .clipped()
                                         }
-                                        Text(conv.title.isEmpty ? "Untitled Chat" : conv.title)
-                                            .font(.subheadline.weight(isSelected ? .semibold : .regular))
-                                            .foregroundStyle(.white)
-                                            .lineLimit(1)
-                                        Spacer()
+
+                                        HStack(spacing: 8) {
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                HStack(spacing: 6) {
+                                                    if conv.isPinned {
+                                                        Image(systemName: "pin.fill")
+                                                            .font(.system(size: 10))
+                                                            .foregroundStyle(Color(rgbHex: 0xFFD60A))
+                                                    }
+                                                    if conv.isFork {
+                                                        Image(systemName: "tuningfork")
+                                                            .font(.system(size: 10))
+                                                            .foregroundStyle(palette.onSurfaceVariant)
+                                                    }
+                                                    Text(truncatedTitle(conv.title))
+                                                        .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                                                        .foregroundStyle(palette.onSurface)
+                                                        .lineLimit(1)
+                                                }
+                                                HStack(spacing: 5) {
+                                                    if let owner {
+                                                        Text(owner.effectiveDisplayName)
+                                                            .font(.caption2.weight(.medium))
+                                                            .foregroundStyle(palette.onSurfaceVariant)
+                                                            .lineLimit(1)
+                                                        Text("·")
+                                                            .font(.caption2)
+                                                            .foregroundStyle(palette.onSurfaceVariant.opacity(0.6))
+                                                    }
+                                                    Text(conv.updatedAt.formatted(date: .abbreviated, time: .shortened))
+                                                        .font(.caption2)
+                                                        .foregroundStyle(palette.onSurfaceVariant.opacity(0.8))
+                                                        .lineLimit(1)
+                                                }
+                                            }
+                                            Spacer(minLength: 16)
+                                        }
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 12)
                                     }
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 10)
+                                    .frame(minHeight: 64)
                                     .background(
                                         RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                            .fill(isSelected ? Color.white.opacity(0.14) : Color.clear)
+                                            .fill(isSelected ? (dark ? Color.black : palette.surface) : Color.clear)
+                                    )
+                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .strokeBorder(isSelected ? borderGrad : LinearGradient(colors: [.clear], startPoint: .top, endPoint: .bottom), lineWidth: isSelected ? 0.7 : 0)
                                     )
                                 }
                                 .buttonStyle(.plain)
@@ -284,8 +360,7 @@ public struct SideDrawerView: View {
                                         Label("Edit Title", systemImage: "pencil")
                                     }
                                     Button(role: .destructive) {
-                                        haptics.perform(.thud, enabled: display.enableUIHaptics)
-                                        Task { await chatService.deleteConversation(id: conv.id) }
+                                        pendingDeleteConv = conv
                                     } label: {
                                         Label("Delete", systemImage: "trash")
                                     }
@@ -299,7 +374,7 @@ public struct SideDrawerView: View {
             .scrollDismissesKeyboard(.interactively)
             .domChatFadeEdges(topHeight: 44, bottomHeight: 0)
 
-            // 5. Fixed 42pt Bottom Footer: Left [Character Name (LEFT)] + [30pt Avatar (RIGHT)] (NO chevron!) | Right 42pt Gear
+            // 5. Bottom Footer
             HStack(spacing: 10) {
                 Button {
                     DomChatKeyboard.dismiss()
@@ -313,7 +388,7 @@ public struct SideDrawerView: View {
                     HStack(spacing: 8) {
                         Text(currentAssistant.effectiveDisplayName)
                             .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(palette.onSurface)
                             .lineLimit(1)
                             .padding(.leading, 6)
                         Spacer()
@@ -326,8 +401,8 @@ public struct SideDrawerView: View {
                     }
                     .padding(.horizontal, 8)
                     .frame(height: 42)
-                    .background(Color.black, in: Capsule())
-                    .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.6))
+                    .background(dark ? palette.surfaceContainer : palette.surface, in: Capsule())
+                    .overlay(Capsule().strokeBorder(borderGrad, lineWidth: 0.6))
                 }
                 .buttonStyle(.plain)
 
@@ -338,10 +413,10 @@ public struct SideDrawerView: View {
                 } label: {
                     Image(systemName: "gearshape.fill")
                         .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(palette.onSurface)
                         .frame(width: 42, height: 42)
-                        .background(Color.black, in: Circle())
-                        .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.6))
+                        .background(dark ? palette.surfaceContainer : palette.surface, in: Circle())
+                        .overlay(Circle().strokeBorder(borderGrad, lineWidth: 0.6))
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("domchat_settings_button")
@@ -349,9 +424,9 @@ public struct SideDrawerView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 12)
-        .background(Color.black)
+        .background(palette.background)
         .overlay(alignment: .trailing) {
-            Rectangle().fill(Color.white.opacity(0.12)).frame(width: 0.5)
+            Rectangle().fill(palette.outlineVariant.opacity(0.6)).frame(width: 0.5)
         }
         .onDisappear { DomChatKeyboard.dismiss() }
         .alert("Edit Title", isPresented: Binding(
@@ -368,6 +443,33 @@ public struct SideDrawerView: View {
                 renamingConv = nil
             }
         }
+        .domChatDestructiveConfirm(
+            isPresented: Binding(
+                get: { pendingDeleteConv != nil },
+                set: { if !$0 { pendingDeleteConv = nil } }
+            ),
+            title: "Delete Conversation?",
+            message: "Delete \"\(pendingDeleteConv?.title ?? "Untitled Chat")\" from your history? You can undo right after.",
+            confirmLabel: "Delete"
+        ) {
+            if let conv = pendingDeleteConv {
+                haptics.perform(.thud, enabled: display.enableUIHaptics)
+                Task { await chatService.deleteConversation(id: conv.id) }
+            }
+            pendingDeleteConv = nil
+        }
+    }
+
+    @ViewBuilder
+    private func drawerPortraitBackground(_ avatar: AvatarSource) -> some View {
+        switch avatar {
+        case .asset(let name):
+            Image(name, bundle: .main).resizable().scaledToFill()
+        case .file(let path):
+            DomChatLocalImageView(pathOrURL: path, maxPixelDimension: 220, contentMode: .fill)
+        default:
+            Color.clear
+        }
     }
 
     private func performNav(_ dest: DrawerDestination) {
@@ -381,16 +483,16 @@ public struct SideDrawerView: View {
             VStack(spacing: 5) {
                 Image(systemName: icon)
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(palette.onSurface)
                 Text(title)
                     .font(.caption2.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.75))
+                    .foregroundStyle(palette.onSurfaceVariant)
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
-            .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+            .background(dark ? palette.surfaceContainer : palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(borderGrad, lineWidth: 0.5))
         }
         .buttonStyle(.plain)
     }

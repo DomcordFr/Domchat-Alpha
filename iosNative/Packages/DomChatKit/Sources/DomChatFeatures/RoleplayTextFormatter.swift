@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import DomChatContracts
 import DomChatDesignSystem
 
@@ -38,8 +39,222 @@ public enum TextStyleQuickMode: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Caches pre-compiled `NSRegularExpression` instances and styled `AttributedString` results
-/// so historical chat turns scroll cleanly at 120fps without per-keystroke regex recompilation.
+// MARK: - Block-Level Markdown Parser
+
+public enum MarkdownBlock: Equatable, Sendable {
+    case paragraph(String)
+    case heading(level: Int, text: String)
+    case codeBlock(language: String, code: String)
+    case blockquote(String)
+    case unorderedList([String])
+    case orderedList([(Int, String)])
+    case table(headers: [String], rows: [[String]])
+    case image(alt: String, url: String)
+    case horizontalRule
+}
+
+public enum MarkdownBlockParser {
+    /// Strips inline `<think>...</think>` and `<thinking>...</thinking>` tags before display.
+    public static func stripThinkTags(_ input: String) -> String {
+        guard input.localizedCaseInsensitiveContains("<think") else { return input }
+        var output = input
+        for tag in ["thinking", "think"] {
+            let pattern = "<\(tag)\\b[^>]*>[\\s\\S]*?</\(tag)>"
+            if let rx = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) {
+                output = rx.stringByReplacingMatches(in: output, range: NSRange(output.startIndex..., in: output), withTemplate: "")
+            }
+        }
+        return output.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public static func parse(_ raw: String) -> [MarkdownBlock] {
+        let cleaned = stripThinkTags(raw)
+        guard !cleaned.isEmpty else { return [] }
+
+        let lines = cleaned.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        var blocks: [MarkdownBlock] = []
+        var i = 0
+        var paraBuf: [String] = []
+
+        func flushParagraph() {
+            let joined = paraBuf.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !joined.isEmpty {
+                blocks.append(.paragraph(joined))
+            }
+            paraBuf.removeAll()
+        }
+
+        while i < lines.count {
+            let line = lines[i]
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+
+            // 1. Fenced code block
+            if trimmed.hasPrefix("```") {
+                flushParagraph()
+                let lang = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+                var codeLines: [String] = []
+                i += 1
+                while i < lines.count && !lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+                    codeLines.append(lines[i])
+                    i += 1
+                }
+                if i < lines.count { i += 1 }
+                blocks.append(.codeBlock(language: lang, code: codeLines.joined(separator: "\n")))
+                continue
+            }
+
+            // 2. Blank line
+            if trimmed.isEmpty {
+                flushParagraph()
+                i += 1
+                continue
+            }
+
+            // 3. Horizontal rule
+            if trimmed == "---" || trimmed == "***" || trimmed == "___" {
+                flushParagraph()
+                blocks.append(.horizontalRule)
+                i += 1
+                continue
+            }
+
+            // 4. Standalone image ![alt](url)
+            if let imgMatch = parseStandaloneImage(trimmed) {
+                flushParagraph()
+                blocks.append(.image(alt: imgMatch.alt, url: imgMatch.url))
+                i += 1
+                continue
+            }
+
+            // 5. Heading (# .. ####)
+            if let heading = parseHeading(trimmed) {
+                flushParagraph()
+                blocks.append(.heading(level: heading.level, text: heading.text))
+                i += 1
+                continue
+            }
+
+            // 6. GFM Table (header + separator row)
+            if trimmed.contains("|"), i + 1 < lines.count, isTableSeparator(lines[i + 1]) {
+                flushParagraph()
+                let headers = splitTableRow(trimmed)
+                i += 2
+                var rows: [[String]] = []
+                while i < lines.count {
+                    let rowLine = lines[i].trimmingCharacters(in: .whitespaces)
+                    if rowLine.isEmpty || !rowLine.contains("|") { break }
+                    rows.append(splitTableRow(rowLine))
+                    i += 1
+                }
+                blocks.append(.table(headers: headers, rows: rows))
+                continue
+            }
+
+            // 7. Blockquote
+            if trimmed.hasPrefix(">") {
+                flushParagraph()
+                var qLines: [String] = []
+                while i < lines.count {
+                    let ql = lines[i].trimmingCharacters(in: .whitespaces)
+                    guard ql.hasPrefix(">") else { break }
+                    qLines.append(String(ql.dropFirst()).trimmingCharacters(in: .whitespaces))
+                    i += 1
+                }
+                blocks.append(.blockquote(qLines.joined(separator: "\n")))
+                continue
+            }
+
+            // 8. Unordered list
+            if isUnorderedListItem(trimmed) {
+                flushParagraph()
+                var items: [String] = []
+                while i < lines.count {
+                    let ul = lines[i].trimmingCharacters(in: .whitespaces)
+                    guard isUnorderedListItem(ul) else { break }
+                    items.append(String(ul.dropFirst(2)).trimmingCharacters(in: .whitespaces))
+                    i += 1
+                }
+                blocks.append(.unorderedList(items))
+                continue
+            }
+
+            // 9. Ordered list
+            if let firstOrd = parseOrderedListItem(trimmed) {
+                flushParagraph()
+                var items: [(Int, String)] = [firstOrd]
+                i += 1
+                while i < lines.count {
+                    let ol = lines[i].trimmingCharacters(in: .whitespaces)
+                    guard let nextOrd = parseOrderedListItem(ol) else { break }
+                    items.append(nextOrd)
+                    i += 1
+                }
+                blocks.append(.orderedList(items))
+                continue
+            }
+
+            paraBuf.append(line)
+            i += 1
+        }
+        flushParagraph()
+        return blocks
+    }
+
+    private static func parseHeading(_ line: String) -> (level: Int, text: String)? {
+        var level = 0
+        for ch in line {
+            if ch == "#" { level += 1 } else { break }
+        }
+        guard (1...6).contains(level), line.count > level else { return nil }
+        let after = line.index(line.startIndex, offsetBy: level)
+        guard line[after] == " " else { return nil }
+        return (level, String(line[after...]).trimmingCharacters(in: .whitespaces))
+    }
+
+    private static func isUnorderedListItem(_ line: String) -> Bool {
+        line.hasPrefix("- ") || line.hasPrefix("* ") || line.hasPrefix("• ")
+    }
+
+    private static func parseOrderedListItem(_ line: String) -> (Int, String)? {
+        guard let dot = line.firstIndex(of: "."),
+              let num = Int(line[..<dot]),
+              dot < line.endIndex else { return nil }
+        let after = line.index(after: dot)
+        guard after < line.endIndex, line[after] == " " else { return nil }
+        return (num, String(line[after...]).trimmingCharacters(in: .whitespaces))
+    }
+
+    private static func isTableSeparator(_ line: String) -> Bool {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        guard t.contains("-") && t.contains("|") else { return false }
+        let allowed = CharacterSet(charactersIn: "|-: ")
+        return t.unicodeScalars.allSatisfy { allowed.contains($0) }
+    }
+
+    private static func splitTableRow(_ line: String) -> [String] {
+        var s = line.trimmingCharacters(in: .whitespaces)
+        if s.hasPrefix("|") { s.removeFirst() }
+        if s.hasSuffix("|") { s.removeLast() }
+        return s.split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+
+    private static func parseStandaloneImage(_ line: String) -> (alt: String, url: String)? {
+        guard line.hasPrefix("!["),
+              let closeBracket = line.firstIndex(of: "]"),
+              closeBracket < line.endIndex else { return nil }
+        let afterBracket = line.index(after: closeBracket)
+        guard afterBracket < line.endIndex, line[afterBracket] == "(", line.hasSuffix(")") else { return nil }
+        let alt = String(line[line.index(line.startIndex, offsetBy: 2)..<closeBracket])
+        let urlStart = line.index(after: afterBracket)
+        let urlEnd = line.index(before: line.endIndex)
+        guard urlStart <= urlEnd else { return nil }
+        let url = String(line[urlStart..<urlEnd]).trimmingCharacters(in: .whitespaces)
+        return url.isEmpty ? nil : (alt, url)
+    }
+}
+
+// MARK: - Rich Roleplay Attributed Cache
+
 @MainActor
 public final class RoleplayAttributedCache {
     public static let shared = RoleplayAttributedCache()
@@ -88,6 +303,7 @@ public final class RoleplayAttributedCache {
             "\(text.hashValue)",
             "\(text.count)",
             palette.id.rawValue,
+            palette.isDark ? "D" : "L",
             isUser ? "U" : "A",
             display.useSystemFont ? "sys" : (display.customFontName ?? "cus"),
             display.customActionColorHex ?? "",
@@ -144,9 +360,14 @@ public final class RoleplayAttributedCache {
         let dialogueColor = display.customDialogueColorHex.flatMap(Color.init(cssHex:))
             ?? palette.primary
 
+        var emphasizedRanges: [Range<AttributedString.Index>] = []
         for run in out.runs {
             if let intent = run.inlinePresentationIntent, intent.contains(.emphasized) {
                 out[run.range].foregroundColor = actionColor
+                emphasizedRanges.append(run.range)
+            }
+            if let intent = run.inlinePresentationIntent, intent.contains(.code) {
+                out[run.range].backgroundColor = (palette.isDark ? Color.white : Color.black).opacity(0.10)
             }
         }
 
@@ -169,6 +390,7 @@ public final class RoleplayAttributedCache {
             }
         }
 
+        // Apply dialogue quote highlight without clobbering inner italicized *action* spans
         var inQuote = false
         var quoteStart: AttributedString.Index? = nil
         var idx = out.characters.startIndex
@@ -187,19 +409,27 @@ public final class RoleplayAttributedCache {
             }
             idx = nextIdx
         }
+        // Re-apply inner emphasized action color so nested *action* inside quotes keeps crisp contrast
+        for r in emphasizedRanges {
+            out[r].foregroundColor = actionColor
+        }
         return out
     }
 }
+
+// MARK: - Block Markdown + Code Block View
 
 public struct RoleplayRichTextView: View, Equatable {
     private let text: String
     private let display: DisplaySetting
     private let palette: DomChatThemePalette
     private let isUser: Bool
+    private let isStreaming: Bool
 
     public nonisolated static func == (lhs: RoleplayRichTextView, rhs: RoleplayRichTextView) -> Bool {
         lhs.text == rhs.text
             && lhs.isUser == rhs.isUser
+            && lhs.isStreaming == rhs.isStreaming
             && lhs.display.fontSizeRatio == rhs.display.fontSizeRatio
             && lhs.display.useSystemFont == rhs.display.useSystemFont
             && lhs.display.customFontName == rhs.display.customFontName
@@ -208,20 +438,25 @@ public struct RoleplayRichTextView: View, Equatable {
             && lhs.display.customUserTextColorHex == rhs.display.customUserTextColorHex
             && lhs.display.typographyLineSpacing == rhs.display.typographyLineSpacing
             && lhs.display.typographyLetterSpacing == rhs.display.typographyLetterSpacing
+            && lhs.display.codeBlockWordWrap == rhs.display.codeBlockWordWrap
+            && lhs.display.codeBlockAutoCollapse == rhs.display.codeBlockAutoCollapse
             && lhs.display.rpStyleRules == rhs.display.rpStyleRules
             && lhs.palette.id == rhs.palette.id
+            && lhs.palette.isDark == rhs.palette.isDark
     }
 
     public init(
         text: String,
         display: DisplaySetting,
         palette: DomChatThemePalette,
-        isUser: Bool = false
+        isUser: Bool = false,
+        isStreaming: Bool = false
     ) {
         self.text = text
         self.display = display
         self.palette = palette
         self.isUser = isUser
+        self.isStreaming = isStreaming
     }
 
     private var resolvedFont: Font {
@@ -234,17 +469,252 @@ public struct RoleplayRichTextView: View, Equatable {
         return .system(size: fontSize)
     }
 
+    private var fadeOpacity: Double {
+        guard isStreaming, !display.streamingContinuousFluid else { return 1.0 }
+        return max(0.25, 1.0 - display.streamingFadeOpacity)
+    }
+
     public var body: some View {
+        let blocks = MarkdownBlockParser.parse(text)
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                blockView(block)
+            }
+        }
+        .opacity(fadeOpacity)
+        .animation(
+            display.streamingFadeDurationMs > 0
+                ? .easeOut(duration: Double(display.streamingFadeDurationMs) / 1000.0)
+                : nil,
+            value: text.count
+        )
+    }
+
+    @ViewBuilder
+    private func blockView(_ block: MarkdownBlock) -> some View {
+        switch block {
+        case .paragraph(let para):
+            inlineText(para)
+
+        case .heading(let level, let headingText):
+            let baseSize: CGFloat = switch level {
+            case 1: 22
+            case 2: 19
+            case 3: 17
+            default: 15.5
+            }
+            Text(RoleplayAttributedCache.shared.styledText(for: headingText, display: display, palette: palette, isUser: isUser))
+                .font(.system(size: baseSize * display.fontSizeRatio, weight: .bold))
+                .foregroundStyle(palette.onSurface)
+                .padding(.top, level <= 2 ? 4 : 2)
+                .textSelection(.enabled)
+
+        case .codeBlock(let lang, let code):
+            DomChatCodeBlockCard(
+                language: lang,
+                code: code,
+                display: display,
+                palette: palette
+            )
+
+        case .blockquote(let quote):
+            HStack(alignment: .top, spacing: 10) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(palette.primary.opacity(0.65))
+                    .frame(width: 3)
+                inlineText(quote)
+                    .opacity(0.88)
+            }
+            .padding(.vertical, 2)
+
+        case .unorderedList(let items):
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    HStack(alignment: .top, spacing: 7) {
+                        Text("•")
+                            .font(resolvedFont.weight(.bold))
+                            .foregroundStyle(palette.onSurfaceVariant)
+                        inlineText(item)
+                    }
+                }
+            }
+
+        case .orderedList(let items):
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, pair in
+                    HStack(alignment: .top, spacing: 7) {
+                        Text("\(pair.0).")
+                            .font(resolvedFont.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(palette.onSurfaceVariant)
+                        inlineText(pair.1)
+                    }
+                }
+            }
+
+        case .table(let headers, let rows):
+            ScrollView(.horizontal, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 0) {
+                        ForEach(Array(headers.enumerated()), id: \.offset) { _, h in
+                            Text(h)
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(palette.onSurface)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .frame(minWidth: 84, alignment: .leading)
+                        }
+                    }
+                    .background(palette.surfaceContainerHigh)
+
+                    ForEach(Array(rows.enumerated()), id: \.offset) { rIdx, row in
+                        Rectangle().fill(palette.outlineVariant.opacity(0.5)).frame(height: 0.5)
+                        HStack(spacing: 0) {
+                            ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                                Text(cell)
+                                    .font(.caption)
+                                    .foregroundStyle(palette.onSurface.opacity(0.9))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .frame(minWidth: 84, alignment: .leading)
+                            }
+                        }
+                        .background(rIdx % 2 == 1 ? palette.surfaceContainerHigh.opacity(0.35) : Color.clear)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(palette.outlineVariant.opacity(0.7), lineWidth: 0.6)
+                )
+            }
+
+        case .image(let alt, let url):
+            VStack(alignment: .leading, spacing: 4) {
+                DomChatLocalImageView(pathOrURL: url, maxPixelDimension: 840, contentMode: .fit)
+                    .frame(maxWidth: .infinity, maxHeight: 280)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                if !alt.isEmpty {
+                    Text(alt)
+                        .font(.caption2)
+                        .foregroundStyle(palette.onSurfaceVariant)
+                }
+            }
+
+        case .horizontalRule:
+            Rectangle()
+                .fill(palette.outlineVariant.opacity(0.7))
+                .frame(height: 0.8)
+                .padding(.vertical, 4)
+        }
+    }
+
+    private func inlineText(_ value: String) -> some View {
         let styled = RoleplayAttributedCache.shared.styledText(
-            for: text,
+            for: value,
             display: display,
             palette: palette,
             isUser: isUser
         )
-        Text(styled)
+        return Text(styled)
             .font(resolvedFont)
             .tracking(display.typographyLetterSpacing * 2.0)
             .lineSpacing(max(0, (display.typographyLineSpacing - 0.85) * 14.0))
             .textSelection(.enabled)
+    }
+}
+
+private struct DomChatCodeBlockCard: View {
+    let language: String
+    let code: String
+    let display: DisplaySetting
+    let palette: DomChatThemePalette
+
+    @State private var collapsed: Bool
+    @State private var copied = false
+
+    init(language: String, code: String, display: DisplaySetting, palette: DomChatThemePalette) {
+        self.language = language
+        self.code = code
+        self.display = display
+        self.palette = palette
+        self._collapsed = State(initialValue: display.codeBlockAutoCollapse)
+    }
+
+    private var monoFont: Font {
+        let size = max(11.5, 13.0 * display.fontSizeRatio)
+        for candidate in ["GeistMono-Regular", "SFMono-Regular", "GoogleSansCode-Regular"] {
+            if UIFont(name: candidate, size: size) != nil {
+                return .custom(candidate, size: size)
+            }
+        }
+        return .system(size: size, design: .monospaced)
+    }
+
+    var body: some View {
+        let dark = palette.isDark
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text(language.isEmpty ? "text" : language.lowercased())
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(palette.onSurfaceVariant)
+
+                Spacer()
+
+                Button {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.8)) {
+                        collapsed.toggle()
+                    }
+                } label: {
+                    Image(systemName: collapsed ? "chevron.down" : "chevron.up")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(palette.onSurfaceVariant)
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    UIPasteboard.general.string = code
+                    copied = true
+                    DomChatToastCenter.shared.show("Copied code", style: .success, duration: .seconds(2.0))
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(1.5))
+                        copied = false
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        Text(copied ? "Copied" : "Copy")
+                    }
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(copied ? Color(rgbHex: 0x34D399) : palette.onSurfaceVariant)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(dark ? Color.white.opacity(0.05) : Color.black.opacity(0.05))
+
+            if !collapsed {
+                let codeText = Text(code)
+                    .font(monoFont)
+                    .foregroundStyle(dark ? Color(rgbHex: 0xE6EDF3) : Color(rgbHex: 0x24292F))
+                    .textSelection(.enabled)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                if display.codeBlockWordWrap {
+                    codeText
+                } else {
+                    ScrollView(.horizontal, showsIndicators: true) {
+                        codeText
+                    }
+                }
+            }
+        }
+        .background(dark ? Color(rgbHex: 0x0B0D12) : Color(rgbHex: 0xF6F8FA))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(dark ? Color.white.opacity(0.14) : Color.black.opacity(0.12), lineWidth: 0.6)
+        )
     }
 }

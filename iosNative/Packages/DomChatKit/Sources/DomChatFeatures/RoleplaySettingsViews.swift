@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import AVFoundation
 import DomChatContracts
 import DomChatDesignSystem
@@ -1193,21 +1194,29 @@ public struct AboutSettingsView: View {
         self.onReplayOnboarding = onReplayOnboarding
     }
 
+    @Environment(\.domChatPalette) private var palette
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var latestVersionText: String? = nil
+
     public var body: some View {
+        let dark = colorScheme == .dark
+        let appVer = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.1.1"
+        let appBuild = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "48"
+
         DomChatOneUIScaffold(title: "About DomChat") {
             VStack(spacing: 16) {
                 VStack(spacing: 12) {
                     Image("AboutLogo", bundle: .main)
                         .resizable()
                         .scaledToFit()
-                        .frame(width: 88, height: 88)
+                        .frame(width: 96, height: 96)
                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     Text("DomChat")
                         .font(.title2.weight(.bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(palette.onSurface)
                     Text("Roleplay-first native iOS companion")
                         .font(.caption)
-                        .foregroundStyle(.white.opacity(0.60))
+                        .foregroundStyle(palette.onSurfaceVariant)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
@@ -1215,27 +1224,28 @@ public struct AboutSettingsView: View {
                     Task { await checkUpdates() }
                 }
 
-                // Version Update Hero Card (Spec §8.10)
+                // Version Update Hero Card
                 DomChatSettingsGroup {
                     VStack(alignment: .leading, spacing: 14) {
                         HStack {
                             Label("Version Update", systemImage: "arrow.down.circle.fill")
                                 .font(.headline)
-                                .foregroundStyle(.white)
+                                .foregroundStyle(palette.onSurface)
                             Spacer()
                             Text(isCheckingUpdate ? "Checking..." : statusText)
                                 .font(.caption.weight(.bold))
-                                .foregroundStyle(Color(rgbHex: 0x34C759))
+                                .foregroundStyle(statusText.contains("Available") ? Color(rgbHex: 0xFFC857) : Color(rgbHex: 0x34C759))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 4)
-                                .background(Color(rgbHex: 0x34C759).opacity(0.16), in: Capsule())
+                                .background(
+                                    (statusText.contains("Available") ? Color(rgbHex: 0xFFC857) : Color(rgbHex: 0x34C759)).opacity(0.16),
+                                    in: Capsule()
+                                )
                         }
 
-                        let appVer = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.1.1"
-                        let appBuild = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "48"
                         HStack(spacing: 10) {
                             metricTile("INSTALLED", "\(appVer) (\(appBuild))")
-                            metricTile("LATEST RELEASE", appVer)
+                            metricTile("LATEST RELEASE", latestVersionText ?? appVer)
                         }
 
                         Button {
@@ -1243,9 +1253,15 @@ public struct AboutSettingsView: View {
                         } label: {
                             Text(isCheckingUpdate ? "Checking..." : "Check for Updates")
                                 .font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(.black)
+                                .foregroundStyle(palette.onSurface)
                                 .frame(maxWidth: .infinity).frame(height: 46)
-                                .background(Color.white, in: Capsule())
+                                .background(dark ? Color.black : palette.surfaceContainerHigh, in: Capsule())
+                                .overlay(
+                                    Capsule().strokeBorder(
+                                        dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder,
+                                        lineWidth: 0.7
+                                    )
+                                )
                         }
                         .buttonStyle(.plain)
                     }
@@ -1272,7 +1288,20 @@ public struct AboutSettingsView: View {
                         showDivider: false,
                         action: onReplayOnboarding
                     ) {
-                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.45))
+                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(palette.onSurfaceVariant)
+                    }
+                }
+
+                DomChatSettingsGroup(title: "System Information") {
+                    DomChatSettingItem(title: "Platform", subtitle: "iOS \(UIDevice.current.systemVersion) · \(UIDevice.current.model)")
+                    DomChatSettingItem(title: "Build", subtitle: "v\(appVer) (build \(appBuild))")
+                    if let repoURL = URL(string: "https://github.com/DomcordFr/Domchat") {
+                        Link(destination: repoURL) {
+                            DomChatSettingItem(icon: "chevron.left.forwardslash.chevron.right", title: "Source Code", subtitle: "github.com/DomcordFr/Domchat", showDivider: false) {
+                                Image(systemName: "arrow.up.right").font(.caption.weight(.bold)).foregroundStyle(palette.onSurfaceVariant)
+                            }
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -1284,21 +1313,48 @@ public struct AboutSettingsView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label)
                 .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(.white.opacity(0.50))
+                .foregroundStyle(palette.onSurfaceVariant)
             Text(value)
                 .font(.subheadline.monospacedDigit().weight(.semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(palette.onSurface)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private func checkUpdates() async {
         isCheckingUpdate = true
         defer { isCheckingUpdate = false }
-        try? await Task.sleep(for: .milliseconds(450))
-        statusText = "Up to Date"
-        DomChatToastCenter.shared.show("DomChat is up to date", style: .success)
+        let current = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.1.1"
+        guard let url = URL(string: "https://api.github.com/repos/DomcordFr/Domchat/releases/latest") else {
+            statusText = "Check Failed"
+            return
+        }
+        do {
+            var req = URLRequest(url: url)
+            req.timeoutInterval = 10
+            req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let tag = (obj["tag_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) else {
+                statusText = "Unavailable"
+                DomChatToastCenter.shared.show("Could not verify latest release", style: .warning)
+                return
+            }
+            let normalized = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+            latestVersionText = normalized
+            if normalized.compare(current, options: .numeric) == .orderedDescending {
+                statusText = "Update Available"
+                DomChatToastCenter.shared.show("DomChat \(normalized) is available", style: .info)
+            } else {
+                statusText = "Up to Date"
+                DomChatToastCenter.shared.show("DomChat \(current) is up to date", style: .success)
+            }
+        } catch {
+            statusText = "Offline"
+            DomChatToastCenter.shared.show("Update check failed: \(error.localizedDescription)", style: .warning)
+        }
     }
 }

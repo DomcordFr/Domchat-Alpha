@@ -10,6 +10,8 @@ public struct StatsDashboardView: View {
     private let statsProvider: any StatsProviding
     private let display: DisplaySetting
 
+    @Environment(\.domChatPalette) private var palette
+    @Environment(\.colorScheme) private var colorScheme
     @State private var summary = StatsSummary()
 
     public init(statsProvider: any StatsProviding, display: DisplaySetting) {
@@ -17,30 +19,67 @@ public struct StatsDashboardView: View {
         self.display = display
     }
 
+    private var dark: Bool { colorScheme == .dark }
+
+    private var weeks: [[StatsDailyActivity]] {
+        stride(from: 0, to: summary.dailyActivity.count, by: 7).map { start in
+            Array(summary.dailyActivity[start..<min(start + 7, summary.dailyActivity.count)])
+        }
+    }
+
+    private func compactNumber(_ value: Int) -> String {
+        if value >= 1_000_000_000 { return String(format: "%.1fB", Double(value) / 1_000_000_000.0) }
+        if value >= 1_000_000 { return String(format: "%.1fM", Double(value) / 1_000_000.0) }
+        if value >= 1_000 { return String(format: "%.1fK", Double(value) / 1_000.0) }
+        return "\(value)"
+    }
+
     public var body: some View {
+        let cal = Calendar.current
         DomChatOneUIScaffold(title: "Statistics") {
             VStack(spacing: 14) {
-                // DomChatActivityHeatmapCard (`12pt` cells, `4pt` spacing)
+                // Real 12-Month (53-week x 7-day) Horizontally Scrollable Heatmap
                 DomChatSettingsGroup(title: "Activity Heatmap (12 Months)") {
                     VStack(alignment: .leading, spacing: 10) {
-                        let columns = Array(repeating: GridItem(.fixed(12), spacing: 4), count: 14)
-                        LazyVGrid(columns: columns, spacing: 4) {
-                            ForEach(summary.dailyActivity) { day in
-                                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                    .fill(heatColor(for: day.count))
-                                    .frame(width: 12, height: 12)
+                        ScrollViewReader { proxy in
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(alignment: .top, spacing: 4) {
+                                    ForEach(Array(weeks.enumerated()), id: \.offset) { wIdx, week in
+                                        VStack(spacing: 4) {
+                                            ForEach(week) { day in
+                                                let isToday = cal.isDateInToday(day.date)
+                                                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                                    .fill(heatColor(for: day.count))
+                                                    .frame(width: 12, height: 12)
+                                                    .overlay {
+                                                        if isToday {
+                                                            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                                                .strokeBorder(palette.onSurface, lineWidth: 1.0)
+                                                        }
+                                                    }
+                                            }
+                                        }
+                                        .id(wIdx)
+                                    }
+                                }
+                                .padding(.vertical, 2)
+                            }
+                            .onChange(of: summary.dailyActivity.count) { _, _ in
+                                if let last = weeks.indices.last {
+                                    proxy.scrollTo(last, anchor: .trailing)
+                                }
                             }
                         }
+
                         HStack {
-                            Text("Less").font(.caption2).foregroundStyle(.white.opacity(0.55))
+                            Text("Less").font(.caption2).foregroundStyle(palette.onSurfaceVariant)
                             Spacer()
                             Text("Streak: \(summary.activeStreakDays)d").font(.caption2.weight(.semibold)).foregroundStyle(Color(rgbHex: 0x34D399))
                             Spacer()
-                            Text("More").font(.caption2).foregroundStyle(.white.opacity(0.55))
+                            Text("More").font(.caption2).foregroundStyle(palette.onSurfaceVariant)
                         }
                     }
                     .padding(16)
-                    .frame(minHeight: 180)
                 }
 
                 // Conversations Hero Stat Card
@@ -48,26 +87,36 @@ public struct StatsDashboardView: View {
                     HStack(spacing: 14) {
                         Image(systemName: "bubble.left.and.bubble.right.fill")
                             .font(.system(size: 18))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(palette.onSurface)
                             .frame(width: 36, height: 36)
-                            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                            .background(palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 10))
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Conversations")
                                 .font(.caption)
-                                .foregroundStyle(.white.opacity(0.60))
+                                .foregroundStyle(palette.onSurfaceVariant)
                             Text("\(summary.totalConversations)")
                                 .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
-                                .foregroundStyle(.white)
+                                .foregroundStyle(palette.onSurface)
                         }
                         Spacer()
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text("Messages")
+                                .font(.caption)
+                                .foregroundStyle(palette.onSurfaceVariant)
+                            Text(compactNumber(summary.totalMessages))
+                                .font(.title3.bold().monospacedDigit())
+                                .foregroundStyle(palette.onSurface)
+                        }
                     }
                     .padding(16)
                 }
 
-                // Metric Pairs Grid
+                // 3 Token Breakdown Cards (Input, Output, Cached)
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                    metricCard("Messages", value: "\(summary.totalMessages)", icon: "text.bubble.fill", color: .cyan)
-                    metricCard("Total Tokens", value: summary.totalTokens.formatted(), icon: "dial.high.fill", color: .purple)
+                    metricCard("Input Tokens", value: compactNumber(summary.inputTokens), icon: "arrow.up.circle.fill", color: .cyan)
+                    metricCard("Output Tokens", value: compactNumber(summary.outputTokens), icon: "arrow.down.circle.fill", color: .purple)
+                    metricCard("Cached Tokens", value: compactNumber(summary.cachedTokens), icon: "memorychip.fill", color: Color(rgbHex: 0x34D399))
+                    metricCard("Total Tokens", value: compactNumber(summary.totalTokens), icon: "dial.high.fill", color: .orange)
                 }
             }
             .padding(.horizontal, 16)
@@ -83,25 +132,28 @@ public struct StatsDashboardView: View {
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(color)
                 .frame(width: 32, height: 32)
-                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 9))
+                .background(palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 9))
             Text(value)
                 .font(.title2.bold().monospacedDigit())
-                .foregroundStyle(.white)
+                .foregroundStyle(palette.onSurface)
             Text(title)
                 .font(.caption)
-                .foregroundStyle(.white.opacity(0.60))
+                .foregroundStyle(palette.onSurfaceVariant)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Color.black, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+        .background(dark ? palette.surfaceContainer : palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder, lineWidth: 0.5)
+        )
     }
 
     private func heatColor(for count: Int) -> Color {
         switch count {
-        case 0: return Color.white.opacity(0.10)
-        case 1...3: return Color(rgbHex: 0x86D6BE).opacity(0.35)
-        case 4...10: return Color(rgbHex: 0x86D6BE).opacity(0.65)
+        case 0: return dark ? Color.white.opacity(0.09) : Color.black.opacity(0.08)
+        case 1...3: return Color(rgbHex: 0x86D6BE).opacity(0.38)
+        case 4...10: return Color(rgbHex: 0x86D6BE).opacity(0.68)
         default: return Color(rgbHex: 0x86D6BE)
         }
     }

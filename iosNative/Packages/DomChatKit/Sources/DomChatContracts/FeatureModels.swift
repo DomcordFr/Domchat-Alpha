@@ -382,6 +382,9 @@ public struct StatsSummary: Equatable, Sendable {
     public let totalConversations: Int
     public let totalMessages: Int
     public let totalTokens: Int
+    public let inputTokens: Int
+    public let outputTokens: Int
+    public let cachedTokens: Int
     public let activeStreakDays: Int
     public let dailyActivity: [StatsDailyActivity]
 
@@ -389,12 +392,18 @@ public struct StatsSummary: Equatable, Sendable {
         totalConversations: Int = 0,
         totalMessages: Int = 0,
         totalTokens: Int = 0,
+        inputTokens: Int = 0,
+        outputTokens: Int = 0,
+        cachedTokens: Int = 0,
         activeStreakDays: Int = 0,
         dailyActivity: [StatsDailyActivity] = []
     ) {
         self.totalConversations = totalConversations
         self.totalMessages = totalMessages
         self.totalTokens = totalTokens
+        self.inputTokens = inputTokens
+        self.outputTokens = outputTokens
+        self.cachedTokens = cachedTokens
         self.activeStreakDays = activeStreakDays
         self.dailyActivity = dailyActivity
     }

@@ -379,6 +379,7 @@ public struct SettingsHubView: View {
     private let haptics: any HapticPerforming
     private let onSelectRoute: (AppScreenRoute) -> Void
 
+    @Environment(\.domChatPalette) private var palette
     @State private var searchQuery = ""
 
     public init(
@@ -395,27 +396,89 @@ public struct SettingsHubView: View {
 
     private var display: DisplaySetting { settingsStore.displaySetting }
 
+    // Android parity: warn only when no enabled provider has models configured (don't false-positive keyless local servers)
     private var needsProviderWarning: Bool {
-        let enabledProviders = settingsStore.providers.filter { $0.enabled && !$0.models.isEmpty }
-        if enabledProviders.isEmpty { return true }
-        guard let keychain else { return false }
-        let anyKey = enabledProviders.contains { !(keychain.loadSecret(forKey: "provider.\($0.id.uuidString)") ?? "").isEmpty }
-        return !anyKey
+        settingsStore.providers.filter { $0.enabled && !$0.models.isEmpty }.isEmpty
     }
 
-    private func matches(_ title: String, _ subtitle: String) -> Bool {
-        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    private func plural(_ n: Int, _ singular: String, _ pluralForm: String? = nil) -> String {
+        n == 1 ? "1 \(singular)" : "\(n) \(pluralForm ?? "\(singular)s")"
+    }
+
+    private struct HubRowSpec: Identifiable {
+        let id: String
+        let icon: String
+        let tint: Color
+        let title: String
+        let subtitle: String
+        let keywords: String
+        let route: AppScreenRoute
+    }
+
+    private var categories: [(title: String, rows: [HubRowSpec])] {
+        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.1.1"
+        let build = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "48"
+        let charCount = settingsStore.assistants.filter { !$0.isDeleted }.count
+        let activeProvCount = settingsStore.providers.filter(\.enabled).count
+        let windowK = max(1, display.contextBudgetConfig.maxContextTokens / 1024)
+
+        var rpRows: [HubRowSpec] = [
+            HubRowSpec(id: "personas", icon: "person.crop.circle.fill", tint: .teal, title: "Personas", subtitle: plural(settingsStore.personas.count, "persona"), keywords: "player identity", route: .personas)
+        ]
+        if display.enableJanitorHub {
+            rpRows.append(HubRowSpec(id: "janitor", icon: "globe", tint: .indigo, title: "JanitorAI Hub", subtitle: "Browse community bots & creators", keywords: "browse creators bots janitor", route: .characterHub))
+        }
+        rpRows.append(contentsOf: [
+            HubRowSpec(id: "chars", icon: "person.2.fill", tint: .blue, title: "Character Hub", subtitle: plural(charCount, "character"), keywords: "local library cards", route: .localCharacterHub),
+            HubRowSpec(id: "lore", icon: "book.closed.fill", tint: .mint, title: "Lorebooks & World Info", subtitle: plural(settingsStore.lorebooks.count, "lorebook"), keywords: "entries world info", route: .lorebooks),
+            HubRowSpec(id: "rp", icon: "paintbrush.pointed.fill", tint: .pink, title: "Text Styling & Dialogue Rules", subtitle: "\(plural(display.rpStyleRules.count, "rule")) · Prefill & Prompts", keywords: "highlight rp colors", route: .rpOptimizations),
+            HubRowSpec(id: "presets", icon: "slider.horizontal.3", tint: .purple, title: "Prompt Injections & Presets", subtitle: "\(plural(settingsStore.chatPresets.count, "preset")) · \(settingsStore.globalRegexes.count) global regex", keywords: "sillytavern regex prompts", route: .presetsSettings),
+        ])
+
+        return [
+            ("Roleplay & Characters", rpRows),
+            ("Visuals & Atmosphere", [
+                HubRowSpec(id: "display", icon: "sparkles.rectangle.stack", tint: .cyan, title: "Display, Themes & Glass", subtitle: "\(display.uiSurfaceTier.displayName) · Optics & Wallpaper", keywords: "oled liquid glass wallpaper theme", route: .displaySettings),
+                HubRowSpec(id: "fonts", icon: "textformat.size", tint: .orange, title: "Fonts & Typography", subtitle: display.useSystemFont ? "System Font" : (display.customFontName ?? "Custom Font"), keywords: "ttf size spacing font", route: .fontsSettings),
+                HubRowSpec(id: "chats", icon: "bubble.left.and.bubble.right.fill", tint: .blue, title: "Chat Layout & Motion", subtitle: "\(display.chatMessageStyle.displayName) · Jumper & Streaming", keywords: "interface streaming jumper", route: .chatsSettings),
+            ]),
+            ("AI Models & Endpoints", [
+                HubRowSpec(id: "providers", icon: "cpu", tint: .green, title: "Model Providers & API Keys", subtitle: "\(activeProvCount) active · NanoGPT & 62 presets · TTS", keywords: "nanogpt openrouter tts key provider", route: .providersSettings),
+                HubRowSpec(id: "defaults", icon: "dial.high.fill", tint: .yellow, title: "Default Models & Catalog", subtitle: settingsStore.activeModel()?.model.displayName ?? "Assign role models", keywords: "title summarizer ocr voice embedding", route: .defaultModels),
+                HubRowSpec(id: "budget", icon: "gauge.with.needle.fill", tint: .orange, title: "Context & Token Budget", subtitle: "\(windowK)k window · Compaction", keywords: "window compaction tokens", route: .contextBudget),
+            ]),
+            ("Data & Storage", [
+                HubRowSpec(id: "allchats", icon: "tray.full.fill", tint: .blue, title: "All Chats & History", subtitle: "Browse, search, pin & export conversations", keywords: "search import batch history", route: .allChats),
+                HubRowSpec(id: "backup", icon: "archivebox.fill", tint: .brown, title: "Backup, Restore & Storage", subtitle: "Portable .zip & storage maintenance", keywords: "zip cache resolution storage", route: .backup),
+            ]),
+            ("System & About", [
+                HubRowSpec(id: "about", icon: "info.circle.fill", tint: .gray, title: "About Domchat", subtitle: "Version \(ver) (\(build))", keywords: "version update onboarding github", route: .about),
+            ]),
+        ]
+    }
+
+    private func rowMatches(_ row: HubRowSpec, categoryTitle: String, query: String) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !q.isEmpty else { return true }
-        return title.lowercased().contains(q) || subtitle.lowercased().contains(q)
+        return row.title.lowercased().contains(q)
+            || row.subtitle.lowercased().contains(q)
+            || row.keywords.lowercased().contains(q)
+            || categoryTitle.lowercased().contains(q)
     }
 
     public var body: some View {
+        let trimmedQuery = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isSearching = !trimmedQuery.isEmpty
+        let flatMatches = categories.flatMap { cat in
+            cat.rows.filter { rowMatches($0, categoryTitle: cat.title, query: trimmedQuery) }
+        }
+
         DomChatOneUIScaffold(title: "Settings", bottomChinHeight: 72) {
             VStack(spacing: 16) {
                 DomChatSearchBar(text: $searchQuery, placeholder: "Search settings, models, personas...")
                     .padding(.horizontal, 16)
 
-                if needsProviderWarning && searchQuery.isEmpty {
+                if needsProviderWarning {
                     Button {
                         DomChatKeyboard.dismiss()
                         onSelectRoute(.providersSettings)
@@ -425,95 +488,55 @@ public struct SettingsHubView: View {
                                 .font(.title3)
                                 .foregroundStyle(Color(rgbHex: 0xFF453A))
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Provider Configuration Required")
+                                Text("Please configure API")
                                     .font(.subheadline.weight(.bold))
-                                    .foregroundStyle(.white)
-                                Text("Tap here to configure an API key or preset (NanoGPT, OpenRouter, etc.).")
+                                    .foregroundStyle(palette.onSurface)
+                                Text("Add a provider and model (NanoGPT, OpenRouter, Ollama, etc.).")
                                     .font(.caption)
-                                    .foregroundStyle(.white.opacity(0.75))
+                                    .foregroundStyle(palette.onSurfaceVariant)
                             }
                             Spacer()
-                            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.white.opacity(0.6))
                         }
                         .padding(14)
-                        .background(Color(rgbHex: 0xFF453A).opacity(0.16), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color(rgbHex: 0xFF453A).opacity(0.45), lineWidth: 0.8))
+                        .background(Color(rgbHex: 0xFF453A).opacity(0.14), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color(rgbHex: 0xFF453A).opacity(0.40), lineWidth: 0.8))
                     }
                     .buttonStyle(.plain)
                     .padding(.horizontal, 16)
                 }
 
-                // 1. Roleplay & Characters
-                DomChatSettingsGroup(title: "Roleplay & Characters", cornerRadius: 24) {
-                    if matches("Personas", "player identity") {
-                        navRow(icon: "person.crop.circle.fill", tint: .teal, title: "Personas", subtitle: "\(settingsStore.personas.count) personas", route: .personas)
+                if isSearching {
+                    if flatMatches.isEmpty {
+                        VStack(spacing: 8) {
+                            Image(systemName: "magnifyingglass")
+                                .font(.title2)
+                                .foregroundStyle(palette.onSurfaceVariant.opacity(0.6))
+                            Text("No Matching Settings")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(palette.onSurface)
+                            Text("Try searching for \"glass\", \"lorebook\", or \"API\".")
+                                .font(.caption)
+                                .foregroundStyle(palette.onSurfaceVariant)
+                        }
+                        .padding(28)
+                    } else {
+                        DomChatSettingsGroup(title: "Search Results (\(flatMatches.count))", cornerRadius: 20) {
+                            ForEach(Array(flatMatches.enumerated()), id: \.element.id) { idx, row in
+                                navRow(icon: row.icon, tint: row.tint, title: row.title, subtitle: row.subtitle, showDivider: idx < flatMatches.count - 1, route: row.route)
+                            }
+                        }
+                        .padding(.horizontal, 16)
                     }
-                    if display.enableJanitorHub && matches("JanitorAI Hub", "browse creators bots") {
-                        navRow(icon: "globe", tint: .indigo, title: "JanitorAI Hub", subtitle: "Browse community bots & creators", route: .characterHub)
-                    }
-                    if matches("Character Hub", "local library cards") {
-                        navRow(icon: "person.2.fill", tint: .blue, title: "Character Hub", subtitle: "\(settingsStore.assistants.filter { !$0.isDeleted }.count) characters", route: .localCharacterHub)
-                    }
-                    if matches("Lorebooks & World Info", "entries") {
-                        navRow(icon: "book.closed.fill", tint: .mint, title: "Lorebooks & World Info", subtitle: "\(settingsStore.lorebooks.count) lorebooks", route: .lorebooks)
-                    }
-                    if matches("Text Styling & Dialogue Rules", "highlight rp") {
-                        navRow(icon: "paintbrush.pointed.fill", tint: .pink, title: "Text Styling & Dialogue Rules", subtitle: "\(display.rpStyleRules.count) rules · Prefill & Prompts", route: .rpOptimizations)
-                    }
-                    if matches("Prompt Injections & Presets", "sillytavern regex") {
-                        navRow(icon: "slider.horizontal.3", tint: .purple, title: "Prompt Injections & Presets", subtitle: "\(settingsStore.chatPresets.count) presets · \(settingsStore.globalRegexes.count) global regex", showDivider: false, route: .presetsSettings)
-                    }
-                }
-                .padding(.horizontal, 16)
-
-                // 2. Visuals & Atmosphere
-                DomChatSettingsGroup(title: "Visuals & Atmosphere", cornerRadius: 24) {
-                    if matches("Display, Themes & Glass", "oled liquid glass wallpaper") {
-                        navRow(icon: "sparkles.rectangle.stack", tint: .cyan, title: "Display, Themes & Glass", subtitle: "\(display.uiSurfaceTier.displayName) · Optics & Wallpaper", route: .displaySettings)
-                    }
-                    if matches("Fonts & Typography", "ttf size spacing") {
-                        navRow(icon: "textformat.size", tint: .orange, title: "Fonts & Typography", subtitle: display.useSystemFont ? "System Font" : (display.customFontName ?? "Custom Font"), route: .fontsSettings)
-                    }
-                    if matches("Chat Layout & Motion", "interface streaming jumper") {
-                        navRow(icon: "bubble.left.and.bubble.right.fill", tint: .blue, title: "Chat Layout & Motion", subtitle: "\(display.chatMessageStyle.displayName) · Jumper & Streaming", showDivider: false, route: .chatsSettings)
+                } else {
+                    ForEach(categories, id: \.title) { cat in
+                        DomChatSettingsGroup(title: cat.title, cornerRadius: 18) {
+                            ForEach(Array(cat.rows.enumerated()), id: \.element.id) { idx, row in
+                                navRow(icon: row.icon, tint: row.tint, title: row.title, subtitle: row.subtitle, showDivider: idx < cat.rows.count - 1, route: row.route)
+                            }
+                        }
+                        .padding(.horizontal, 16)
                     }
                 }
-                .padding(.horizontal, 16)
-
-                // 3. AI Models & Endpoints
-                DomChatSettingsGroup(title: "AI Models & Endpoints", cornerRadius: 24) {
-                    if matches("Model Providers & API Keys", "nanogpt openrouter tts") {
-                        navRow(icon: "cpu", tint: .green, title: "Model Providers & API Keys", subtitle: "\(settingsStore.providers.filter(\.enabled).count) active · NanoGPT & 62 presets · TTS", route: .providersSettings)
-                    }
-                    if matches("Default Models & Catalog", "title summarizer ocr voice") {
-                        navRow(icon: "dial.high.fill", tint: .yellow, title: "Default Models & Catalog", subtitle: settingsStore.activeModel()?.model.displayName ?? "Assign role models", route: .defaultModels)
-                    }
-                    if matches("Context & Token Budget", "window compaction") {
-                        navRow(icon: "gauge.with.needle.fill", tint: .orange, title: "Context & Token Budget", subtitle: "\(display.contextBudgetConfig.maxContextTokens / 1000)k window · Compaction", showDivider: false, route: .contextBudget)
-                    }
-                }
-                .padding(.horizontal, 16)
-
-                // 4. Data & Storage
-                DomChatSettingsGroup(title: "Data & Storage", cornerRadius: 24) {
-                    if matches("All Chats & History", "search import batch") {
-                        navRow(icon: "tray.full.fill", tint: .blue, title: "All Chats & History", subtitle: "Browse, search, pin & export conversations", route: .allChats)
-                    }
-                    if matches("Backup, Restore & Storage", "zip cache resolution") {
-                        navRow(icon: "archivebox.fill", tint: .brown, title: "Backup, Restore & Storage", subtitle: "Portable .zip & storage maintenance", showDivider: false, route: .backup)
-                    }
-                }
-                .padding(.horizontal, 16)
-
-                // 5. System & About
-                DomChatSettingsGroup(title: "System & About", cornerRadius: 24) {
-                    if matches("About Domchat", "version update onboarding") {
-                        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.1.1"
-                        let build = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "48"
-                        navRow(icon: "info.circle.fill", tint: .gray, title: "About Domchat", subtitle: "Version \(ver) (\(build))", showDivider: false, route: .about)
-                    }
-                }
-                .padding(.horizontal, 16)
             }
         }
     }

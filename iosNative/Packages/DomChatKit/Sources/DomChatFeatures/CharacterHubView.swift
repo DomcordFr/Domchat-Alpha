@@ -648,7 +648,7 @@ public struct LocalCharacterHubView: View {
         ZStack(alignment: .bottomTrailing) {
             DomChatOneUIScaffold(
                 title: "Characters",
-                subtitle: "\(visibleAssistants.count) Character(s)",
+                subtitle: visibleAssistants.count == 1 ? "1 Character" : "\(visibleAssistants.count) Characters",
                 trailing: {
                     HStack(spacing: 8) {
                         Button {
@@ -914,7 +914,7 @@ public struct LocalCharacterHubView: View {
                 if let c = assistant.creator, !c.isEmpty {
                     Text("by \(c)").font(.caption2).foregroundStyle(.white.opacity(0.55))
                 }
-                Text("\(1 + assistant.alternateGreetings.count) greeting(s)")
+                Text((1 + assistant.alternateGreetings.count) == 1 ? "1 greeting" : "\(1 + assistant.alternateGreetings.count) greetings")
                     .font(.caption2)
                     .foregroundStyle(.white.opacity(0.45))
             }

@@ -172,6 +172,8 @@ public struct ContextUsagePopupSheet: View {
     private let onExportChat: (() -> Void)?
     private let onClose: () -> Void
 
+    @Environment(\.domChatPalette) private var palette
+    @Environment(\.colorScheme) private var colorScheme
     @State private var isEditMode = false
     @State private var customWindowLimit: Double
 
@@ -196,19 +198,29 @@ public struct ContextUsagePopupSheet: View {
         max(0, Int(((1.0 - breakdown.utilizationFraction) * 100).rounded()))
     }
 
+    private func compactTok(_ n: Int) -> String {
+        if n >= 1024 {
+            let k = Double(n) / 1024.0
+            return k >= 100 ? String(format: "%.0fk", k) : String(format: "%.1fk", k)
+        }
+        return "\(n)"
+    }
+
     public var body: some View {
+        let dark = colorScheme == .dark
+        let subtleBorder = dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder
         VStack(spacing: 12) {
             DomChatSheetDragHandle()
 
             // Animated Header
             HStack(alignment: .firstTextBaseline) {
-                Text(isEditMode ? "Target Limit: \(Int(customWindowLimit / 1000))k" : "\(breakdown.usedInputTokens.formatted()) / \(breakdown.totalCapacityTokens.formatted()) tok")
+                Text(isEditMode ? "Target Limit: \(Int(customWindowLimit / 1024))k" : "\(compactTok(breakdown.usedInputTokens)) of \(compactTok(breakdown.totalCapacityTokens)) tokens")
                     .font(.headline.monospacedDigit())
-                    .foregroundStyle(.white)
+                    .foregroundStyle(palette.onSurface)
                 Spacer()
-                Text(isEditMode ? "Floor: 8,192 tok" : "\(remainingPct)% remaining")
+                Text(isEditMode ? "Floor: 8k" : "\(remainingPct)% available")
                     .font(.caption.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.65))
+                    .foregroundStyle(palette.onSurfaceVariant)
             }
 
             // Interactive 18pt Stacked Capsule Bar + Edit/Reset Long Press
@@ -284,29 +296,33 @@ public struct ContextUsagePopupSheet: View {
                 legend(Color(rgbHex: 0x8B5CF6), "Mem \(breakdown.memoryTokens)")
             }
 
-            // #000000 Details Card (12pt corners, 0.5pt rim)
+            // Details Card
             VStack(spacing: 8) {
                 detailRow("Active Model", modelName)
                 detailRow("Total Window", "\(breakdown.totalCapacityTokens.formatted()) tok")
-                detailRow("Available Input", "\(max(0, breakdown.totalCapacityTokens - breakdown.reservedResponseTokens).formatted()) tok")
+                detailRow("Available Input", "\(max(0, breakdown.totalCapacityTokens - breakdown.reservedResponseTokens - breakdown.usedInputTokens).formatted()) tok")
+                if breakdown.attachmentTokens > 0 {
+                    detailRow("Attachments", "\(breakdown.attachmentTokens.formatted()) tok")
+                }
+                detailRow("Reserved Output", "\(breakdown.reservedResponseTokens.formatted()) tok")
                 detailRow("Chat Messages", "\(breakdown.visibleMessageCount) / \(breakdown.totalMessageCount)")
                 if let p = breakdown.lastObservedPromptTokens, let c = breakdown.lastObservedCompletionTokens {
-                    detailRow("Last Billed", "\(p) in · \(c) out")
+                    detailRow("Last Billed", "\(p.formatted()) in · \(c.formatted()) out")
                 }
             }
             .padding(12)
-            .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+            .background(dark ? palette.surfaceContainer : palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(subtleBorder, lineWidth: 0.5))
 
             if let onExportChat {
                 Button(action: onExportChat) {
                     Label("Export Chat", systemImage: "square.and.arrow.up")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(palette.onSurface)
                         .frame(maxWidth: .infinity)
                         .frame(height: 38)
-                        .background(Color.black, in: Capsule())
-                        .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                        .background(dark ? palette.surfaceContainer : palette.surface, in: Capsule())
+                        .overlay(Capsule().strokeBorder(subtleBorder, lineWidth: 0.5))
                 }
                 .buttonStyle(.plain)
             }
@@ -316,21 +332,21 @@ public struct ContextUsagePopupSheet: View {
         .padding(.horizontal, 20)
         .padding(.top, 8)
         .padding(.bottom, 20)
-        .background(Color.black.ignoresSafeArea())
+        .background(palette.background.ignoresSafeArea())
     }
 
     private func legend(_ color: Color, _ label: String) -> some View {
         HStack(spacing: 4) {
             Circle().fill(color).frame(width: 8, height: 8)
-            Text(label).font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.75))
+            Text(label).font(.caption2.monospacedDigit()).foregroundStyle(palette.onSurfaceVariant)
         }
     }
 
     private func detailRow(_ left: String, _ right: String) -> some View {
         HStack {
-            Text(left).font(.caption).foregroundStyle(.white.opacity(0.60))
+            Text(left).font(.caption).foregroundStyle(palette.onSurfaceVariant)
             Spacer()
-            Text(right).font(.caption.monospacedDigit().weight(.semibold)).foregroundStyle(.white)
+            Text(right).font(.caption.monospacedDigit().weight(.semibold)).foregroundStyle(palette.onSurface)
         }
     }
 }
@@ -1188,6 +1204,9 @@ public struct ChatMessageActionsSheet: View {
     let onRequestDelete: () -> Void
     let onClose: () -> Void
 
+    @Environment(\.domChatPalette) private var palette
+    @Environment(\.colorScheme) private var colorScheme
+
     public init(
         message: ChatMessage,
         isSpeaking: Bool,
@@ -1210,27 +1229,37 @@ public struct ChatMessageActionsSheet: View {
         VStack(spacing: 10) {
             DomChatSheetDragHandle()
 
-            row("Select & Copy", icon: "text.viewfinder", tint: .white) {
+            row("Select & Copy", icon: "text.viewfinder", tint: palette.onSurface) {
                 onClose()
                 onSelectiveCopy()
             }
             if message.role == .assistant {
-                row(isSpeaking ? "Stop TTS" : "Read Aloud (TTS)", icon: isSpeaking ? "stop.circle.fill" : "speaker.wave.2.fill", tint: .white) {
+                row(isSpeaking ? "Stop Reading" : "Read Aloud", icon: isSpeaking ? "stop.circle.fill" : "speaker.wave.2.fill", tint: palette.onSurface) {
                     onClose()
                     onToggleTTS()
                 }
             }
-            row("Create Fork", icon: "tuningfork", tint: .white) {
+            row("Create Fork", icon: "tuningfork", tint: palette.onSurface) {
                 onClose()
                 onFork()
             }
 
-            Rectangle().fill(Color.white.opacity(0.12)).frame(height: 0.5).padding(.vertical, 4)
+            Rectangle().fill(palette.outlineVariant.opacity(0.6)).frame(height: 0.5).padding(.vertical, 4)
 
-            row("Delete Message", icon: "trash.fill", tint: Color(rgbHex: 0xE53935)) {
+            // Solid #E53935 red Delete button with white text matching Android
+            Button {
                 onClose()
                 onRequestDelete()
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "trash.fill").font(.system(size: 16)).foregroundStyle(.white).frame(width: 24)
+                    Text("Delete Message").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                    Spacer()
+                }
+                .padding(14)
+                .background(Color(rgbHex: 0xE53935), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
+            .buttonStyle(.plain)
 
             VStack(spacing: 2) {
                 Text(message.createdAt.formatted(date: .abbreviated, time: .shortened))
@@ -1239,26 +1268,30 @@ public struct ChatMessageActionsSheet: View {
                 }
             }
             .font(.caption2)
-            .foregroundStyle(.white.opacity(0.50))
+            .foregroundStyle(palette.onSurfaceVariant)
             .padding(.top, 10)
 
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 18)
-        .background(Color.black.ignoresSafeArea())
+        .background(palette.background.ignoresSafeArea())
     }
 
     private func row(_ title: String, icon: String, tint: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        let dark = colorScheme == .dark
+        return Button(action: action) {
             HStack(spacing: 12) {
                 Image(systemName: icon).font(.system(size: 16)).foregroundStyle(tint).frame(width: 24)
                 Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(tint)
                 Spacer()
             }
             .padding(14)
-            .background(Color.black, in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(tint == .white ? AnyShapeStyle(DomChatTokens.specularBorderSubtle) : AnyShapeStyle(tint.opacity(0.35)), lineWidth: 0.5))
+            .background(dark ? palette.surfaceContainer : palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder, lineWidth: 0.5)
+            )
         }
         .buttonStyle(.plain)
     }
@@ -1267,11 +1300,8 @@ public struct ChatMessageActionsSheet: View {
 public struct ChatMessageCopySheet: View {
     let text: String
     let onClose: () -> Void
-    @State private var selectedLines: Set<Int> = []
-
-    private var paragraphs: [String] {
-        text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-    }
+    @Environment(\.domChatPalette) private var palette
+    @Environment(\.colorScheme) private var colorScheme
 
     public init(text: String, onClose: @escaping () -> Void) {
         self.text = text
@@ -1279,64 +1309,54 @@ public struct ChatMessageCopySheet: View {
     }
 
     public var body: some View {
+        let dark = colorScheme == .dark
         VStack(spacing: 0) {
-            DomChatSheetHeader(title: "Select & Copy", subtitle: "Tap paragraphs or copy all", onClose: onClose) {
+            DomChatSheetHeader(title: "Select & Copy", subtitle: "Long-press to select text or copy all", onClose: onClose) {
                 Button("Copy All") {
                     UIPasteboard.general.string = text
                     DomChatToastCenter.shared.show("Copied full message", style: .success)
                     onClose()
                 }
                 .font(.caption.weight(.bold))
-                .foregroundStyle(.black)
+                .foregroundStyle(palette.onPrimary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(Color.white, in: Capsule())
+                .background(palette.primary, in: Capsule())
                 .buttonStyle(.plain)
             }
 
-            ScrollView {
+            if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 VStack(spacing: 8) {
-                    ForEach(Array(paragraphs.enumerated()), id: \.offset) { idx, line in
-                        let selected = selectedLines.contains(idx)
-                        Button {
-                            if selected { selectedLines.remove(idx) }
-                            else { selectedLines.insert(idx) }
-                        } label: {
-                            HStack(alignment: .top, spacing: 10) {
-                                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(selected ? .white : .white.opacity(0.35))
-                                Text(line)
-                                    .font(.subheadline)
-                                    .foregroundStyle(.white)
-                                    .multilineTextAlignment(.leading)
-                                Spacer()
-                            }
-                            .padding(12)
-                            .background(Color.black, in: RoundedRectangle(cornerRadius: 14))
-                            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(selected ? DomChatTokens.specularBorderGradient : DomChatTokens.specularBorderSubtle, lineWidth: selected ? 0.9 : 0.5))
-                        }
-                        .buttonStyle(.plain)
-                    }
+                    Spacer()
+                    Image(systemName: "doc.text")
+                        .font(.title2)
+                        .foregroundStyle(palette.onSurfaceVariant.opacity(0.6))
+                    Text("No text to copy")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(palette.onSurfaceVariant)
+                    Spacer()
                 }
-                .padding(16)
-            }
-            .domChatFadeEdges(topHeight: 16, bottomHeight: 24)
-
-            if !selectedLines.isEmpty {
-                Button("Copy Selected (\(selectedLines.count))") {
-                    let picked = paragraphs.enumerated().filter { selectedLines.contains($0.offset) }.map(\.element).joined(separator: "\n\n")
-                    UIPasteboard.general.string = picked
-                    DomChatToastCenter.shared.show("Copied \(selectedLines.count) section(s)", style: .success)
-                    onClose()
+                .frame(maxWidth: .infinity)
+            } else {
+                ScrollView {
+                    Text(text)
+                        .font(.body)
+                        .foregroundStyle(palette.onSurface)
+                        .lineSpacing(4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(18)
+                        .textSelection(.enabled)
+                        .background(dark ? palette.surfaceContainer : palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .strokeBorder(dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder, lineWidth: 0.5)
+                        )
+                        .padding(16)
                 }
-                .font(.subheadline.weight(.bold))
-                .foregroundStyle(.black)
-                .frame(maxWidth: .infinity).frame(height: 46)
-                .background(Color.white, in: Capsule())
-                .padding(16)
+                .domChatFadeEdges(topHeight: 16, bottomHeight: 24)
             }
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(palette.background.ignoresSafeArea())
     }
 }
 

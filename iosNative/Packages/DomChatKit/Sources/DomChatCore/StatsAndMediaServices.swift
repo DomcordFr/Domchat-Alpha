@@ -19,6 +19,9 @@ public final class StatsEngine: StatsProviding, Sendable {
         let cal = Calendar.current
         var totalMessages = 0
         var totalTokens = 0
+        var inputTokens = 0
+        var outputTokens = 0
+        var cachedTokens = 0
         var countsByDay: [Date: Int] = [:]
 
         for conv in conversations {
@@ -26,6 +29,9 @@ public final class StatsEngine: StatsProviding, Sendable {
                 let msg = node.currentMessage
                 totalMessages += 1
                 if let usage = msg.usage {
+                    inputTokens += usage.promptTokens
+                    outputTokens += usage.completionTokens
+                    cachedTokens += usage.cachedTokens ?? 0
                     totalTokens += usage.totalTokens > 0 ? usage.totalTokens : (usage.promptTokens + usage.completionTokens)
                 }
                 let day = cal.startOfDay(for: msg.createdAt)
@@ -33,10 +39,10 @@ public final class StatsEngine: StatsProviding, Sendable {
             }
         }
 
-        // Build trailing 84-day (12-week) calendar series ending today
+        // Real trailing 365-day (12-month) calendar series ending today
         let today = cal.startOfDay(for: Date())
         var daily: [StatsDailyActivity] = []
-        for offset in stride(from: -83, through: 0, by: 1) {
+        for offset in stride(from: -364, through: 0, by: 1) {
             if let date = cal.date(byAdding: .day, value: offset, to: today) {
                 daily.append(StatsDailyActivity(date: date, count: countsByDay[date, default: 0]))
             }
@@ -58,6 +64,9 @@ public final class StatsEngine: StatsProviding, Sendable {
             totalConversations: conversations.count,
             totalMessages: totalMessages,
             totalTokens: totalTokens,
+            inputTokens: inputTokens,
+            outputTokens: outputTokens,
+            cachedTokens: cachedTokens,
             activeStreakDays: streak,
             dailyActivity: daily
         )

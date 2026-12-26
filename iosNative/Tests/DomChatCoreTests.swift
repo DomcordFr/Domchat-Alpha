@@ -3,6 +3,7 @@ import SwiftUI
 @testable import DomChatContracts
 @testable import DomChatCore
 @testable import DomChatDesignSystem
+@testable import DomChatFeatures
 
 final class DomChatCoreTests: XCTestCase {
 
@@ -832,6 +833,82 @@ final class DomChatCoreTests: XCTestCase {
         // sRGB linearized luminance check: white > 0.9, black < 0.01
         XCTAssertGreaterThan(Color.white.relativeLuminance, 0.95)
         XCTAssertLessThan(Color.black.relativeLuminance, 0.01)
+    }
+
+    // MARK: - Phase 4 Regression Tests
+
+    func testMarkdownBlockParserAndHtmlSanitizer() {
+        let md = """
+        <think>hidden reasoning</think>
+        # Vault Status
+
+        Intro line here.
+
+        ```text
+        Vault III · Tide Window: 19 min
+        ```
+
+        > Watch the stairwell.
+
+        - Brass key
+        - Silver clasp
+
+        | Key | Value |
+        | --- | --- |
+        | Tide | 19m |
+
+        ---
+
+        ![Map](https://example.com/map.png)
+        """
+        let blocks = MarkdownBlockParser.parse(md)
+        XCTAssertTrue(blocks.contains(where: { if case .heading(1, "Vault Status") = $0 { return true }; return false }))
+        XCTAssertTrue(blocks.contains(where: { if case .codeBlock("text", "Vault III · Tide Window: 19 min") = $0 { return true }; return false }))
+        XCTAssertTrue(blocks.contains(where: { if case .blockquote("Watch the stairwell.") = $0 { return true }; return false }))
+        XCTAssertTrue(blocks.contains(where: { if case .unorderedList(["Brass key", "Silver clasp"]) = $0 { return true }; return false }))
+        XCTAssertTrue(blocks.contains(where: { if case .table(let h, let r) = $0 { return h == ["Key", "Value"] && r == [["Tide", "19m"]] }; return false }))
+        XCTAssertTrue(blocks.contains(.horizontalRule))
+        XCTAssertTrue(blocks.contains(where: { if case .image("Map", "https://example.com/map.png") = $0 { return true }; return false }))
+        XCTAssertFalse(blocks.description.contains("hidden reasoning"))
+
+        // Pure <style> stub must not trigger HTML WebView hijack
+        XCTAssertFalse(HtmlBlockDetector.containsRenderableHtml("<style>.x{color:red;}</style>Plain text"))
+        XCTAssertTrue(HtmlBlockDetector.containsRenderableHtml("<div class=\"card\">Hello</div>"))
+
+        // Sanitizer strips dangerous tags, @import, position:fixed, and 100vh
+        let dirty = #"<div style="position:fixed;height:100vh">@import url('bad');<iframe src="x"></iframe><script>alert(1)</script>Safe</div>"#
+        let clean = HtmlBlockDetector.sanitize(dirty)
+        XCTAssertFalse(clean.contains("<iframe"))
+        XCTAssertFalse(clean.contains("<script"))
+        XCTAssertFalse(clean.contains("@import"))
+        XCTAssertFalse(clean.contains("position:fixed"))
+        XCTAssertFalse(clean.contains("100vh"))
+        XCTAssertTrue(clean.contains("Safe"))
+    }
+
+    // MARK: - Phase 5 Regression Tests
+
+    func testStatsEngineReal12MonthWindowAndTokenBreakdown() throws {
+        let db = try AppDatabase(path: nil)
+        let now = Date()
+        let conv = Conversation(
+            assistantId: DomChatDefaults.defaultAssistantID,
+            title: "Token Check",
+            messageNodes: [
+                MessageNode(messages: [
+                    ChatMessage(role: .assistant, parts: [.text(id: UUID(), text: "Hi")], createdAt: now, usage: TokenUsage(promptTokens: 100, completionTokens: 40, totalTokens: 140, cachedTokens: 25)),
+                    ChatMessage(role: .assistant, parts: [.text(id: UUID(), text: "Alt")], createdAt: now, usage: TokenUsage(promptTokens: 999, completionTokens: 999)),
+                ], selectIndex: 0)
+            ]
+        )
+        try db.saveConversation(conv)
+        let stats = try StatsEngine(database: db).computeStats()
+        XCTAssertEqual(stats.dailyActivity.count, 365)
+        XCTAssertEqual(stats.inputTokens, 100)
+        XCTAssertEqual(stats.outputTokens, 40)
+        XCTAssertEqual(stats.cachedTokens, 25)
+        XCTAssertEqual(stats.totalTokens, 140)
+        XCTAssertEqual(stats.activeStreakDays, 1)
     }
 }
 

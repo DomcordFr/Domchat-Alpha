@@ -152,7 +152,7 @@ public struct CharacterInspectorSheet: View {
                                 }
                                 .buttonStyle(.plain)
                             }
-                            pillBadge("\(1 + assistant.alternateGreetings.count) scenario greeting(s)")
+                            pillBadge((1 + assistant.alternateGreetings.count) == 1 ? "1 greeting" : "\(1 + assistant.alternateGreetings.count) greetings")
                             if let ver = assistant.characterVersion, !ver.isEmpty {
                                 pillBadge("v\(ver)")
                             }
