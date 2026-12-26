@@ -495,7 +495,7 @@ extension DomChatSettingItem {
             return palette.onSurface
         }()
 
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             let rowContent = HStack(spacing: 14) {
                 if let icon {
                     Image(systemName: icon)
@@ -798,7 +798,7 @@ public extension DomChatSheetHeader where Trailing == EmptyView {
 extension DomChatSheetHeader {
     public var body: some View {
         let dark = colorScheme == .dark
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             DomChatSheetDragHandle()
 
             HStack(spacing: 12) {
@@ -983,88 +983,90 @@ public struct DomChatToastOverlay: View {
         let dark = colorScheme == .dark
         VStack {
             if let toast = center.currentToast {
-                let isLong = toast.message.count > 80
-                HStack(spacing: 10) {
-                    if let icon = toast.style.systemIcon {
-                        Image(systemName: icon)
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(toast.style.accentColor)
-                    }
-
-                    Text(toast.message)
-                        .font(.system(size: 13.5, weight: .medium))
-                        .foregroundStyle(dark ? .white : palette.onSurface)
-                        .lineLimit(expanded || !isLong ? 6 : 2)
-                        .multilineTextAlignment(.leading)
-
-                    Spacer(minLength: 0)
-
-                    if let actionLabel = toast.actionLabel, let action = toast.action {
-                        Button(actionLabel) {
-                            action()
-                            center.dismiss()
-                        }
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(toast.style == .normal ? palette.primary : toast.style.accentColor)
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .background(
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(dark ? Color.black.opacity(0.92) : palette.surface.opacity(0.96))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                .strokeBorder(
-                                    toast.style == .normal
-                                        ? (dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder)
-                                        : toast.style.accentColor.opacity(0.45),
-                                    lineWidth: 0.8
-                                )
-                        )
-                )
-                .shadow(color: .black.opacity(dark ? 0.55 : 0.16), radius: 14, y: 6)
-                .padding(.horizontal, 18)
-                .padding(.top, 8)
-                .offset(x: dragOffsetX)
-                .onTapGesture {
-                    if isLong {
-                        withAnimation(.easeOut(duration: 0.18)) { expanded.toggle() }
-                    }
-                }
-                .gesture(
-                    DragGesture(minimumDistance: 10)
-                        .onChanged { value in
-                            dragOffsetX = value.translation.width
-                        }
-                        .onEnded { value in
-                            if abs(value.translation.width) > 80 {
-                                if hapticsEnabled {
-                                    UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.6)
-                                }
-                                center.dismiss()
-                                dragOffsetX = 0
-                            } else {
-                                withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
-                                    dragOffsetX = 0
-                                }
-                            }
-                        }
-                )
-                .onChange(of: toast.id) { _, _ in
-                    dragOffsetX = 0
-                    expanded = false
-                }
-                .onDisappear {
-                    dragOffsetX = 0
-                    expanded = false
-                }
-                .transition(.move(edge: .top).combined(with: .scale(scale: 0.78)).combined(with: .opacity))
+                toastCard(toast, dark: dark, center: center)
             }
             Spacer()
         }
         .allowsHitTesting(center.currentToast != nil)
+    }
+
+    private func toastCard(_ toast: DomChatToastMessage, dark: Bool, center: DomChatToastCenter) -> some View {
+        let isLong = toast.message.count > 80
+        let strokeColor: Color = toast.style == .normal
+            ? (dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder)
+            : toast.style.accentColor.opacity(0.45)
+        let fillColor: Color = dark ? Color.black.opacity(0.92) : palette.surface.opacity(0.96)
+        let borderShape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+
+        return HStack(spacing: 10) {
+            if let icon = toast.style.systemIcon {
+                Image(systemName: icon)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(toast.style.accentColor)
+            }
+
+            Text(toast.message)
+                .font(.system(size: 13.5, weight: .medium))
+                .foregroundStyle(dark ? .white : palette.onSurface)
+                .lineLimit(expanded || !isLong ? 6 : 2)
+                .multilineTextAlignment(.leading)
+
+            Spacer(minLength: 0)
+
+            if let actionLabel = toast.actionLabel, let action = toast.action {
+                Button(actionLabel) {
+                    action()
+                    center.dismiss()
+                }
+                .font(.caption.weight(.bold))
+                .foregroundStyle(toast.style == .normal ? palette.primary : toast.style.accentColor)
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(
+            borderShape
+                .fill(fillColor)
+                .overlay(borderShape.strokeBorder(strokeColor, lineWidth: 0.8))
+        )
+        .shadow(color: .black.opacity(dark ? 0.55 : 0.16), radius: 14, y: 6)
+        .padding(.horizontal, 18)
+        .padding(.top, 8)
+        .offset(x: dragOffsetX)
+        .onTapGesture {
+            if isLong {
+                withAnimation(.easeOut(duration: 0.18)) { expanded.toggle() }
+            }
+        }
+        .gesture(
+            DragGesture(minimumDistance: 10)
+                .onChanged { value in
+                    dragOffsetX = value.translation.width
+                }
+                .onEnded { value in
+                    if abs(value.translation.width) > 80 {
+                        if hapticsEnabled {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.6)
+                        }
+                        center.dismiss()
+                        dragOffsetX = 0
+                    } else {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
+                            dragOffsetX = 0
+                        }
+                    }
+                }
+        )
+        .onChange(of: toast.id) { _, _ in
+            dragOffsetX = 0
+            expanded = false
+        }
+        .onDisappear {
+            dragOffsetX = 0
+            expanded = false
+        }
+        .transition(.move(edge: .top).combined(with: .scale(scale: 0.78)).combined(with: .opacity))
     }
 }
 

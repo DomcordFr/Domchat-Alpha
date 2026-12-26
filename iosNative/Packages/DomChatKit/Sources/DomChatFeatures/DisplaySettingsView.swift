@@ -656,6 +656,45 @@ public struct FontsAndTypographyView: View {
 
     private var display: DisplaySetting { settingsStore.displaySetting }
 
+    private func fontGridCard(_ spec: BundledFontSpec) -> some View {
+        let isSelected: Bool = (display.customFontName ?? "") == spec.psName && (spec.psName.isEmpty == display.useSystemFont)
+        let sampleFont: Font = spec.psName.isEmpty ? Font.system(size: 26, weight: .semibold) : Font.custom(spec.psName, size: 26)
+        let strokeColor: Color = isSelected ? Color(rgbHex: 0x34D399) : DomChatTokens.specularBorderSubtle
+        let strokeWidth: CGFloat = isSelected ? 1.2 : 0.5
+
+        return Button {
+            settingsStore.updateDisplaySetting { d in
+                d.useSystemFont = spec.psName.isEmpty
+                d.customFontName = spec.psName.isEmpty ? nil : spec.psName
+            }
+            haptics.perform(.tick, enabled: display.enableUIHaptics)
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Aa")
+                        .font(sampleFont)
+                        .foregroundStyle(.white)
+                    Spacer()
+                    if isSelected {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(rgbHex: 0x34D399))
+                    }
+                }
+                Text(spec.label)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.75))
+                    .lineLimit(1)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.black, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(strokeColor, lineWidth: strokeWidth)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
     private var filteredFonts: [BundledFontSpec] {
         guard fontCategory != .all else { return bundledFonts }
         return bundledFonts.filter { $0.category == fontCategory }
@@ -719,39 +758,8 @@ public struct FontsAndTypographyView: View {
                 DomChatSegmentedTabs(tabs: FontCategory.allCases, selection: $fontCategory, height: 36, label: \.rawValue)
 
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                    ForEach(filteredFonts) { spec in
-                        let isSelected = (display.customFontName ?? "") == spec.psName && (spec.psName.isEmpty == display.useSystemFont)
-                        Button {
-                            settingsStore.updateDisplaySetting { d in
-                                d.useSystemFont = spec.psName.isEmpty
-                                d.customFontName = spec.psName.isEmpty ? nil : spec.psName
-                            }
-                            haptics.perform(.tick, enabled: display.enableUIHaptics)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Text("Aa")
-                                        .font(spec.psName.isEmpty ? .system(size: 26, weight: .semibold) : .custom(spec.psName, size: 26))
-                                        .foregroundStyle(.white)
-                                    Spacer()
-                                    if isSelected {
-                                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(rgbHex: 0x34D399))
-                                    }
-                                }
-                                Text(spec.label)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.white.opacity(0.75))
-                                    .lineLimit(1)
-                            }
-                            .padding(12)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color.black, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .strokeBorder(isSelected ? Color(rgbHex: 0x34D399) : DomChatTokens.specularBorderSubtle, lineWidth: isSelected ? 1.2 : 0.5)
-                            )
-                        }
-                        .buttonStyle(.plain)
+                    ForEach(filteredFonts, id: \.psName) { (spec: BundledFontSpec) in
+                        fontGridCard(spec)
                     }
                 }
 
