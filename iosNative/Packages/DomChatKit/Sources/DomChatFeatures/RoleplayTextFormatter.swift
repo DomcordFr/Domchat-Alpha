@@ -51,6 +51,22 @@ public enum MarkdownBlock: Equatable, Sendable {
     case table(headers: [String], rows: [[String]])
     case image(alt: String, url: String)
     case horizontalRule
+
+    public static func == (lhs: MarkdownBlock, rhs: MarkdownBlock) -> Bool {
+        switch (lhs, rhs) {
+        case (.paragraph(let a), .paragraph(let b)): return a == b
+        case (.heading(let l1, let t1), .heading(let l2, let t2)): return l1 == l2 && t1 == t2
+        case (.codeBlock(let la1, let c1), .codeBlock(let la2, let c2)): return la1 == la2 && c1 == c2
+        case (.blockquote(let a), .blockquote(let b)): return a == b
+        case (.unorderedList(let a), .unorderedList(let b)): return a == b
+        case (.orderedList(let a), .orderedList(let b)):
+            return a.count == b.count && zip(a, b).allSatisfy { $0.0 == $1.0 && $0.1 == $1.1 }
+        case (.table(let h1, let r1), .table(let h2, let r2)): return h1 == h2 && r1 == r2
+        case (.image(let a1, let u1), .image(let a2, let u2)): return a1 == a2 && u1 == u2
+        case (.horizontalRule, .horizontalRule): return true
+        default: return false
+        }
+    }
 }
 
 public enum MarkdownBlockParser {
