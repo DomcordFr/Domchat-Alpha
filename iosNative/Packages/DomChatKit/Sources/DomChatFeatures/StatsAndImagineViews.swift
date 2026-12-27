@@ -533,17 +533,26 @@ public struct MemorySettingsView: View {
                         .padding(.horizontal, 14)
                         .padding(.bottom, 14)
                     } else {
-                        ForEach(Array(memories.enumerated()), id: \.element.id) { idx, mem in
-                            DomChatSettingItem(
-                                title: mem.content,
-                                subtitle: "\(mem.kind == .core ? "CORE" : "ADAPTIVE") · \(mem.createdAt.formatted(date: .abbreviated, time: .shortened))",
-                                showDivider: idx < memories.count - 1
+                        ForEach(Array(memories.enumerated()), id: \.element.id) { _, mem in
+                            DomChatPhysicsSwipeToDelete(
+                                baseCornerRadius: 12,
+                                onDelete: {
+                                    try? memoryManager.deleteMemory(id: mem.id)
+                                    memories.removeAll { $0.id == mem.id }
+                                }
                             ) {
-                                Button(role: .destructive) {
-                                    memoryPendingDelete = mem
-                                    showDeleteMemoryConfirm = true
-                                } label: { Image(systemName: "trash").font(.caption).foregroundStyle(.red) }
-                                .buttonStyle(.plain)
+                                DomChatSettingItem(
+                                    title: mem.content,
+                                    subtitle: "\(mem.kind == .core ? "CORE" : "ADAPTIVE") · \(mem.createdAt.formatted(date: .abbreviated, time: .shortened))",
+                                    showDivider: false
+                                ) {
+                                    Button(role: .destructive) {
+                                        memoryPendingDelete = mem
+                                        showDeleteMemoryConfirm = true
+                                    } label: { Image(systemName: "trash").font(.caption).foregroundStyle(.white.opacity(0.45)) }
+                                    .buttonStyle(.plain)
+                                }
+                                .background(Color.black)
                             }
                         }
                     }

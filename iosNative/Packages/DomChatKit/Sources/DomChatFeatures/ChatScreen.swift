@@ -46,6 +46,7 @@ public struct ChatScreen: View {
     @State private var showCreatorNotesSheet = false
     @State private var showContextBudgetSheet = false
     @State private var showExportSheet = false
+    @State private var showExpandedComposer = false
 
     @State private var editingNode: MessageNode? = nil
     @State private var editDraftText = ""
@@ -373,6 +374,29 @@ public struct ChatScreen: View {
         .sheet(isPresented: $showContextBudgetSheet) {
             ContextBudgetSettingsView(settingsStore: settingsStore)
                 .presentationDetents([.fraction(0.85), .large])
+        }
+        .sheet(isPresented: $showExpandedComposer) {
+            VStack(spacing: 0) {
+                DomChatSheetHeader(title: "Expand Composer", subtitle: "Write long roleplay turns comfortably", onClose: { showExpandedComposer = false })
+                TextEditor(text: $inputText)
+                    .scrollContentBackground(.hidden)
+                    .font(.body)
+                    .foregroundStyle(.white)
+                    .padding(14)
+                    .background(Color.black)
+                HStack {
+                    Text("\(inputText.split(whereSeparator: \.isWhitespace).count) words · \(inputText.count) chars")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.55))
+                    Spacer()
+                    Button("Done") { showExpandedComposer = false }
+                        .domChatOledButtonStyle(emphasized: true)
+                }
+                .padding(16)
+            }
+            .background(Color.black.ignoresSafeArea())
+            .presentationDetents([.large])
+            .presentationDragIndicator(.hidden)
         }
         .sheet(isPresented: Binding(
             get: { moreActionsMessage != nil },
@@ -1018,6 +1042,23 @@ public struct ChatScreen: View {
 
                     let hasContent = !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingAttachments.isEmpty
 
+                    // Fullscreen expand button when message grows multiline (matches MinimalChatInput.kt:1149-1158)
+                    if inputText.count > 70 || inputText.contains("\n") {
+                        Button {
+                            DomChatKeyboard.dismiss()
+                            haptics.perform(.pop, enabled: display.enableUIHaptics)
+                            showExpandedComposer = true
+                        } label: {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(effectivePalette.onSurfaceVariant)
+                                .frame(width: 26, height: 26)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Expand Composer")
+                    }
+
                     // Compact 16pt liquid-glass context circle inside composer bar (matches MinimalChatInput.kt:1167-1190)
                     Button {
                         DomChatKeyboard.dismiss()
@@ -1276,6 +1317,8 @@ private struct MessageNodeBubbleView: View {
     @State private var actionsExpanded = false
     @State private var webViewHeight: CGFloat = 120
     @State private var branchDirection: CGFloat = 1
+    @State private var swipeDragX: CGFloat = 0
+    @State private var swipeThresholdCrossed = false
 
     private var message: ChatMessage { node.currentMessage }
     private var isUser: Bool { message.role == .user }
@@ -1530,6 +1573,21 @@ private struct MessageNodeBubbleView: View {
                         }
                     }
                 }
+                .offset(x: swipeDragX)
+                .scaleEffect(abs(swipeDragX) > 2 ? (1.0 - min(0.02, abs(swipeDragX) / 2400.0)) : 1.0)
+                .overlay(alignment: swipeDragX < 0 ? .trailing : .leading) {
+                    if !isUser && node.messages.count > 1 && abs(swipeDragX) > 14 {
+                        Image(systemName: swipeDragX < 0 ? "chevron.right" : "chevron.left")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.white.opacity(swipeThresholdCrossed ? 1.0 : 0.55))
+                            .frame(width: 24, height: 24)
+                            .background(Color.black, in: Circle())
+                            .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.6))
+                            .offset(x: swipeDragX < 0 ? 32 : -32)
+                            .opacity(min(1.0, Double(abs(swipeDragX) / 40.0)))
+                            .allowsHitTesting(false)
+                    }
+                }
                 .contentShape(Rectangle())
                 .onTapGesture {
                     withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
@@ -1537,11 +1595,38 @@ private struct MessageNodeBubbleView: View {
                     }
                 }
                 .simultaneousGesture(
-                    DragGesture(minimumDistance: 24)
-                        .onEnded { val in
+                    DragGesture(minimumDistance: 16)
+                        .onChanged { val in
                             guard !isUser && node.messages.count > 1 else { return }
-                            if abs(val.translation.width) > 48 && abs(val.translation.width) > abs(val.translation.height) * 1.4 {
-                                onSwitchBranch(val.translation.width < 0 ? 1 : -1)
+                            guard abs(val.translation.width) > abs(val.translation.height) * 1.25 else { return }
+                            // Smooth rubber-band damping tracking finger
+                            let damped = val.translation.width * 0.55
+                            swipeDragX = max(-68, min(68, damped))
+                            let over = abs(val.translation.width) >= 48
+                            if over != swipeThresholdCrossed {
+                                swipeThresholdCrossed = over
+                                if display.enableUIHaptics {
+                                    UISelectionFeedbackGenerator().selectionChanged()
+                                }
+                            }
+                        }
+                        .onEnded { val in
+                            guard !isUser && node.messages.count > 1 else {
+                                withAnimation(.spring(response: 0.26, dampingFraction: 0.78)) {
+                                    swipeDragX = 0
+                                    swipeThresholdCrossed = false
+                                }
+                                return
+                            }
+                            let crossed = abs(val.translation.width) > 48 && abs(val.translation.width) > abs(val.translation.height) * 1.25
+                            let delta = val.translation.width < 0 ? 1 : -1
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.76)) {
+                                swipeDragX = 0
+                                swipeThresholdCrossed = false
+                            }
+                            if crossed {
+                                branchDirection = CGFloat(delta)
+                                onSwitchBranch(delta)
                             }
                         }
                 )

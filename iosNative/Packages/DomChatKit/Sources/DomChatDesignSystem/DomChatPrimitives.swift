@@ -719,9 +719,9 @@ public struct DomChatSegmentedTabs<Tab: Hashable & Identifiable>: View {
                 Button {
                     DomChatKeyboard.dismiss()
                     if tab != selection && hapticsEnabled {
-                        UISelectionFeedbackGenerator().selectionChanged()
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred(intensity: 0.65)
                     }
-                    withAnimation(DomChatMotion.spring(response: 0.30, dampingFraction: 0.80, speed: animSpeed, reduceMotion: reduceMotion)) {
+                    withAnimation(DomChatMotion.spring(response: 0.42, dampingFraction: 0.86, speed: animSpeed, reduceMotion: reduceMotion)) {
                         selection = tab
                     }
                 } label: {

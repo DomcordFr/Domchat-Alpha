@@ -57,22 +57,30 @@ public struct LorebooksView: View {
                             )
                         } else {
                             ForEach(Array(visibleBooks.enumerated()), id: \.element.id) { idx, book in
-                                DomChatSettingItem(
-                                    title: book.name,
-                                    subtitle: "\(book.entries.filter(\.enabled).count)/\(book.entries.count) active · \(book.tokenBudget == 0 ? "Unlimited" : "Budget \(book.tokenBudget)")",
-                                    showDivider: idx < visibleBooks.count - 1,
-                                    action: { selectedLorebookId = book.id }
+                                DomChatPhysicsSwipeToDelete(
+                                    baseCornerRadius: 12,
+                                    onDelete: {
+                                        settingsStore.lorebooks.removeAll { $0.id == book.id }
+                                    }
                                 ) {
-                                    DomChatGlassSwitch(
-                                        isOn: Binding(
-                                            get: { settingsStore.lorebooks.first(where: { $0.id == book.id })?.enabled ?? book.enabled },
-                                            set: { val in
-                                                if let i = settingsStore.lorebooks.firstIndex(where: { $0.id == book.id }) {
-                                                    settingsStore.lorebooks[i].enabled = val
+                                    DomChatSettingItem(
+                                        title: book.name,
+                                        subtitle: "\(book.entries.filter(\.enabled).count)/\(book.entries.count) active · \(book.tokenBudget == 0 ? "Unlimited" : "Budget \(book.tokenBudget)")",
+                                        showDivider: false,
+                                        action: { selectedLorebookId = book.id }
+                                    ) {
+                                        DomChatGlassSwitch(
+                                            isOn: Binding(
+                                                get: { settingsStore.lorebooks.first(where: { $0.id == book.id })?.enabled ?? book.enabled },
+                                                set: { val in
+                                                    if let i = settingsStore.lorebooks.firstIndex(where: { $0.id == book.id }) {
+                                                        settingsStore.lorebooks[i].enabled = val
+                                                    }
                                                 }
-                                            }
+                                            )
                                         )
-                                    )
+                                    }
+                                    .background(Color.black)
                                 }
                                 .contextMenu {
                                     Button("Delete Lorebook", systemImage: "trash", role: .destructive) {

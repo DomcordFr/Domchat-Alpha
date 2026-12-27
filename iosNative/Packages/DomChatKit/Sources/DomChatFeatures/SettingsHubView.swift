@@ -40,8 +40,11 @@ public struct DomChatRootView: View {
 
     @State private var navPath: [AppScreenRoute] = []
     @State private var isDrawerOpen: Bool = false
+    @State private var drawerDragOffset: CGFloat = 0
+    @State private var drawerGestureActive: Bool = false
     @State private var showAssistantPicker: Bool = false
     @State private var showOnboarding: Bool = false
+    private let drawerWidth: CGFloat = 320
 
     public init(
         container: any AppContainerProtocol,
@@ -74,6 +77,11 @@ public struct DomChatRootView: View {
     }
 
     public var body: some View {
+        let drawerOpenOffset: CGFloat = isDrawerOpen ? 0 : -drawerWidth
+        let effectiveDrawerX = min(0, max(-drawerWidth, drawerOpenOffset + drawerDragOffset))
+        let drawerProgress = max(0, min(1, 1.0 + (effectiveDrawerX / drawerWidth)))
+        let drawerVisible = isDrawerOpen || drawerGestureActive || drawerProgress > 0.005
+
         ZStack {
             NavigationStack(path: $navPath) {
                 ZStack(alignment: .leading) {
@@ -86,8 +94,10 @@ public struct DomChatRootView: View {
                         palette: palette,
                         onOpenDrawer: {
                             DomChatKeyboard.dismiss()
-                            withAnimation(.spring(duration: 0.34, bounce: 0.14)) {
+                            container.haptics.perform(.pop, enabled: display.enableUIHaptics)
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
                                 isDrawerOpen = true
+                                drawerDragOffset = 0
                             }
                         },
                         onOpenPresets: {
@@ -104,32 +114,45 @@ public struct DomChatRootView: View {
                         onEditAssistant: { aid in navPath.append(.assistantDetail(aid)) },
                         onOpenContextBudget: { navPath.append(.contextBudget) }
                     )
+                    .offset(x: drawerProgress * 20)
 
+                    // Full-height left-edge scrub zone for smooth interactive drawer opening
                     if !isDrawerOpen {
                         Color.clear
                             .frame(width: 24)
                             .frame(maxHeight: .infinity)
                             .contentShape(Rectangle())
                             .gesture(
-                                DragGesture(minimumDistance: 16, coordinateSpace: .local)
-                                    .onEnded { value in
-                                        if value.translation.width > 50 {
+                                DragGesture(minimumDistance: 8, coordinateSpace: .global)
+                                    .onChanged { value in
+                                        guard value.translation.width > 0 else { return }
+                                        if !drawerGestureActive {
                                             DomChatKeyboard.dismiss()
-                                            withAnimation(.spring(duration: 0.32, bounce: 0.14)) {
-                                                isDrawerOpen = true
-                                            }
+                                            drawerGestureActive = true
+                                            container.haptics.perform(.dragStart, enabled: display.enableUIHaptics)
+                                        }
+                                        drawerDragOffset = min(drawerWidth, max(0, value.translation.width))
+                                    }
+                                    .onEnded { value in
+                                        let shouldOpen = value.translation.width > 72 || value.predictedEndTranslation.width > drawerWidth * 0.55
+                                        drawerGestureActive = false
+                                        container.haptics.perform(shouldOpen ? .pop : .dragEnd, enabled: display.enableUIHaptics)
+                                        withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+                                            isDrawerOpen = shouldOpen
+                                            drawerDragOffset = 0
                                         }
                                     }
                             )
                     }
 
-                    if isDrawerOpen {
-                        Color.black.opacity(0.55)
+                    if drawerVisible {
+                        Color.black.opacity(0.55 * drawerProgress)
                             .ignoresSafeArea()
                             .onTapGesture {
                                 DomChatKeyboard.dismiss()
-                                withAnimation(.spring(duration: 0.28, bounce: 0)) {
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
                                     isDrawerOpen = false
+                                    drawerDragOffset = 0
                                 }
                             }
 
@@ -140,8 +163,9 @@ public struct DomChatRootView: View {
                             palette: palette,
                             onNavigate: { dest in
                                 DomChatKeyboard.dismiss()
-                                withAnimation(.spring(duration: 0.28, bounce: 0)) {
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
                                     isDrawerOpen = false
+                                    drawerDragOffset = 0
                                 }
                                 switch dest {
                                 case .home:
@@ -170,24 +194,34 @@ public struct DomChatRootView: View {
                             },
                             onClose: {
                                 DomChatKeyboard.dismiss()
-                                withAnimation(.spring(duration: 0.28, bounce: 0)) {
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
                                     isDrawerOpen = false
+                                    drawerDragOffset = 0
                                 }
                             }
                         )
-                        .frame(width: 320)
+                        .frame(width: drawerWidth)
+                        .offset(x: effectiveDrawerX)
                         .simultaneousGesture(
-                            DragGesture(minimumDistance: 24, coordinateSpace: .local)
+                            DragGesture(minimumDistance: 12, coordinateSpace: .global)
+                                .onChanged { value in
+                                    guard abs(value.translation.width) > abs(value.translation.height) * 1.15 else { return }
+                                    if value.translation.width < 0 {
+                                        drawerGestureActive = true
+                                        drawerDragOffset = max(-drawerWidth, value.translation.width)
+                                    }
+                                }
                                 .onEnded { value in
-                                    if value.translation.width < -55 {
-                                        DomChatKeyboard.dismiss()
-                                        withAnimation(.spring(duration: 0.28, bounce: 0)) {
-                                            isDrawerOpen = false
-                                        }
+                                    guard drawerGestureActive else { return }
+                                    let shouldClose = value.translation.width < -64 || value.predictedEndTranslation.width < -drawerWidth * 0.45
+                                    drawerGestureActive = false
+                                    container.haptics.perform(shouldClose ? .dragEnd : .pop, enabled: display.enableUIHaptics)
+                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
+                                        isDrawerOpen = !shouldClose
+                                        drawerDragOffset = 0
                                     }
                                 }
                         )
-                        .transition(.move(edge: .leading))
                     }
                 }
                 .navigationDestination(for: AppScreenRoute.self) { route in
@@ -1192,6 +1226,13 @@ public struct AllChatsHistoryView: View {
                     DomChatSettingsGroup(title: "Conversations (\(filtered.count))") {
                         ForEach(Array(filtered.enumerated()), id: \.element.id) { idx, conv in
                             let char = assistant(for: conv.assistantId)
+                            DomChatPhysicsSwipeToDelete(
+                                baseCornerRadius: 12,
+                                onDelete: {
+                                    Task { await chatService.deleteConversation(id: conv.id) }
+                                    haptics.perform(.thud, enabled: settingsStore.displaySetting.enableUIHaptics)
+                                }
+                            ) {
                             HStack(spacing: 12) {
                                 DomChatAvatarView(
                                     source: char?.avatar ?? .dummy,
@@ -1239,12 +1280,14 @@ public struct AllChatsHistoryView: View {
                             }
                             .padding(.horizontal, 14)
                             .padding(.vertical, 11)
+                            .background(Color.black)
                             .contentShape(Rectangle())
                             .onTapGesture {
                                 Task {
                                     await chatService.selectConversation(id: conv.id)
                                     onOpenChat()
                                 }
+                            }
                             }
                             .contextMenu {
                                 Button(conv.isPinned ? "Unpin" : "Pin") {

@@ -295,18 +295,18 @@ public final class DomChatCatalog: Sendable {
     public static let nanoGPTPreset = CatalogProviderPreset(
         id: "nanogpt",
         name: "NanoGPT",
-        description: "Pay-per-prompt & subscription gateway for flagship RP, uncensored & open weights models.",
+        description: "Privacy-first nano billing for many hosted models",
         type: "openai",
         baseURL: "https://nano-gpt.com/api/v1",
         chatCompletionsPath: "/chat/completions",
         balanceOption: CatalogBalanceOption(enabled: true, apiPath: "/check-balance", resultPath: "usd_balance"),
         icon: "icons/nanogpt.svg",
         preset: true,
-        signupURL: "https://nano-gpt.com/invite",
-        apiKeyURL: "https://nano-gpt.com/api",
+        signupURL: "https://nano-gpt.com/signup",
+        apiKeyURL: "https://nano-gpt.com/api-keys",
         setupRecommended: true,
         setupOrder: 1,
-        setupDescription: "Pay-per-prompt access to top RP & frontier models",
+        setupDescription: "Privacy-first nano billing for many hosted models",
         setupModels: ["deepseek/deepseek-v3.2", "chatgpt-4o-latest", "claude-sonnet-4-5"],
         isPinnedNanoGPT: true
     )
