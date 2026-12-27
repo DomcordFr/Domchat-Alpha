@@ -34,7 +34,8 @@ public enum ContextBudgetCalculator {
         memories: [AssistantMemory] = [],
         promptInjections: [PromptInjection] = [],
         pendingDraftText: String = "",
-        pendingAttachmentCount: Int = 0
+        pendingAttachmentCount: Int = 0,
+        rollProbability: Bool = false
     ) -> ContextUsageBreakdown {
         let budgetConfig = conversation.perChatContextBudget ?? displaySetting.contextBudgetConfig
         let modelCap = model?.contextWindowTokens ?? 131_072
@@ -74,7 +75,8 @@ public enum ContextBudgetCalculator {
         let triggeredLore = LorebookEngine.selectTriggeredEntries(
             lorebooks: activeLorebooks,
             messages: messages,
-            tokenBudget: budgetConfig.memoryLorebookTokenBudget
+            tokenBudget: budgetConfig.memoryLorebookTokenBudget,
+            rollProbability: rollProbability
         )
         let lorebookTokens = triggeredLore.reduce(0) { $0 + estimateTokens($1.prompt) }
 

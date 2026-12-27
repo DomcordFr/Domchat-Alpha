@@ -9,13 +9,22 @@ public final class CharacterHubClient: CharacterHubFetching, Sendable {
 
     private let session: URLSession
 
-    public init(session: URLSession = .shared) {
-        self.session = session
+    public init(session: URLSession? = nil) {
+        if let session {
+            self.session = session
+        } else {
+            let cfg = URLSessionConfiguration.default
+            cfg.timeoutIntervalForRequest = 20
+            cfg.timeoutIntervalForResource = 45
+            cfg.waitsForConnectivity = false
+            self.session = URLSession(configuration: cfg)
+        }
     }
 
     private func fetchWithRetry(url: URL, retries: Int = 2) async throws -> (Data, URLResponse) {
         var attempt = 0
         while true {
+            try Task.checkCancellation()
             do {
                 let (data, response) = try await session.data(from: url)
                 if let http = response as? HTTPURLResponse,
@@ -26,6 +35,10 @@ public final class CharacterHubClient: CharacterHubFetching, Sendable {
                     continue
                 }
                 return (data, response)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let urlErr as URLError where urlErr.code == .cancelled {
+                throw CancellationError()
             } catch {
                 if attempt < retries {
                     attempt += 1
@@ -49,9 +62,11 @@ public final class CharacterHubClient: CharacterHubFetching, Sendable {
             URLQueryItem(name: "tab", value: tab.rawValue),
             URLQueryItem(name: "sort", value: sort.rawValue),
             URLQueryItem(name: "page", value: "\(max(1, page))"),
+            URLQueryItem(name: "nsfw", value: includeNsfw ? "true" : "false"),
         ]
         if let tag, !tag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             items.append(URLQueryItem(name: "tags", value: tag))
+            items.append(URLQueryItem(name: "min_count", value: "20"))
         }
         components?.queryItems = items
         guard let url = components?.url else {
@@ -59,7 +74,11 @@ public final class CharacterHubClient: CharacterHubFetching, Sendable {
         }
         let (data, response) = try await fetchWithRetry(url: url)
         try validateHTTP(response, data: data)
-        return parseBrowseResult(data, currentPage: page)
+        var parsed = parseBrowseResult(data, currentPage: page)
+        if !includeNsfw {
+            parsed = HubBrowseResult(items: parsed.items.filter { !$0.isNsfw }, hasMore: parsed.hasMore, nextPage: parsed.nextPage)
+        }
+        return parsed
     }
 
     public func search(
@@ -73,13 +92,18 @@ public final class CharacterHubClient: CharacterHubFetching, Sendable {
             URLQueryItem(name: "q", value: query),
             URLQueryItem(name: "sort", value: sort.rawValue),
             URLQueryItem(name: "page", value: "\(max(1, page))"),
+            URLQueryItem(name: "nsfw", value: includeNsfw ? "true" : "false"),
         ]
         guard let url = components?.url else {
             throw AIProviderError.invalidURL("\(Self.baseURL)/api/search")
         }
         let (data, response) = try await fetchWithRetry(url: url)
         try validateHTTP(response, data: data)
-        return parseBrowseResult(data, currentPage: page)
+        var parsed = parseBrowseResult(data, currentPage: page)
+        if !includeNsfw {
+            parsed = HubBrowseResult(items: parsed.items.filter { !$0.isNsfw }, hasMore: parsed.hasMore, nextPage: parsed.nextPage)
+        }
+        return parsed
     }
 
     public func searchCreators(query: String, page: Int = 1) async throws -> [SavedJanitorCreator] {
@@ -163,7 +187,7 @@ public final class CharacterHubClient: CharacterHubFetching, Sendable {
         guard let url = components?.url else {
             throw AIProviderError.invalidURL("\(Self.baseURL)/api/creator")
         }
-        let (data, response) = try await session.data(from: url)
+        let (data, response) = try await fetchWithRetry(url: url)
         try validateHTTP(response, data: data)
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw CodecError.invalidJSON("Invalid creator profile response.")
@@ -284,7 +308,7 @@ public final class CharacterHubClient: CharacterHubFetching, Sendable {
             chatCount: (obj["chatCount"] as? NSNumber)?.intValue ?? 0,
             messageCount: (obj["messageCount"] as? NSNumber)?.intValue ?? 0,
             totalTokens: (obj["totalTokens"] as? NSNumber)?.intValue ?? 0,
-            isNsfw: (obj["isNsfw"] as? Bool) ?? true,
+            isNsfw: (obj["isNsfw"] as? Bool) ?? (obj["is_nsfw"] as? Bool) ?? false,
             creatorVerified: (obj["creatorVerified"] as? Bool) ?? false
         )
     }

@@ -33,6 +33,19 @@ public enum RoleplayPromptAssembler {
         }
     }
 
+    private static let cachedTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "h:mm a"
+        return f
+    }()
+
+    private static let cachedDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateStyle = .long
+        f.timeStyle = .none
+        return f
+    }()
+
     private static let sharedGlobals = GlobalVarStore()
 
     public final class MacroContext: @unchecked Sendable {
@@ -140,14 +153,9 @@ public enum RoleplayPromptAssembler {
             working = processVariableMacros(working, ctx: ctx)
         }
 
-        let timeFmt = DateFormatter()
-        timeFmt.dateFormat = "h:mm a"
-        let timeStr = timeFmt.string(from: Date())
-
-        let dateFmt = DateFormatter()
-        dateFmt.dateStyle = .long
-        dateFmt.timeStyle = .none
-        let dateStr = dateFmt.string(from: Date())
+        let now = Date()
+        let timeStr = cachedTimeFormatter.string(from: now)
+        let dateStr = cachedDateFormatter.string(from: now)
 
         let pat = #"\{\{(char|char_name|user|user_name|user_pronouns|user_pronoun|pronouns|sub|obj|poss|poss_p|ref|bot|model|model_name|time|date|cur_date|newline|noop|persona|description|personality|scenario|original|lastMessage|lastUserMessage|lastCharMessage|random::[^}]+|roll::[^}]+)\}\}|\{(char|char_name|user|user_name|bot)\}|<(?i:char|user|bot)>"#
         guard let regex = try? NSRegularExpression(pattern: pat, options: [.caseInsensitive]) else {

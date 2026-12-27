@@ -13,11 +13,16 @@ public final class ChatService: ChatServiceProtocol {
     public var deletedHistory: [Conversation] = []
 
     public var currentContextBreakdown: ContextUsageBreakdown {
-        let (_, model) = settingsStore.activeModel() ?? (
+        let now = Date()
+        let key = "\(activeConversation.id.uuidString)|\(activeConversation.messageNodes.count)|\(activeConversation.messageNodes.last?.currentMessage.plainText.count ?? 0)|\(activeConversation.activeChatPresetId ?? "")|\(settingsStore.displaySetting.activePersonaId ?? "")|\(settingsStore.selectedChatModelId?.uuidString ?? "")"
+        if key == lastContextCacheKey, let cached = cachedContextBreakdown, now.timeIntervalSince(lastContextCacheTime) < 0.6 {
+            return cached
+        }
+        let assistant = settingsStore.activeAssistant(for: activeConversation)
+        let (_, model) = resolveActiveModel(for: assistant) ?? (
             AIProviderConfig(kind: .openai, name: "Default", baseURL: ""),
             AIModel(modelId: "default")
         )
-        let assistant = settingsStore.activeAssistant(for: activeConversation)
         let activePreset = resolveActivePreset(for: activeConversation)
         let persona = activePersona()
         let mems: [AssistantMemory]
@@ -32,7 +37,7 @@ public final class ChatService: ChatServiceProtocol {
         } else {
             mems = []
         }
-        return ContextBudgetCalculator.calculate(
+        let computed = ContextBudgetCalculator.calculate(
             model: model,
             conversation: activeConversation,
             assistant: assistant,
@@ -41,9 +46,18 @@ public final class ChatService: ChatServiceProtocol {
             lorebooks: settingsStore.lorebooks,
             persona: persona,
             memories: mems,
-            promptInjections: settingsStore.globalPromptInjections
+            promptInjections: settingsStore.globalPromptInjections,
+            rollProbability: false
         )
+        cachedContextBreakdown = computed
+        lastContextCacheKey = key
+        lastContextCacheTime = now
+        return computed
     }
+
+    private var cachedContextBreakdown: ContextUsageBreakdown?
+    private var lastContextCacheKey: String = ""
+    private var lastContextCacheTime: Date = .distantPast
 
     private let database: AppDatabase
     private let settingsStore: any SettingsStoring
@@ -378,9 +392,21 @@ public final class ChatService: ChatServiceProtocol {
     }
 
     public func deleteMessage(nodeId: UUID) async {
-        activeConversation.messageNodes.removeAll { $0.id == nodeId }
+        guard let removedIdx = activeConversation.messageNodes.firstIndex(where: { $0.id == nodeId }) else { return }
+        activeConversation.messageNodes.remove(at: removedIdx)
+        if activeConversation.truncateIndex >= 0 {
+            if removedIdx < activeConversation.truncateIndex {
+                activeConversation.truncateIndex -= 1
+            } else if removedIdx == activeConversation.truncateIndex {
+                activeConversation.truncateIndex = min(activeConversation.truncateIndex, activeConversation.messageNodes.count - 1)
+            }
+        }
+        if activeConversation.compactedUpToIndex > 0 && removedIdx < activeConversation.compactedUpToIndex {
+            activeConversation.compactedUpToIndex = max(0, activeConversation.compactedUpToIndex - 1)
+        }
         activeConversation.updatedAt = Date()
         displayCache.removeAll()
+        cachedContextBreakdown = nil
         if !isEphemeralConversation {
             persistActiveConversation()
         }
@@ -512,16 +538,27 @@ public final class ChatService: ChatServiceProtocol {
 
     // MARK: - Streaming Execution
 
+    private func resolveActiveModel(for assistant: AssistantProfile) -> (AIProviderConfig, AIModel)? {
+        if let overrideId = assistant.chatModelId {
+            for p in settingsStore.providers where p.enabled {
+                if let m = p.models.first(where: { $0.id == overrideId }) {
+                    return (p, m)
+                }
+            }
+        }
+        return settingsStore.activeModel()
+    }
+
     private func runAssistantGeneration(replacingNodeIndex: Int?, extraDirective: ChatMessage?, persist: Bool = true) async {
         lastError = nil
-        guard let (provider, model) = settingsStore.activeModel() else {
+        let assistant = settingsStore.activeAssistant(for: activeConversation)
+        guard let (provider, model) = resolveActiveModel(for: assistant) else {
             lastError = "No active AI model configured. Open Settings → Providers to add one."
             haptics.perform(.error, enabled: settingsStore.displaySetting.enableUIHaptics)
             return
         }
 
         let keysToTry = resolveApiKeys(for: provider)
-        let assistant = settingsStore.activeAssistant(for: activeConversation)
         let targetNodeIndex: Int
         let versionIndex: Int
         let versionTag: String
@@ -560,7 +597,13 @@ public final class ChatService: ChatServiceProtocol {
             targetNodeIndex = activeConversation.messageNodes.count - 1
         }
 
-        var rawHistory = Array(activeConversation.currentMessages.dropLast())
+        var rawHistory = Array(activeConversation.currentMessages.dropLast()).filter { msg in
+            // Exclude previously failed error placeholders from being sent back to the LLM as real dialogue
+            if msg.role == .assistant && msg.plainText.hasPrefix("Error: ") && msg.usage == nil && msg.generationDurationMs == nil {
+                return false
+            }
+            return true
+        }
         if let extraDirective { rawHistory.append(extraDirective) }
 
         // Respect truncateIndex, defaultTruncateWindow & autoPruneOverflow budget
@@ -730,23 +773,29 @@ public final class ChatService: ChatServiceProtocol {
                     haptics.perform(.success, enabled: settingsStore.displaySetting.enableUIHaptics)
                 }
 
-                // Adaptive memory extraction + Auto-title in background
+                // Adaptive memory extraction + Auto-title in detached non-blocking background tasks
                 if persist && !isEphemeralConversation,
                    assistant.enableMemory && assistant.memoryMode == .adaptive,
                    let mm = memoryManager,
                    let lastUser = rawHistory.last(where: { $0.role == .user })?.plainText {
-                    _ = try? mm.extractAdaptiveClaims(assistantId: assistant.id, userText: lastUser, assistantText: finalText)
+                    let aid = assistant.id
+                    let capturedFinal = finalText
+                    Task.detached(priority: .utility) {
+                        _ = try? mm.extractAdaptiveClaims(assistantId: aid, userText: lastUser, assistantText: capturedFinal)
+                    }
                 }
                 if persist && !isEphemeralConversation,
                    settingsStore.displaySetting.autoGenerateChatTitles,
                    !autoTitledConversationIds.contains(targetConvId),
                    activeConversation.messageNodes.count <= 4 {
-                    await autoGenerateTitleIfNeeded(
-                        conversationId: targetConvId,
-                        provider: provider,
-                        fallbackModel: model,
-                        apiKey: keysToTry.first ?? ""
-                    )
+                    Task { @MainActor [weak self] in
+                        await self?.autoGenerateTitleIfNeeded(
+                            conversationId: targetConvId,
+                            provider: provider,
+                            fallbackModel: model,
+                            apiKey: keysToTry.first ?? ""
+                        )
+                    }
                 }
             } else {
                 isGenerating = false
@@ -1074,30 +1123,34 @@ public final class ChatService: ChatServiceProtocol {
             ? "Summarize this conversation into a concise 3 to 5 word title without quotes:\n\n\(convoSnippet)"
             : "\(titleTemplate)\n\n\(convoSnippet)"
 
-        let titleKey = resolveApiKeys(for: chosen.0).first ?? apiKey
-        var generated = ""
-        do {
-            let stream = aiClient.streamCompletion(
-                provider: chosen.0,
-                model: chosen.1,
-                apiKey: titleKey,
-                messages: [ChatMessage(role: .user, parts: [.text(id: UUID(), text: titleInstruction)])],
-                systemPrompt: "Respond with only a short title.",
-                temperature: 0.3,
-                topP: nil,
-                maxTokens: 24,
-                samplers: nil
-            )
-            for try await delta in stream {
-                if case .text(let chunk) = delta { generated.append(chunk) }
+        let titleKeys = resolveApiKeys(for: chosen.0)
+        let candidates = titleKeys.isEmpty ? [apiKey] : titleKeys
+        for candidateKey in candidates {
+            var generated = ""
+            do {
+                let stream = aiClient.streamCompletion(
+                    provider: chosen.0,
+                    model: chosen.1,
+                    apiKey: candidateKey,
+                    messages: [ChatMessage(role: .user, parts: [.text(id: UUID(), text: titleInstruction)])],
+                    systemPrompt: "Respond with only a short title.",
+                    temperature: 0.3,
+                    topP: nil,
+                    maxTokens: 24,
+                    samplers: nil
+                )
+                for try await delta in stream {
+                    if case .text(let chunk) = delta { generated.append(chunk) }
+                }
+                let cleanTitle = generated.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'")))
+                guard !cleanTitle.isEmpty, activeConversation.id == conversationId else { return }
+                activeConversation.title = String(cleanTitle.prefix(60))
+                autoTitledConversationIds.insert(conversationId)
+                persistActiveConversation()
+                return
+            } catch {
+                continue
             }
-            let cleanTitle = generated.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'")))
-            guard !cleanTitle.isEmpty, activeConversation.id == conversationId else { return }
-            activeConversation.title = String(cleanTitle.prefix(60))
-            autoTitledConversationIds.insert(conversationId)
-            persistActiveConversation()
-        } catch {
-            // Keep initial prefix title if auto-title fails
         }
     }
 

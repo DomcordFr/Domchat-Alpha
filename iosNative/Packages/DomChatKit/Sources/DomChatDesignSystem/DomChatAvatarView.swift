@@ -30,8 +30,25 @@ public final class DomChatImageCache {
             return hit
         }
         let cgImage: CGImage? = await Task.detached(priority: .userInitiated) {
-            let url = URL(fileURLWithPath: path)
-            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+            let resolvedURL: URL = {
+                let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.hasPrefix("/") {
+                    if FileManager.default.fileExists(atPath: trimmed) {
+                        return URL(fileURLWithPath: trimmed)
+                    }
+                    let parts = trimmed.split(separator: "/")
+                    if parts.count >= 2,
+                       let support = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false) {
+                        return support.appendingPathComponent("DomChat/\(parts[parts.count - 2])/\(parts[parts.count - 1])")
+                    }
+                    return URL(fileURLWithPath: trimmed)
+                }
+                if let support = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false) {
+                    return support.appendingPathComponent("DomChat").appendingPathComponent(trimmed)
+                }
+                return URL(fileURLWithPath: trimmed)
+            }()
+            guard let source = CGImageSourceCreateWithURL(resolvedURL as CFURL, nil) else {
                 return nil
             }
             let opts: [CFString: Any] = [

@@ -275,7 +275,7 @@ extension DomChatOneUIScaffold {
 
             ScrollView {
                 VStack(spacing: 0) {
-                    // Expanded Hero Header (32pt Bold centered matching OneUITopAppBar)
+                    // Expanded Hero Header (30% screen height, 32pt Bold centered matching OneUITopAppBar.kt)
                     VStack(spacing: 4) {
                         Text(title)
                             .font(.system(size: 32, weight: .bold))
@@ -289,11 +289,11 @@ extension DomChatOneUIScaffold {
                         }
                     }
                     .frame(maxWidth: .infinity)
-                    .frame(height: 124, alignment: .center)
+                    .frame(height: max(144, min(220, UIScreen.main.bounds.height * 0.24)), alignment: .center)
                     .padding(.top, 56)
                     .padding(.horizontal, 24)
                     .opacity(expandedAlpha)
-                    .offset(y: -CGFloat(collapseProgress) * 14)
+                    .offset(y: -CGFloat(collapseProgress) * 18)
 
                     content()
                         .padding(.bottom, max(28, bottomChinHeight))
@@ -352,13 +352,13 @@ extension DomChatOneUIScaffold {
                 }
                 .frame(height: 56)
                 .padding(.horizontal, 12)
-                .background(palette.background.opacity(0.94).ignoresSafeArea(edges: .top))
+                .background((palette.isDark ? Color.black : palette.background).ignoresSafeArea(edges: .top))
 
                 // 64pt overlapping bottom fade from OneUITopAppBar
                 LinearGradient(
                     stops: [
-                        .init(color: palette.background.opacity(0.94), location: 0.0),
-                        .init(color: palette.background.opacity(collapseProgress > 0.37 ? 0.68 : 0.28), location: 0.38),
+                        .init(color: (palette.isDark ? Color.black : palette.background).opacity(collapseProgress > 0.02 ? 0.96 : 0.16), location: 0.0),
+                        .init(color: (palette.isDark ? Color.black : palette.background).opacity(collapseProgress > 0.30 ? 0.65 : 0.08), location: 0.42),
                         .init(color: .clear, location: 1.0),
                     ],
                     startPoint: .top,
@@ -428,6 +428,7 @@ public struct DomChatSettingsGroup<Content: View>: View {
 
 public struct DomChatSettingItem<Trailing: View>: View {
     private let icon: String?
+    private let svgSlug: String?
     private let iconColor: Color?
     private let title: String
     private let subtitle: String?
@@ -443,6 +444,7 @@ public struct DomChatSettingItem<Trailing: View>: View {
 
     public init(
         icon: String? = nil,
+        svgSlug: String? = nil,
         iconColor: Color? = nil,
         title: String,
         subtitle: String? = nil,
@@ -451,6 +453,7 @@ public struct DomChatSettingItem<Trailing: View>: View {
         @ViewBuilder trailing: @escaping () -> Trailing
     ) {
         self.icon = icon
+        self.svgSlug = svgSlug
         self.iconColor = iconColor
         self.title = title
         self.subtitle = subtitle
@@ -463,6 +466,7 @@ public struct DomChatSettingItem<Trailing: View>: View {
 public extension DomChatSettingItem where Trailing == EmptyView {
     init(
         icon: String? = nil,
+        svgSlug: String? = nil,
         iconColor: Color? = nil,
         title: String,
         subtitle: String? = nil,
@@ -471,6 +475,7 @@ public extension DomChatSettingItem where Trailing == EmptyView {
     ) {
         self.init(
             icon: icon,
+            svgSlug: svgSlug,
             iconColor: iconColor,
             title: title,
             subtitle: subtitle,
@@ -497,7 +502,10 @@ extension DomChatSettingItem {
 
         return VStack(spacing: 0) {
             let rowContent = HStack(spacing: 14) {
-                if let icon {
+                if let svgSlug {
+                    DomChatSvgIconView(slug: svgSlug, size: 22, color: resolvedIconColor)
+                        .frame(width: 24, height: 24)
+                } else if let icon {
                     Image(systemName: icon)
                         .font(.system(size: 18, weight: .medium))
                         .foregroundStyle(resolvedIconColor)
@@ -646,6 +654,28 @@ public struct DomChatGlassSwitch: View {
             .opacity(disabled ? 0.38 : 1.0)
         }
         .buttonStyle(.plain)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 8, coordinateSpace: .local)
+                .onChanged { value in
+                    guard !disabled else { return }
+                    if abs(value.translation.width) > abs(value.translation.height) {
+                        stretching = true
+                    }
+                }
+                .onEnded { value in
+                    guard !disabled else { return }
+                    let targetOn = value.translation.width > 10 ? true : (value.translation.width < -10 ? false : isOn)
+                    if targetOn != isOn {
+                        DomChatKeyboard.dismiss()
+                        if hapticsEnabled { UISelectionFeedbackGenerator().selectionChanged() }
+                        withAnimation(DomChatMotion.spring(response: 0.26, dampingFraction: 0.48, speed: animSpeed, reduceMotion: reduceMotion)) {
+                            isOn = targetOn
+                        }
+                        onToggle?(targetOn)
+                    }
+                    withAnimation(.easeOut(duration: 0.12)) { stretching = false }
+                }
+        )
         .accessibilityAddTraits(.isToggle)
         .accessibilityValue(isOn ? "On" : "Off")
     }
@@ -922,57 +952,52 @@ public struct DomChatToastMessage: Identifiable, Sendable {
 @Observable
 public final class DomChatToastCenter {
     public static let shared = DomChatToastCenter()
-    public var currentToast: DomChatToastMessage?
-    private var queue: [DomChatToastMessage] = []
-    private var dismissTask: Task<Void, Never>?
+    /// Up to 4 simultaneous stacked toasts matching Android `AppToast.kt`
+    public var activeToasts: [DomChatToastMessage] = []
+    public var currentToast: DomChatToastMessage? { activeToasts.last }
+    private var dismissTasks: [UUID: Task<Void, Never>] = [:]
 
     private init() {}
 
     public func show(
         _ message: String,
         style: DomChatToastStyle = .normal,
-        duration: Duration = .seconds(6.0),
+        duration: Duration = .seconds(5.0),
         actionLabel: String? = nil,
         action: (@MainActor () -> Void)? = nil
     ) {
         let item = DomChatToastMessage(message: message, style: style, actionLabel: actionLabel, action: action)
-        if currentToast != nil {
-            if queue.count < 4 { queue.append(item) }
-            return
-        }
-        present(item, duration: duration)
-    }
-
-    private func present(_ item: DomChatToastMessage, duration: Duration) {
-        dismissTask?.cancel()
         withAnimation(.spring(response: 0.34, dampingFraction: 0.76)) {
-            currentToast = item
+            if activeToasts.count >= 4 {
+                if let oldest = activeToasts.first {
+                    dismissTasks[oldest.id]?.cancel()
+                    dismissTasks.removeValue(forKey: oldest.id)
+                }
+                activeToasts.removeFirst()
+            }
+            activeToasts.append(item)
         }
-        dismissTask = Task { [weak self] in
+        dismissTasks[item.id] = Task { [weak self] in
             try? await Task.sleep(for: duration)
             guard !Task.isCancelled else { return }
-            self?.dismiss()
+            self?.dismiss(id: item.id)
         }
     }
 
-    public func dismiss() {
-        dismissTask?.cancel()
+    public func dismiss(id: UUID? = nil) {
+        let targetId = id ?? activeToasts.last?.id
+        guard let targetId else { return }
+        dismissTasks[targetId]?.cancel()
+        dismissTasks.removeValue(forKey: targetId)
         withAnimation(.easeOut(duration: 0.20)) {
-            currentToast = nil
-        }
-        if !queue.isEmpty {
-            let next = queue.removeFirst()
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(160))
-                self?.present(next, duration: .seconds(6.0))
-            }
+            activeToasts.removeAll { $0.id == targetId }
         }
     }
 }
 
 public struct DomChatToastOverlay: View {
-    @State private var dragOffsetX: CGFloat = 0
-    @State private var expanded = false
+    @State private var dragOffsets: [UUID: CGFloat] = [:]
+    @State private var expandedIds: Set<UUID> = []
     @Environment(\.domChatPalette) private var palette
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.domChatHapticsEnabled) private var hapticsEnabled
@@ -982,17 +1007,20 @@ public struct DomChatToastOverlay: View {
     public var body: some View {
         let center = DomChatToastCenter.shared
         let dark = colorScheme == .dark
-        VStack {
-            if let toast = center.currentToast {
+        VStack(spacing: 8) {
+            ForEach(center.activeToasts) { toast in
                 toastCard(toast, dark: dark, center: center)
             }
             Spacer()
         }
-        .allowsHitTesting(center.currentToast != nil)
+        .padding(.top, 8)
+        .allowsHitTesting(!center.activeToasts.isEmpty)
     }
 
     private func toastCard(_ toast: DomChatToastMessage, dark: Bool, center: DomChatToastCenter) -> some View {
         let isLong = toast.message.count > 80
+        let isExpanded = expandedIds.contains(toast.id)
+        let offsetX = dragOffsets[toast.id] ?? 0
         let strokeStyle: AnyShapeStyle = toast.style == .normal
             ? AnyShapeStyle(dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder)
             : AnyShapeStyle(toast.style.accentColor.opacity(0.45))
@@ -1009,7 +1037,7 @@ public struct DomChatToastOverlay: View {
             Text(toast.message)
                 .font(.system(size: 13.5, weight: .medium))
                 .foregroundStyle(dark ? .white : palette.onSurface)
-                .lineLimit(expanded || !isLong ? 6 : 2)
+                .lineLimit(isExpanded || !isLong ? 6 : 2)
                 .multilineTextAlignment(.leading)
 
             Spacer(minLength: 0)
@@ -1017,7 +1045,7 @@ public struct DomChatToastOverlay: View {
             if let actionLabel = toast.actionLabel, let action = toast.action {
                 Button(actionLabel) {
                     action()
-                    center.dismiss()
+                    center.dismiss(id: toast.id)
                 }
                 .font(.caption.weight(.bold))
                 .foregroundStyle(toast.style == .normal ? palette.primary : toast.style.accentColor)
@@ -1031,41 +1059,40 @@ public struct DomChatToastOverlay: View {
                 .fill(fillColor)
                 .overlay(borderShape.strokeBorder(strokeStyle, lineWidth: 0.8))
         )
+        .clipShape(borderShape)
+        .specularSweepOnTrigger(toast.id, tint: .white, peakAlpha: 0.16, duration: 0.72)
         .shadow(color: .black.opacity(dark ? 0.55 : 0.16), radius: 14, y: 6)
         .padding(.horizontal, 18)
-        .padding(.top, 8)
-        .offset(x: dragOffsetX)
+        .offset(x: offsetX)
         .onTapGesture {
             if isLong {
-                withAnimation(.easeOut(duration: 0.18)) { expanded.toggle() }
+                withAnimation(.easeOut(duration: 0.18)) {
+                    if isExpanded { expandedIds.remove(toast.id) } else { expandedIds.insert(toast.id) }
+                }
             }
         }
         .gesture(
             DragGesture(minimumDistance: 10)
                 .onChanged { value in
-                    dragOffsetX = value.translation.width
+                    dragOffsets[toast.id] = value.translation.width
                 }
                 .onEnded { value in
                     if abs(value.translation.width) > 80 {
                         if hapticsEnabled {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.6)
                         }
-                        center.dismiss()
-                        dragOffsetX = 0
+                        center.dismiss(id: toast.id)
+                        dragOffsets.removeValue(forKey: toast.id)
                     } else {
                         withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
-                            dragOffsetX = 0
+                            dragOffsets[toast.id] = 0
                         }
                     }
                 }
         )
-        .onChange(of: toast.id) { _, _ in
-            dragOffsetX = 0
-            expanded = false
-        }
         .onDisappear {
-            dragOffsetX = 0
-            expanded = false
+            dragOffsets.removeValue(forKey: toast.id)
+            expandedIds.remove(toast.id)
         }
         .transition(.move(edge: .top).combined(with: .scale(scale: 0.78)).combined(with: .opacity))
     }

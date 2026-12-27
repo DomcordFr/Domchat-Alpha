@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 import DomChatContracts
 
 /// Persistent Memory & hybrid Vector RAG / Adaptive claim extraction engine backed by GRDB SQLite.
@@ -100,10 +101,16 @@ public final class MemoryEngine: MemoryManaging, Sendable {
             "my name is ", "i prefer ", "i like ", "i love ", "i hate ",
             "i am ", "i'm ", "remember that ", "always call me ", "we agreed ",
         ]
-        let sentences = combined
-            .components(separatedBy: CharacterSet(charactersIn: ".!?\n"))
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { $0.count >= 10 && $0.count <= 220 }
+        let tokenizer = NLTokenizer(unit: .sentence)
+        tokenizer.string = combined
+        var sentences: [String] = []
+        tokenizer.enumerateTokens(in: combined.startIndex..<combined.endIndex) { range, _ in
+            let s = String(combined[range]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if s.count >= 10 && s.count <= 220 {
+                sentences.append(s)
+            }
+            return true
+        }
 
         let existing = (try? fetchMemories(assistantId: assistantId)) ?? []
         var created: [AssistantMemory] = []

@@ -21,15 +21,17 @@ public struct ChatsSettingsView: View {
         DomChatOneUIScaffold(title: "Chat Layout & Motion") {
             VStack(spacing: 16) {
                 DomChatSettingsGroup(title: "New Chat") {
-                    DomChatSettingItem(title: "Header Style", subtitle: display.newChatHeaderStyle.displayName) {
+                    DomChatSettingItem(title: "Header Style", subtitle: display.newChatHeaderStyle.displayName, showDivider: display.newChatHeaderStyle != .none) {
                         Picker("", selection: binding(\.newChatHeaderStyle)) {
                             ForEach(NewChatHeaderStyle.allCases) { s in Text(s.displayName).tag(s) }
                         }
                         .labelsHidden()
                         .tint(.white)
                     }
-                    DomChatSettingItem(title: "Show Avatar in Header") {
-                        DomChatGlassSwitch(isOn: binding(\.showNewChatAvatar))
+                    if display.newChatHeaderStyle != .none {
+                        DomChatSettingItem(title: "Show Avatar in Header") {
+                            DomChatGlassSwitch(isOn: binding(\.showNewChatAvatar))
+                        }
                     }
                     DomChatSettingItem(title: "New Chat Content", subtitle: display.newChatContentStyle.displayName, showDivider: false) {
                         Picker("", selection: binding(\.newChatContentStyle)) {
@@ -351,9 +353,10 @@ public struct RpOptimizationsSettingsView: View {
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.black)
+                        .foregroundStyle(.white)
                         .frame(width: 36, height: 36)
-                        .background(Color.white, in: Circle())
+                        .background(Color.black, in: Circle())
+                        .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                 }
                 .buttonStyle(.plain)
             }
@@ -894,9 +897,10 @@ public struct TTSSettingsView: View {
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(.black)
+                        .foregroundStyle(.white)
                         .frame(width: 46, height: 46)
-                        .background(Color.white, in: Circle())
+                        .background(Color.black, in: Circle())
+                        .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                 }
                 .buttonStyle(.plain)
             }
@@ -1306,87 +1310,158 @@ public struct AboutSettingsView: View {
         let dark = colorScheme == .dark
         let appVer = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.1.1"
         let appBuild = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "48"
+        let hasUpdate = statusText.contains("Available")
 
-        DomChatOneUIScaffold(title: "About DomChat") {
+        DomChatOneUIScaffold(title: "About") {
             VStack(spacing: 16) {
-                VStack(spacing: 12) {
+                // Hero: bare 240pt logo + v1.1.1 specular pill (long-press forces check)
+                VStack(spacing: 8) {
                     Image("AboutLogo", bundle: .main)
                         .resizable()
                         .scaledToFit()
-                        .frame(width: 96, height: 96)
-                        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .frame(width: 240, height: 240)
                     Text("DomChat")
                         .font(.title2.weight(.bold))
                         .foregroundStyle(palette.onSurface)
-                    Text("Roleplay-first native iOS companion")
-                        .font(.caption)
-                        .foregroundStyle(palette.onSurfaceVariant)
+                    Text("v\(appVer)")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(palette.onSurface.opacity(0.85))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(dark ? Color.black : palette.surfaceContainerHigh, in: Capsule())
+                        .overlay(
+                            Capsule().strokeBorder(
+                                dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder,
+                                lineWidth: 0.5
+                            )
+                        )
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
                 .onLongPressGesture {
                     Task { await checkUpdates() }
                 }
 
-                // Version Update Hero Card
-                DomChatSettingsGroup {
+                // "Project" Section (matches SettingAboutPage.kt 1:1)
+                DomChatSettingsGroup(title: "Project", cornerRadius: 16) {
+                    if let repoURL = URL(string: "https://github.com/DomcordFr/Domchat") {
+                        Link(destination: repoURL) {
+                            DomChatSettingItem(
+                                icon: "chevron.left.forwardslash.chevron.right",
+                                iconColor: .white,
+                                title: "Source Code",
+                                subtitle: "github.com/DomcordFr/Domchat",
+                                showDivider: false
+                            ) {
+                                Image(systemName: "arrow.up.right")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(palette.onSurfaceVariant)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    DomChatSettingItem(
+                        icon: "shield.fill",
+                        iconColor: .white,
+                        title: "JanitorAI Hub & Backend",
+                        subtitle: "Allow DomChat to connect to our backend for JanitorAI Hub and creator lookups.",
+                        showDivider: false
+                    ) {
+                        DomChatGlassSwitch(isOn: Binding(
+                            get: { settingsStore.displaySetting.enableJanitorHub },
+                            set: { v in settingsStore.updateDisplaySetting { $0.enableJanitorHub = v } }
+                        ))
+                    }
+                    DomChatSettingItem(
+                        icon: "arrow.clockwise",
+                        iconColor: .white,
+                        title: "Check for Updates",
+                        subtitle: "Automatically check GitHub Releases for new DomChat versions on launch.",
+                        showDivider: false
+                    ) {
+                        DomChatGlassSwitch(isOn: Binding(
+                            get: { settingsStore.displaySetting.autoCheckUpdates },
+                            set: { v in settingsStore.updateDisplaySetting { $0.autoCheckUpdates = v } }
+                        ))
+                    }
+                }
+
+                // Version Update Hero Card (matches SettingAboutPage.kt:215-330)
+                DomChatSettingsGroup(cornerRadius: 16) {
                     VStack(alignment: .leading, spacing: 14) {
                         HStack {
-                            Label("Version Update", systemImage: "arrow.down.circle.fill")
-                                .font(.headline)
-                                .foregroundStyle(palette.onSurface)
+                            HStack(spacing: 14) {
+                                Image(systemName: "arrow.down.circle")
+                                    .font(.system(size: 20, weight: .medium))
+                                    .foregroundStyle(palette.onSurface)
+                                    .frame(width: 24, height: 24)
+                                Text("Version Update")
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundStyle(palette.onSurface)
+                            }
                             Spacer()
                             Text(isCheckingUpdate ? "Checking..." : statusText)
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(statusText.contains("Available") ? Color(rgbHex: 0xFFC857) : Color(rgbHex: 0x34C759))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
-                                .background(
-                                    (statusText.contains("Available") ? Color(rgbHex: 0xFFC857) : Color(rgbHex: 0x34C759)).opacity(0.16),
-                                    in: Capsule()
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(hasUpdate ? Color(rgbHex: 0x34C759) : palette.onSurface.opacity(0.70))
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 3)
+                                .background(dark ? Color.black : palette.surfaceContainerHigh, in: Capsule())
+                                .overlay(
+                                    Capsule().strokeBorder(
+                                        hasUpdate
+                                            ? AnyShapeStyle(Color(rgbHex: 0x34C759).opacity(0.45))
+                                            : AnyShapeStyle(dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder),
+                                        lineWidth: 0.5
+                                    )
                                 )
                         }
 
                         HStack(spacing: 10) {
-                            metricTile("INSTALLED", "\(appVer) (\(appBuild))")
-                            metricTile("LATEST RELEASE", latestVersionText ?? appVer)
+                            metricTile("INSTALLED", "v\(appVer)")
+                            metricTile("LATEST RELEASE", latestVersionText.map { "v\($0)" } ?? "v\(appVer)")
                         }
 
                         Button {
                             Task { await checkUpdates() }
                         } label: {
-                            Text(isCheckingUpdate ? "Checking..." : "Check for Updates")
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(palette.onSurface)
-                                .frame(maxWidth: .infinity).frame(height: 46)
-                                .background(dark ? Color.black : palette.surfaceContainerHigh, in: Capsule())
-                                .overlay(
-                                    Capsule().strokeBorder(
-                                        dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder,
-                                        lineWidth: 0.7
-                                    )
+                            HStack(spacing: 8) {
+                                if isCheckingUpdate {
+                                    ProgressView().controlSize(.small).tint(palette.onSurface)
+                                } else {
+                                    Image(systemName: "arrow.down.to.line")
+                                        .font(.system(size: 15, weight: .semibold))
+                                }
+                                Text(isCheckingUpdate ? "Checking..." : (hasUpdate ? "Install Latest" : "Check for Updates"))
+                                    .font(.system(size: 15, weight: .semibold))
+                            }
+                            .foregroundStyle(palette.onSurface)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 46)
+                            .background(dark ? Color.black : palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(
+                                    dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder,
+                                    lineWidth: 0.5
                                 )
+                            )
                         }
                         .buttonStyle(.plain)
                     }
                     .padding(16)
                 }
 
-                DomChatSettingsGroup(title: "Preferences & Setup") {
-                    DomChatSettingItem(title: "JanitorAI Hub & Backend", subtitle: "Enable character discovery & creator profiles") {
-                        DomChatGlassSwitch(isOn: Binding(
-                            get: { settingsStore.displaySetting.enableJanitorHub },
-                            set: { v in settingsStore.updateDisplaySetting { $0.enableJanitorHub = v } }
-                        ))
-                    }
-                    DomChatSettingItem(title: "Check for Updates Automatically", showDivider: true) {
-                        DomChatGlassSwitch(isOn: Binding(
-                            get: { settingsStore.displaySetting.autoCheckUpdates },
-                            set: { v in settingsStore.updateDisplaySetting { $0.autoCheckUpdates = v } }
-                        ))
-                    }
+                // System Information (3 separate rows matching SettingAboutPage.kt)
+                DomChatSettingsGroup(title: "System Information", cornerRadius: 16) {
+                    DomChatSettingItem(icon: "iphone", iconColor: .white, title: "iOS Version", subtitle: "iOS \(UIDevice.current.systemVersion) (build \(appBuild))", showDivider: false)
+                    DomChatSettingItem(icon: "ipad.and.iphone", iconColor: .white, title: "Device", subtitle: UIDevice.current.model, showDivider: false)
+                    DomChatSettingItem(icon: "cpu", iconColor: .white, title: "Architecture", subtitle: currentArchitecture(), showDivider: false)
+                }
+
+                DomChatSettingsGroup(cornerRadius: 16) {
                     DomChatSettingItem(
                         icon: "sparkles",
+                        iconColor: .white,
                         title: "Replay Welcome Onboarding",
                         subtitle: "Walk through provider & starter setup again",
                         showDivider: false,
@@ -1395,35 +1470,34 @@ public struct AboutSettingsView: View {
                         Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(palette.onSurfaceVariant)
                     }
                 }
-
-                DomChatSettingsGroup(title: "System Information") {
-                    DomChatSettingItem(title: "Platform", subtitle: "iOS \(UIDevice.current.systemVersion) · \(UIDevice.current.model)")
-                    DomChatSettingItem(title: "Build", subtitle: "v\(appVer) (build \(appBuild))")
-                    if let repoURL = URL(string: "https://github.com/DomcordFr/Domchat") {
-                        Link(destination: repoURL) {
-                            DomChatSettingItem(icon: "chevron.left.forwardslash.chevron.right", title: "Source Code", subtitle: "github.com/DomcordFr/Domchat", showDivider: false) {
-                                Image(systemName: "arrow.up.right").font(.caption.weight(.bold)).foregroundStyle(palette.onSurfaceVariant)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
             }
             .padding(.horizontal, 16)
         }
     }
 
+    private func currentArchitecture() -> String {
+        #if arch(arm64)
+        return "arm64"
+        #elseif arch(x86_64)
+        return "x86_64 (Simulator)"
+        #else
+        return "Unknown"
+        #endif
+    }
+
     private func metricTile(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .center, spacing: 3) {
             Text(label)
-                .font(.system(size: 10, weight: .bold))
+                .font(.system(size: 11, weight: .bold))
+                .tracking(0.5)
                 .foregroundStyle(palette.onSurfaceVariant)
             Text(value)
-                .font(.subheadline.monospacedDigit().weight(.semibold))
+                .font(.system(size: 16, weight: .heavy).monospacedDigit())
                 .foregroundStyle(palette.onSurface)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .center)
+        .padding(.vertical, 12)
+        .padding(.horizontal, 8)
         .background(palette.isDark ? Color.black : palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(palette.isDark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder, lineWidth: 0.5))
     }

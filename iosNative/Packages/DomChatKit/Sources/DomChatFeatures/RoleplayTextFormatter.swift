@@ -441,11 +441,13 @@ public struct RoleplayRichTextView: View, Equatable {
     private let palette: DomChatThemePalette
     private let isUser: Bool
     private let isStreaming: Bool
+    private let messageId: String?
 
     public nonisolated static func == (lhs: RoleplayRichTextView, rhs: RoleplayRichTextView) -> Bool {
         lhs.text == rhs.text
             && lhs.isUser == rhs.isUser
             && lhs.isStreaming == rhs.isStreaming
+            && lhs.messageId == rhs.messageId
             && lhs.display.fontSizeRatio == rhs.display.fontSizeRatio
             && lhs.display.useSystemFont == rhs.display.useSystemFont
             && lhs.display.customFontName == rhs.display.customFontName
@@ -456,6 +458,9 @@ public struct RoleplayRichTextView: View, Equatable {
             && lhs.display.typographyLetterSpacing == rhs.display.typographyLetterSpacing
             && lhs.display.codeBlockWordWrap == rhs.display.codeBlockWordWrap
             && lhs.display.codeBlockAutoCollapse == rhs.display.codeBlockAutoCollapse
+            && lhs.display.streamingContinuousFluid == rhs.display.streamingContinuousFluid
+            && lhs.display.streamingFadeDurationMs == rhs.display.streamingFadeDurationMs
+            && lhs.display.streamingFadeOpacity == rhs.display.streamingFadeOpacity
             && lhs.display.rpStyleRules == rhs.display.rpStyleRules
             && lhs.palette.id == rhs.palette.id
             && lhs.palette.isDark == rhs.palette.isDark
@@ -466,13 +471,15 @@ public struct RoleplayRichTextView: View, Equatable {
         display: DisplaySetting,
         palette: DomChatThemePalette,
         isUser: Bool = false,
-        isStreaming: Bool = false
+        isStreaming: Bool = false,
+        messageId: String? = nil
     ) {
         self.text = text
         self.display = display
         self.palette = palette
         self.isUser = isUser
         self.isStreaming = isStreaming
+        self.messageId = messageId
     }
 
     private var resolvedFont: Font {
@@ -485,25 +492,32 @@ public struct RoleplayRichTextView: View, Equatable {
         return .system(size: fontSize)
     }
 
-    private var fadeOpacity: Double {
-        guard isStreaming, !display.streamingContinuousFluid else { return 1.0 }
-        return max(0.25, 1.0 - display.streamingFadeOpacity)
+    public var body: some View {
+        if let messageId, (isStreaming || !display.streamingContinuousFluid) {
+            StreamingRoleplayRevealView(
+                messageId: messageId,
+                rawText: text,
+                isStreaming: isStreaming,
+                display: display,
+                palette: palette,
+                isUser: isUser
+            ) { visibleText, settleAlpha in
+                renderBlocks(visibleText, settleAlpha: settleAlpha)
+            }
+        } else {
+            renderBlocks(text, settleAlpha: 1.0)
+        }
     }
 
-    public var body: some View {
-        let blocks = MarkdownBlockParser.parse(text)
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+    private func renderBlocks(_ content: String, settleAlpha: Double) -> some View {
+        let blocks = MarkdownBlockParser.parse(content)
+        return VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { idx, block in
+                let isLast = idx == blocks.count - 1
                 blockView(block)
+                    .opacity(isLast ? settleAlpha : 1.0)
             }
         }
-        .opacity(fadeOpacity)
-        .animation(
-            display.streamingFadeDurationMs > 0
-                ? .easeOut(duration: Double(display.streamingFadeDurationMs) / 1000.0)
-                : nil,
-            value: text.count
-        )
     }
 
     @ViewBuilder
@@ -636,6 +650,332 @@ public struct RoleplayRichTextView: View, Equatable {
             .tracking(display.typographyLetterSpacing * 2.0)
             .lineSpacing(max(0, (display.typographyLineSpacing - 0.85) * 14.0))
             .textSelection(.enabled)
+    }
+}
+
+// MARK: - Streaming Text Presentation Engine (Matches Android `Markdown.kt:1340-1718`)
+
+private enum StreamingRevealConstants {
+    static let initialBufferMs: Double = 64
+    static let smoothingWindowMs: Double = 220
+    static let catchUpAfterMs: Double = 420
+    static let settleMaxMs: Double = 360
+    static let starvedRevealMs: Double = 180
+    static let minCharsPerSec: Double = 18
+    static let defaultCharsPerSec: Double = 44
+    static let maxCharsPerSec: Double = 220
+    static let rateKeepWeight: Double = 0.82
+    static let accelTimeConstantMs: Double = 140
+    static let decelTimeConstantMs: Double = 620
+    static let stallGraceMs: Double = 140
+    static let stallDecelMs: Double = 900
+    static let stallMinMultiplier: Double = 0.18
+    static let tinyPendingLength: Int = 6
+    static let shortWordLength: Int = 7
+    static let mediumWordLength: Int = 10
+    static let longWordLength: Int = 12
+    static let boundaryLookahead: Int = 3
+    static let boundaryBacktrack: Int = 2
+}
+
+private final class StreamingPresentationEngine {
+    var speedScale: Double
+    var continuousFlow: Bool
+    var maxSettleDurationMs: Double
+    private(set) var rawContent: String
+    private(set) var displayContent: String
+    private(set) var isDrainingFinish = false
+    private(set) var smoothedCharsPerSecond: Double
+    private var currentRevealCharsPerSecond: Double
+    private var lastRawUpdateMs: Double
+    private var firstPendingSinceMs: Double = 0
+    private var revealCarry: Double = 0
+    private var lastRevealMs: Double
+    private var lastStepMs: Double
+
+    init(
+        initialContent: String,
+        startEmpty: Bool,
+        nowMs: Double,
+        speedScale: Double,
+        continuousFlow: Bool,
+        maxSettleDurationMs: Double
+    ) {
+        let clampedSpeed = max(0.35, min(3.0, speedScale))
+        self.speedScale = clampedSpeed
+        self.continuousFlow = continuousFlow
+        self.maxSettleDurationMs = max(120, min(900, maxSettleDurationMs))
+        self.rawContent = initialContent
+        self.displayContent = startEmpty ? "" : initialContent
+        let baseRate = StreamingRevealConstants.defaultCharsPerSec * clampedSpeed
+        self.smoothedCharsPerSecond = baseRate
+        self.currentRevealCharsPerSecond = baseRate
+        self.lastRawUpdateMs = nowMs
+        self.lastRevealMs = nowMs
+        self.lastStepMs = nowMs
+        if startEmpty && !initialContent.isEmpty {
+            self.firstPendingSinceMs = nowMs
+        }
+    }
+
+    var isCaughtUp: Bool { displayContent == rawContent }
+
+    var settleAlpha: Double {
+        guard !isCaughtUp || (lastStepMs - lastRevealMs) < maxSettleDurationMs else { return 1.0 }
+        let elapsed = max(0, lastStepMs - lastRevealMs)
+        let progress = min(1.0, elapsed / maxSettleDurationMs)
+        let eased = progress * progress * (3.0 - 2.0 * progress)
+        return 0.62 + 0.38 * eased
+    }
+
+    func acceptRaw(_ nextRaw: String, nowMs: Double, isStreaming: Bool) {
+        isDrainingFinish = !isStreaming && displayContent.count < nextRaw.count
+        guard nextRaw != rawContent else { return }
+
+        if !nextRaw.hasPrefix(displayContent) {
+            snap(to: nextRaw, nowMs: nowMs)
+            return
+        }
+
+        if nextRaw.count > rawContent.count && nextRaw.hasPrefix(rawContent) {
+            let elapsedMs = max(1.0, nowMs - lastRawUpdateMs)
+            let appended = nextRaw.count - rawContent.count
+            let instantRate = Double(appended) * 1000.0 / elapsedMs
+            let target = min(StreamingRevealConstants.maxCharsPerSec, max(StreamingRevealConstants.minCharsPerSec, instantRate))
+            smoothedCharsPerSecond = min(
+                StreamingRevealConstants.maxCharsPerSec,
+                max(
+                    StreamingRevealConstants.minCharsPerSec,
+                    smoothedCharsPerSecond * StreamingRevealConstants.rateKeepWeight + target * (1.0 - StreamingRevealConstants.rateKeepWeight)
+                )
+            )
+            if firstPendingSinceMs == 0 && displayContent.count < nextRaw.count {
+                firstPendingSinceMs = nowMs
+            }
+        }
+        rawContent = nextRaw
+        lastRawUpdateMs = nowMs
+    }
+
+    func step(nowMs: Double, isStreaming: Bool) -> Bool {
+        let elapsedMs = max(1.0, min(64.0, nowMs - lastStepMs))
+        lastStepMs = nowMs
+        isDrainingFinish = !isStreaming && displayContent.count < rawContent.count
+
+        if displayContent == rawContent {
+            firstPendingSinceMs = 0
+            revealCarry = 0
+            currentRevealCharsPerSecond = approach(
+                currentRevealCharsPerSecond,
+                target: 0,
+                elapsedMs: elapsedMs,
+                timeConstantMs: StreamingRevealConstants.decelTimeConstantMs
+            )
+            return false
+        }
+
+        let pendingLength = rawContent.count - displayContent.count
+        let pendingAgeMs = firstPendingSinceMs == 0 ? 0 : (nowMs - firstPendingSinceMs)
+        if !isDrainingFinish && pendingAgeMs < StreamingRevealConstants.initialBufferMs && pendingLength < StreamingRevealConstants.tinyPendingLength {
+            return false
+        }
+
+        let minChars = max(2.5, StreamingRevealConstants.minCharsPerSec * speedScale)
+        let maxChars = max(minChars * 1.5, StreamingRevealConstants.maxCharsPerSec * speedScale)
+        let pacedRate = min(maxChars, max(minChars, smoothedCharsPerSecond * speedScale))
+        let backlogMs = Double(pendingLength) * 1000.0 / max(1.0, pacedRate)
+        let catchUpMultiplier: Double
+        if isDrainingFinish {
+            catchUpMultiplier = max(1.4, min(3.2, Double(pendingLength) / (2.2 * minChars)))
+        } else if speedScale < 0.65 {
+            catchUpMultiplier = 1.0
+        } else if pendingLength > 250 {
+            catchUpMultiplier = max(1.0, min(2.0, Double(pendingLength) / (3.5 * minChars)))
+        } else if backlogMs <= StreamingRevealConstants.catchUpAfterMs {
+            catchUpMultiplier = 1.0
+        } else {
+            catchUpMultiplier = max(1.0, min(1.35, backlogMs / StreamingRevealConstants.smoothingWindowMs))
+        }
+        let baseRevealChars = min(maxChars * 1.2, max(minChars, pacedRate * catchUpMultiplier))
+
+        let stalledMs = isDrainingFinish ? 0 : max(0, nowMs - lastRawUpdateMs - StreamingRevealConstants.stallGraceMs)
+        let stallProgress = min(1.0, stalledMs / StreamingRevealConstants.stallDecelMs)
+        let stallEase = stallProgress * stallProgress * (3.0 - 2.0 * stallProgress)
+        let targetRate = baseRevealChars * (1.0 - (1.0 - StreamingRevealConstants.stallMinMultiplier) * stallEase)
+        currentRevealCharsPerSecond = min(
+            maxChars * 1.5,
+            max(
+                minChars * StreamingRevealConstants.stallMinMultiplier,
+                approach(
+                    currentRevealCharsPerSecond,
+                    target: targetRate,
+                    elapsedMs: elapsedMs,
+                    timeConstantMs: targetRate > currentRevealCharsPerSecond
+                        ? StreamingRevealConstants.accelTimeConstantMs
+                        : StreamingRevealConstants.decelTimeConstantMs
+                )
+            )
+        )
+
+        revealCarry += currentRevealCharsPerSecond * elapsedMs / 1000.0
+        let budget = min(pendingLength, Int(floor(revealCarry)))
+        let starvedTimeout = min(1000.0, max(180.0, StreamingRevealConstants.starvedRevealMs / max(0.35, speedScale)))
+        let starved = (nowMs - lastRevealMs) >= starvedTimeout
+        if budget <= 0 && !starved { return false }
+
+        let startIdx = rawContent.index(rawContent.startIndex, offsetBy: displayContent.count)
+        let pending = String(rawContent[startIdx...])
+        let count = chooseRevealCount(pending: pending, budget: max(starved ? 1 : 0, budget), starved: starved)
+        if count <= 0 { return false }
+
+        let newEnd = rawContent.index(startIdx, offsetBy: min(pending.count, count))
+        displayContent = String(rawContent[..<newEnd])
+        revealCarry = max(0, revealCarry - Double(count))
+        lastRevealMs = nowMs
+        if displayContent == rawContent {
+            firstPendingSinceMs = 0
+        }
+        return true
+    }
+
+    func snap(to content: String, nowMs: Double) {
+        rawContent = content
+        displayContent = content
+        firstPendingSinceMs = 0
+        revealCarry = 0
+        isDrainingFinish = false
+        lastRawUpdateMs = nowMs
+        lastRevealMs = nowMs
+        lastStepMs = nowMs
+        currentRevealCharsPerSecond = StreamingRevealConstants.defaultCharsPerSec * speedScale
+    }
+
+    private func approach(_ current: Double, target: Double, elapsedMs: Double, timeConstantMs: Double) -> Double {
+        guard timeConstantMs > 0 else { return target }
+        let progress = min(1.0, max(1.0, elapsedMs) / timeConstantMs)
+        return current + (target - current) * progress
+    }
+
+    private func chooseRevealCount(pending: String, budget: Int, starved: Bool) -> Int {
+        guard !pending.isEmpty && budget > 0 else { return 0 }
+        if budget >= pending.count { return pending.count }
+        if continuousFlow { return max(1, min(pending.count, budget)) }
+
+        let chars = Array(pending)
+        let capped = max(1, min(chars.count, budget))
+        if chars[capped - 1].isWhitespace { return capped }
+
+        let prevBoundary = (1...capped).reversed().first(where: { isBoundary(chars[$0 - 1]) }) ?? 0
+        if prevBoundary > 0 && prevBoundary >= capped - StreamingRevealConstants.boundaryBacktrack {
+            return prevBoundary
+        }
+
+        let nextBoundary = (capped...chars.count).first(where: { isBoundary(chars[$0 - 1]) }) ?? 0
+        if nextBoundary >= 1 && nextBoundary <= capped + StreamingRevealConstants.boundaryLookahead && nextBoundary <= chars.count {
+            return nextBoundary
+        }
+
+        let firstWordEnd = chars.firstIndex(where: { !isWordChar($0) }) ?? chars.count
+        if firstWordEnd <= StreamingRevealConstants.shortWordLength && !starved { return 0 }
+        if firstWordEnd <= StreamingRevealConstants.mediumWordLength && capped >= firstWordEnd - StreamingRevealConstants.boundaryLookahead {
+            return firstWordEnd
+        }
+        if firstWordEnd > StreamingRevealConstants.longWordLength || starved { return capped }
+        return 0
+    }
+
+    private func isWordChar(_ ch: Character) -> Bool {
+        ch.isLetter || ch.isNumber || ch == "_" || ch == "-" || ch == "'"
+    }
+
+    private func isBoundary(_ ch: Character) -> Bool {
+        ch.isWhitespace || ".,;:!?)]}\"'" .contains(ch)
+    }
+}
+
+private struct StreamingRoleplayRevealView<Content: View>: View {
+    let messageId: String
+    let rawText: String
+    let isStreaming: Bool
+    let display: DisplaySetting
+    let palette: DomChatThemePalette
+    let isUser: Bool
+    @ViewBuilder let content: (String, Double) -> Content
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var engine: StreamingPresentationEngine
+    @State private var tick: Int = 0
+
+    init(
+        messageId: String,
+        rawText: String,
+        isStreaming: Bool,
+        display: DisplaySetting,
+        palette: DomChatThemePalette,
+        isUser: Bool,
+        @ViewBuilder content: @escaping (String, Double) -> Content
+    ) {
+        self.messageId = messageId
+        self.rawText = rawText
+        self.isStreaming = isStreaming
+        self.display = display
+        self.palette = palette
+        self.isUser = isUser
+        self.content = content
+        let nowMs = ProcessInfo.processInfo.systemUptime * 1000.0
+        let shouldStartEmpty = isStreaming && !DomChatMessageRevealPlayed.hasPlayed(messageId)
+        self._engine = State(
+            initialValue: StreamingPresentationEngine(
+                initialContent: rawText,
+                startEmpty: shouldStartEmpty,
+                nowMs: nowMs,
+                speedScale: display.animationSpeedMultiplier,
+                continuousFlow: display.streamingContinuousFluid,
+                maxSettleDurationMs: Double(max(180, display.streamingFadeDurationMs))
+            )
+        )
+    }
+
+    var body: some View {
+        let shouldAnimate = !reduceMotion && (isStreaming || !engine.isCaughtUp)
+        Group {
+            if shouldAnimate {
+                TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { context in
+                    let _ = tick
+                    let _ = context.date
+                    content(engine.displayContent, engine.settleAlpha)
+                        .onChange(of: context.date) { _, _ in
+                            let nowMs = ProcessInfo.processInfo.systemUptime * 1000.0
+                            engine.speedScale = display.animationSpeedMultiplier
+                            engine.continuousFlow = display.streamingContinuousFluid
+                            engine.acceptRaw(rawText, nowMs: nowMs, isStreaming: isStreaming)
+                            if engine.step(nowMs: nowMs, isStreaming: isStreaming) {
+                                tick &+= 1
+                            }
+                            if !isStreaming && engine.isCaughtUp {
+                                _ = DomChatMessageRevealPlayed.markIfNew(messageId)
+                            }
+                        }
+                }
+            } else {
+                content(rawText, 1.0)
+            }
+        }
+        .onChange(of: rawText) { _, next in
+            let nowMs = ProcessInfo.processInfo.systemUptime * 1000.0
+            if reduceMotion {
+                engine.snap(to: next, nowMs: nowMs)
+            } else {
+                engine.acceptRaw(next, nowMs: nowMs, isStreaming: isStreaming)
+            }
+            tick &+= 1
+        }
+        .onChange(of: isStreaming) { _, streaming in
+            if !streaming && engine.isCaughtUp {
+                _ = DomChatMessageRevealPlayed.markIfNew(messageId)
+            }
+            tick &+= 1
+        }
     }
 }
 

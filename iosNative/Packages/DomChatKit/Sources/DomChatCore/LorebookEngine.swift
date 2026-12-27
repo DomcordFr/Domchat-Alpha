@@ -50,13 +50,71 @@ public final class LorebookEngine: LorebookCodecProtocol, Sendable {
         throw CodecError.invalidJSON("Unrecognized Lorebook / World Info format.")
     }
 
+    public enum ExportFormat: String, Sendable {
+        case domchat
+        case sillyTavern
+        case tavern
+    }
+
     public func exportLorebookJSON(_ lorebook: Lorebook) throws -> String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        encoder.dateEncodingStrategy = .millisecondsSince1970
-        let wrapper: [String: Lorebook] = ["lorebook": lorebook]
-        let data = try encoder.encode(wrapper)
-        return String(data: data, encoding: .utf8) ?? "{}"
+        try exportLorebookJSON(lorebook, format: .domchat)
+    }
+
+    public func exportLorebookJSON(_ lorebook: Lorebook, format: ExportFormat) throws -> String {
+        switch format {
+        case .domchat:
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            encoder.dateEncodingStrategy = .millisecondsSince1970
+            let wrapper: [String: Lorebook] = ["lorebook": lorebook]
+            let data = try encoder.encode(wrapper)
+            return String(data: data, encoding: .utf8) ?? "{}"
+        case .sillyTavern:
+            var entriesMap: [String: [String: Any]] = [:]
+            for (idx, e) in lorebook.entries.enumerated() {
+                entriesMap["\(idx)"] = [
+                    "uid": idx,
+                    "comment": e.name,
+                    "content": e.prompt,
+                    "disable": !e.enabled,
+                    "constant": e.activationType == .always,
+                    "key": e.keywords,
+                    "keysecondary": e.secondaryKeywords,
+                    "caseSensitive": e.caseSensitive,
+                    "matchWholeWords": e.matchWholeWords,
+                    "useRegex": e.useRegex,
+                    "scanDepth": e.scanDepth,
+                    "order": e.insertionOrder,
+                    "depth": e.depth,
+                    "probability": e.probability,
+                    "sticky": e.sticky,
+                    "cooldown": e.cooldown,
+                    "delay": e.delay,
+                    "excludeRecursion": e.excludeRecursion,
+                    "preventRecursion": e.preventRecursion,
+                    "delayUntilRecursion": e.delayUntilRecursion,
+                ]
+            }
+            let obj: [String: Any] = ["name": lorebook.name, "description": lorebook.description, "entries": entriesMap]
+            let data = try JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys])
+            return String(data: data, encoding: .utf8) ?? "{}"
+        case .tavern:
+            let arr: [[String: Any]] = lorebook.entries.enumerated().map { idx, e in
+                [
+                    "id": idx,
+                    "comment": e.name,
+                    "content": e.prompt,
+                    "enabled": e.enabled,
+                    "constant": e.activationType == .always,
+                    "keys": e.keywords,
+                    "secondary_keys": e.secondaryKeywords,
+                    "insertion_order": e.insertionOrder,
+                ]
+            }
+            let obj: [String: Any] = ["name": lorebook.name, "description": lorebook.description, "entries": arr]
+            let data = try JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys])
+            return String(data: data, encoding: .utf8) ?? "{}"
+        }
     }
 
     public func parseTavernBookDict(_ dict: [String: Any], fallbackName: String) -> Lorebook {

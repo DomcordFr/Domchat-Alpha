@@ -724,7 +724,7 @@ public struct ChatScreen: View {
             let nodes = chatService.activeConversation.messageNodes
             ZStack(alignment: display.messageJumperOnLeft ? .leading : .trailing) {
                 ScrollView {
-                    LazyVStack(spacing: 14) {
+                    LazyVStack(spacing: 12) {
                         if let summary = chatService.activeConversation.compactedSummary, !summary.isEmpty {
                             compactionBadgeCard(summary: summary)
                         }
@@ -1006,6 +1006,35 @@ public struct ChatScreen: View {
 
                     let hasContent = !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingAttachments.isEmpty
 
+                    // Compact 16pt liquid-glass context circle inside composer bar (matches MinimalChatInput.kt:1167-1190)
+                    Button {
+                        DomChatKeyboard.dismiss()
+                        haptics.perform(.pop, enabled: display.enableUIHaptics)
+                        showContextSheet = true
+                    } label: {
+                        let frac = max(0.0, min(1.0, contextBreakdown.usedFraction))
+                        let ringTint: Color = frac >= 0.95
+                            ? Color(rgbHex: 0xE53935)
+                            : (frac >= 0.82 ? Color(rgbHex: 0xFFC857) : effectivePalette.primary)
+                        ZStack {
+                            Circle()
+                                .strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.8)
+                                .frame(width: 16, height: 16)
+                            if frac > 0.02 {
+                                Circle()
+                                    .trim(from: 0, to: CGFloat(frac))
+                                    .stroke(ringTint, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                                    .rotationEffect(.degrees(-90))
+                                    .frame(width: 16, height: 16)
+                                    .animation(.spring(response: 0.34, dampingFraction: 0.78), value: frac)
+                            }
+                        }
+                        .frame(width: 28, height: 28)
+                        .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Context Usage")
+
                     if chatService.isGenerating {
                         OrbitalStopButton {
                             DomChatKeyboard.dismiss()
@@ -1032,11 +1061,13 @@ public struct ChatScreen: View {
                             }
                         } label: {
                             Image(systemName: editingNode != nil ? "checkmark" : "arrow.up")
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(effectivePalette.onPrimary)
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(.white)
                                 .frame(width: 36, height: 36)
-                                .background(effectivePalette.primary, in: Circle())
+                                .adaptiveGlassSurface(in: Circle(), kind: .uiChrome, display: display, interactive: true)
+                                .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                         }
+                        .buttonStyle(.plain)
                         .padding(6)
                     } else {
                         Button {
@@ -1226,6 +1257,7 @@ private struct MessageNodeBubbleView: View {
     @State private var showReasoning = false
     @State private var actionsExpanded = false
     @State private var webViewHeight: CGFloat = 120
+    @State private var branchDirection: CGFloat = 1
 
     private var message: ChatMessage { node.currentMessage }
     private var isUser: Bool { message.role == .user }
@@ -1263,7 +1295,7 @@ private struct MessageNodeBubbleView: View {
         let dark = palette.isDark
         let subtleBorder = dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder
         let headerNameColor = dark ? Color.white : Color(rgbHex: 0x18181B)
-        let headerTimeColor = dark ? Color.white.opacity(0.85) : Color(rgbHex: 0x52525B)
+        let headerTimeColor = dark ? Color.white.opacity(0.55) : Color(rgbHex: 0x52525B)
 
         VStack(alignment: isUser ? .trailing : .leading, spacing: 4) {
             // Header Row — Matches Android ChatMessageV2.kt:2480-2610
@@ -1306,7 +1338,7 @@ private struct MessageNodeBubbleView: View {
                         }
                         .buttonStyle(.plain)
 
-                        // Compact morphing ActivityPill matching Android ActivityPill.kt (36pt tall, 20pt radius)
+                        // Compact morphing ActivityPill matching Android ActivityPill.kt (36pt tall, 20pt radius, live elapsed timer + shimmer)
                         Button {
                             withAnimation(.spring(response: 0.36, dampingFraction: 0.74)) {
                                 showReasoning.toggle()
@@ -1321,10 +1353,17 @@ private struct MessageNodeBubbleView: View {
                                         Text(isStreamingLast ? "Reasoning" : "Reasoned")
                                             .font(.system(size: 12, weight: .semibold))
                                             .foregroundStyle(palette.onSurface)
-                                        if !showReasoning && !isStreamingLast, let dur = thinkingDurationLabel {
+                                        if isStreamingLast {
+                                            TimelineView(.periodic(from: .now, by: 0.1)) { ctx in
+                                                let elapsed = max(0.0, ctx.date.timeIntervalSince(message.createdAt))
+                                                Text(elapsed < 10 ? String(format: "%.1fs", elapsed) : String(format: "%.0fs", elapsed))
+                                                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                                                    .foregroundStyle(palette.onSurfaceVariant)
+                                            }
+                                        } else if !showReasoning, let dur = thinkingDurationLabel {
                                             Text(dur)
                                                 .font(.system(size: 12, weight: .medium).monospacedDigit())
-                                                .foregroundStyle(palette.onSurface)
+                                                .foregroundStyle(palette.onSurface.opacity(0.85))
                                         }
                                     }
                                     if showReasoning, let dur = thinkingDurationLabel, !isStreamingLast {
@@ -1336,15 +1375,17 @@ private struct MessageNodeBubbleView: View {
                                 }
                                 .padding(.horizontal, 14)
                                 .frame(height: 36)
+                                .domChatShimmerSweep(active: isStreamingLast)
 
-                                if showReasoning {
+                                DomChatExpandableContent(visible: showReasoning) {
                                     ScrollView {
                                         RoleplayRichTextView(
                                             text: reasoning,
                                             display: display,
                                             palette: palette,
                                             isUser: false,
-                                            isStreaming: isStreamingLast
+                                            isStreaming: isStreamingLast,
+                                            messageId: "\(message.id.uuidString)-reason"
                                         )
                                         .font(.caption)
                                         .opacity(0.88)
@@ -1354,7 +1395,6 @@ private struct MessageNodeBubbleView: View {
                                     }
                                     .frame(maxHeight: isStreamingLast ? 120 : 280)
                                     .domChatFadeEdges(topHeight: isStreamingLast ? 14 : 24, bottomHeight: isStreamingLast ? 18 : 28)
-                                    .transition(.opacity.combined(with: .move(edge: .top)))
                                 }
                             }
                             .frame(maxWidth: showReasoning ? .infinity : nil, alignment: .leading)
@@ -1449,8 +1489,15 @@ private struct MessageNodeBubbleView: View {
                                 ? DomChatThemePalette(id: palette.id, isDark: true, primary: .white, onPrimary: .black, primaryContainer: .white, background: Color(rgbHex: 0x0A84FF), surface: Color(rgbHex: 0x0A84FF), surfaceContainer: Color(rgbHex: 0x0A84FF), onSurface: .white, onSurfaceVariant: .white.opacity(0.85), outline: .white.opacity(0.25))
                                 : palette,
                             isUser: isUser,
-                            isStreaming: isStreamingLast
+                            isStreaming: isStreamingLast,
+                            messageId: message.id.uuidString
                         )
+                        .id(node.selectIndex)
+                        .transition(.asymmetric(
+                            insertion: .opacity.combined(with: .offset(x: 18 * branchDirection)),
+                            removal: .opacity.combined(with: .offset(x: -18 * branchDirection))
+                        ))
+                        .animation(.spring(response: 0.28, dampingFraction: 0.84), value: node.selectIndex)
                     }
                 }
                 .padding(.horizontal, useBubble ? 16 : 4)
@@ -1495,7 +1542,7 @@ private struct MessageNodeBubbleView: View {
                     }
                 }
                 .font(.caption2.monospacedDigit())
-                .foregroundStyle(palette.onSurfaceVariant)
+                .foregroundStyle(palette.onSurfaceVariant.opacity(0.62))
                 .padding(.horizontal, 4)
             }
 
@@ -1523,11 +1570,21 @@ private struct MessageNodeBubbleView: View {
                     Button(action: onMore) { Image(systemName: "ellipsis").font(.caption) }
 
                     if node.messages.count > 1 {
-                        HStack(spacing: 5) {
-                            Button { onSwitchBranch(-1) } label: { Image(systemName: "chevron.left").font(.caption2) }
-                            Text("\(node.selectIndex + 1)/\(node.messages.count)")
-                                .font(.caption2.monospacedDigit())
-                            Button { onSwitchBranch(1) } label: { Image(systemName: "chevron.right").font(.caption2) }
+                        HStack(spacing: 4) {
+                            Button {
+                                branchDirection = -1
+                                onSwitchBranch(-1)
+                            } label: { Image(systemName: "chevron.left").font(.caption2) }
+                            RollingCounterText(
+                                count: node.selectIndex + 1,
+                                font: .caption2.monospacedDigit(),
+                                color: palette.onSurfaceVariant,
+                                formatter: { "\($0)/\(node.messages.count)" }
+                            )
+                            Button {
+                                branchDirection = 1
+                                onSwitchBranch(1)
+                            } label: { Image(systemName: "chevron.right").font(.caption2) }
                         }
                     }
 

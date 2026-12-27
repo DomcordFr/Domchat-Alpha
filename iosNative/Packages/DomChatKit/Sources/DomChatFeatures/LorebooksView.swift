@@ -125,9 +125,10 @@ public struct LorebooksView: View {
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(.black)
+                        .foregroundStyle(.white)
                         .frame(width: 48, height: 48)
-                        .background(Color.white, in: Circle())
+                        .background(Color.black, in: Circle())
+                        .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                 }
                 .buttonStyle(.plain)
             }

@@ -15,8 +15,8 @@ public final class StatsEngine: StatsProviding, Sendable {
     }
 
     public func computeStats() throws -> StatsSummary {
-        let conversations = try database.fetchAllConversationsForStats()
         let cal = Calendar.current
+        var totalConversations = 0
         var totalMessages = 0
         var totalTokens = 0
         var inputTokens = 0
@@ -24,18 +24,21 @@ public final class StatsEngine: StatsProviding, Sendable {
         var cachedTokens = 0
         var countsByDay: [Date: Int] = [:]
 
-        for conv in conversations {
-            for node in conv.messageNodes {
-                let msg = node.currentMessage
-                totalMessages += 1
-                if let usage = msg.usage {
-                    inputTokens += usage.promptTokens
-                    outputTokens += usage.completionTokens
-                    cachedTokens += usage.cachedTokens ?? 0
-                    totalTokens += usage.totalTokens > 0 ? usage.totalTokens : (usage.promptTokens + usage.completionTokens)
+        try database.forEachConversationForStats { conv in
+            autoreleasepool {
+                totalConversations += 1
+                for node in conv.messageNodes {
+                    let msg = node.currentMessage
+                    totalMessages += 1
+                    if let usage = msg.usage {
+                        inputTokens += usage.promptTokens
+                        outputTokens += usage.completionTokens
+                        cachedTokens += usage.cachedTokens ?? 0
+                        totalTokens += usage.totalTokens > 0 ? usage.totalTokens : (usage.promptTokens + usage.completionTokens)
+                    }
+                    let day = cal.startOfDay(for: msg.createdAt)
+                    countsByDay[day, default: 0] += 1
                 }
-                let day = cal.startOfDay(for: msg.createdAt)
-                countsByDay[day, default: 0] += 1
             }
         }
 
@@ -61,7 +64,7 @@ public final class StatsEngine: StatsProviding, Sendable {
         }
 
         return StatsSummary(
-            totalConversations: conversations.count,
+            totalConversations: totalConversations,
             totalMessages: totalMessages,
             totalTokens: totalTokens,
             inputTokens: inputTokens,
@@ -139,9 +142,11 @@ public final class ImageGenerationClient: ImageGenerating, Sendable {
         let galleryDir = support.appendingPathComponent("DomChat/gallery", isDirectory: true)
         try FileManager.default.createDirectory(at: galleryDir, withIntermediateDirectories: true)
         let id = UUID()
-        let outURL = galleryDir.appendingPathComponent("\(id.uuidString).png")
+        let filename = "\(id.uuidString).png"
+        let outURL = galleryDir.appendingPathComponent(filename)
         try imageData.write(to: outURL, options: .atomic)
-        return GeneratedImageItem(id: id, prompt: prompt, filePath: outURL.path, createdAt: Date())
+        // Store relative path so iOS container UUID changes never break gallery assets
+        return GeneratedImageItem(id: id, prompt: prompt, filePath: "gallery/\(filename)", createdAt: Date())
     }
 }
 
@@ -151,6 +156,8 @@ public final class ImageGenerationClient: ImageGenerating, Sendable {
 @Observable
 public final class IOSSpeechSynthesizer: NSObject, SpeechSynthesizing, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     public var isSpeaking: Bool = false
+
+    public var lastTTSError: String? = nil
 
     private let synthesizer = AVSpeechSynthesizer()
     private var audioPlayer: AVAudioPlayer?
@@ -171,6 +178,7 @@ public final class IOSSpeechSynthesizer: NSObject, SpeechSynthesizing, AVSpeechS
         let trimmed = Self.sanitizeForSpeech(text)
         guard !trimmed.isEmpty else { return }
         stop()
+        lastTTSError = nil
 
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
         try? AVAudioSession.sharedInstance().setActive(true)
@@ -191,6 +199,7 @@ public final class IOSSpeechSynthesizer: NSObject, SpeechSynthesizing, AVSpeechS
                     player.play()
                 } catch {
                     if !Task.isCancelled {
+                        self.lastTTSError = error.localizedDescription
                         self.speakWithSystemVoice(trimmed, voiceId: provider.voiceId, rate: rate, pitch: pitch)
                     }
                 }
@@ -590,6 +599,17 @@ public final class AndroidBackupImporter: BackupImporting {
                 if let decoded = try? JSONDecoder().decode([String: String].self, from: buf) {
                     apiKeysMap = decoded
                 }
+            } else if entry.path.hasPrefix("avatars/") || entry.path.hasPrefix("wallpapers/") || entry.path.hasPrefix("gallery/") || entry.path.hasPrefix("custom_fonts/") {
+                if let support = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true) {
+                    let safePath = entry.path.replacingOccurrences(of: "..", with: "")
+                    let dest = support.appendingPathComponent("DomChat").appendingPathComponent(safePath)
+                    try? FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    var mediaBuf = Data()
+                    _ = try archive.extract(entry) { mediaBuf.append($0) }
+                    if mediaBuf.count <= 25 * 1024 * 1024 {
+                        try? mediaBuf.write(to: dest, options: .atomic)
+                    }
+                }
             }
         }
 
@@ -601,8 +621,12 @@ public final class AndroidBackupImporter: BackupImporting {
         var importedPersonas = 0
 
         for (key, secret) in apiKeysMap where !secret.isEmpty {
-            try? keychain.saveSecret(secret, forKey: key)
-            importedKeys += 1
+            do {
+                try keychain.saveSecret(secret, forKey: key)
+                importedKeys += 1
+            } catch {
+                warnings.append("Failed to restore secret \(key): \(error.localizedDescription)")
+            }
         }
 
         if let settingsData,
@@ -639,11 +663,14 @@ public final class AndroidBackupImporter: BackupImporting {
                         exampleDialogue: a["exampleDialogue"] as? String,
                         creatorNotes: a["creatorNotes"] as? String,
                         creator: a["creator"] as? String,
+                        tags: (a["tags"] as? [String]) ?? [],
                         temperature: (a["temperature"] as? NSNumber)?.doubleValue,
                         topP: (a["topP"] as? NSNumber)?.doubleValue,
                         maxTokens: (a["maxTokens"] as? NSNumber)?.intValue,
                         enabledLorebookIds: lbIds,
-                        enableMemory: (a["enableMemory"] as? Bool) ?? false
+                        enableMemory: (a["enableMemory"] as? Bool) ?? false,
+                        enableSpontaneousMessages: (a["enableSpontaneousMessages"] as? Bool) ?? (a["enableSpontaneous"] as? Bool) ?? false,
+                        cycleGreetingsOnNewChat: (a["cycleGreetingsOnNewChat"] as? Bool) ?? false
                     )
                     settingsStore.assistants.append(profile)
                     importedAssistants += 1
@@ -872,6 +899,17 @@ public final class AndroidBackupImporter: BackupImporting {
                 if let v = keychain.loadSecret(forKey: k), !v.isEmpty {
                     secretMap[k] = v
                 }
+                for poolKeyId in provider.keyPool {
+                    if let pv = keychain.loadSecret(forKey: poolKeyId), !pv.isEmpty {
+                        secretMap[poolKeyId] = pv
+                    }
+                }
+            }
+            for tts in settingsStore.ttsProviders {
+                let tk = "tts.\(tts.id.uuidString)"
+                if let tv = keychain.loadSecret(forKey: tk), !tv.isEmpty {
+                    secretMap[tk] = tv
+                }
             }
             if let kData = try? enc.encode(secretMap) {
                 archiveEntries.append(("api_keys.json", kData))
@@ -884,21 +922,29 @@ public final class AndroidBackupImporter: BackupImporting {
             }
         }
 
+        // Stream ZIP directly to a temporary file so large avatar/wallpaper libraries never OOM RAM
+        let tmpZipURL = FileManager.default.temporaryDirectory.appendingPathComponent("domchat_export_\(UUID().uuidString).zip")
+        defer { try? FileManager.default.removeItem(at: tmpZipURL) }
+        let archive = try Archive(url: tmpZipURL, accessMode: .create)
+        for entry in archiveEntries {
+            try archive.addEntry(with: entry.path, type: .file, uncompressedSize: Int64(entry.data.count)) { pos, size in
+                let start = Int(pos)
+                let end = min(entry.data.count, start + size)
+                return entry.data.subdata(in: start..<end)
+            }
+        }
         if let support = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false) {
             let domDir = support.appendingPathComponent("DomChat", isDirectory: true)
-            for folder in ["avatars", "wallpapers"] {
+            for folder in ["avatars", "wallpapers", "gallery", "custom_fonts"] {
                 let folderURL = domDir.appendingPathComponent(folder, isDirectory: true)
                 if let files = try? FileManager.default.contentsOfDirectory(at: folderURL, includingPropertiesForKeys: nil) {
                     for fURL in files {
-                        if let fData = try? Data(contentsOf: fURL) {
-                            archiveEntries.append(("\(folder)/\(fURL.lastPathComponent)", fData))
-                        }
+                        try? archive.addEntry(with: "\(folder)/\(fURL.lastPathComponent)", relativeTo: domDir, compressionMethod: .deflate)
                     }
                 }
             }
         }
-
-        return try SillyTavernRegexCodec.createZipArchive(entries: archiveEntries)
+        return try Data(contentsOf: tmpZipURL)
     }
 
     private func importSQLiteDatabase(from dbBytes: Data) throws -> (conversations: Int, messages: Int, memories: Int) {
@@ -1052,13 +1098,26 @@ public final class AndroidBackupImporter: BackupImporting {
                 }
                 let loreNames = ((msgDict["usedLorebookEntries"] as? [[String: Any]]) ?? []).compactMap { $0["lorebookName"] as? String }
                 let msgDate = Self.parseAndroidDate(msgDict["createdAt"])
+                let usageObj = msgDict["usage"] as? [String: Any]
+                let parsedUsage: TokenUsage? = usageObj.map { u in
+                    TokenUsage(
+                        promptTokens: (u["promptTokens"] as? NSNumber)?.intValue ?? 0,
+                        completionTokens: (u["completionTokens"] as? NSNumber)?.intValue ?? 0,
+                        totalTokens: (u["totalTokens"] as? NSNumber)?.intValue ?? 0,
+                        cachedTokens: (u["cachedTokens"] as? NSNumber)?.intValue
+                    )
+                }
                 return ChatMessage(
                     id: mid,
                     role: role,
                     parts: parts,
                     createdAt: msgDate,
+                    modelDisplayName: msgDict["modelName"] as? String ?? msgDict["modelDisplayName"] as? String,
+                    usage: parsedUsage,
+                    generationDurationMs: (msgDict["generationDurationMs"] as? NSNumber)?.int64Value,
                     versionTag: msgDict["versionTag"] as? String,
-                    usedLorebookNames: Array(Set(loreNames))
+                    usedLorebookNames: Array(Set(loreNames)),
+                    usedMemoryCount: (msgDict["usedMemoryCount"] as? NSNumber)?.intValue ?? 0
                 )
             }
             guard !messages.isEmpty else { return nil }

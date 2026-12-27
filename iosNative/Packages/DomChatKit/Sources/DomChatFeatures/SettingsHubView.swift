@@ -414,11 +414,21 @@ public struct SettingsHubView: View {
     private struct HubRowSpec: Identifiable {
         let id: String
         let icon: String
-        let tint: Color
+        let svgSlug: String?
         let title: String
         let subtitle: String
         let keywords: String
         let route: AppScreenRoute
+
+        init(id: String, icon: String, svgSlug: String? = nil, title: String, subtitle: String, keywords: String, route: AppScreenRoute) {
+            self.id = id
+            self.icon = icon
+            self.svgSlug = svgSlug
+            self.title = title
+            self.subtitle = subtitle
+            self.keywords = keywords
+            self.route = route
+        }
     }
 
     private var categories: [(title: String, rows: [HubRowSpec])] {
@@ -429,36 +439,36 @@ public struct SettingsHubView: View {
         let windowK = max(1, display.contextBudgetConfig.maxContextTokens / 1024)
 
         var rpRows: [HubRowSpec] = [
-            HubRowSpec(id: "personas", icon: "person.crop.circle.fill", tint: .teal, title: "Personas", subtitle: plural(settingsStore.personas.count, "persona"), keywords: "player identity", route: .personas)
+            HubRowSpec(id: "personas", icon: "person.crop.circle", title: "Personas", subtitle: plural(settingsStore.personas.count, "persona"), keywords: "player identity", route: .personas)
         ]
         if display.enableJanitorHub {
-            rpRows.append(HubRowSpec(id: "janitor", icon: "globe", tint: .indigo, title: "JanitorAI Hub", subtitle: "Browse community bots & creators", keywords: "browse creators bots janitor", route: .characterHub))
+            rpRows.append(HubRowSpec(id: "janitor", icon: "globe", svgSlug: "janitorai", title: "JanitorAI Hub", subtitle: "Browse community bots & creators", keywords: "browse creators bots janitor", route: .characterHub))
         }
         rpRows.append(contentsOf: [
-            HubRowSpec(id: "chars", icon: "person.2.fill", tint: .blue, title: "Character Hub", subtitle: plural(charCount, "character"), keywords: "local library cards", route: .localCharacterHub),
-            HubRowSpec(id: "lore", icon: "book.closed.fill", tint: .mint, title: "Lorebooks & World Info", subtitle: plural(settingsStore.lorebooks.count, "lorebook"), keywords: "entries world info", route: .lorebooks),
-            HubRowSpec(id: "rp", icon: "paintbrush.pointed.fill", tint: .pink, title: "Text Styling & Dialogue Rules", subtitle: "\(plural(display.rpStyleRules.count, "rule")) · Prefill & Prompts", keywords: "highlight rp colors", route: .rpOptimizations),
-            HubRowSpec(id: "presets", icon: "slider.horizontal.3", tint: .purple, title: "Prompt Injections & Presets", subtitle: "\(plural(settingsStore.chatPresets.count, "preset")) · \(settingsStore.globalRegexes.count) global regex", keywords: "sillytavern regex prompts", route: .presetsSettings),
+            HubRowSpec(id: "chars", icon: "person.2", title: "Character Hub", subtitle: plural(charCount, "character"), keywords: "local library cards", route: .localCharacterHub),
+            HubRowSpec(id: "lore", icon: "book.closed", title: "Lorebooks & World Info", subtitle: plural(settingsStore.lorebooks.count, "lorebook"), keywords: "entries world info", route: .lorebooks),
+            HubRowSpec(id: "rp", icon: "paintbrush.pointed", title: "Text Styling & Dialogue Rules", subtitle: "\(plural(display.rpStyleRules.count, "rule")) · Prefill & Prompts", keywords: "highlight rp colors", route: .rpOptimizations),
+            HubRowSpec(id: "presets", icon: "slider.horizontal.3", title: "Prompt Injections & Presets", subtitle: "\(plural(settingsStore.chatPresets.count, "preset")) · \(settingsStore.globalRegexes.count) global regex", keywords: "sillytavern regex prompts", route: .presetsSettings),
         ])
 
         return [
             ("Roleplay & Characters", rpRows),
             ("Visuals & Atmosphere", [
-                HubRowSpec(id: "display", icon: "sparkles.rectangle.stack", tint: .cyan, title: "Display, Themes & Glass", subtitle: "\(display.uiSurfaceTier.displayName) · Optics & Wallpaper", keywords: "oled liquid glass wallpaper theme", route: .displaySettings),
-                HubRowSpec(id: "fonts", icon: "textformat.size", tint: .orange, title: "Fonts & Typography", subtitle: display.useSystemFont ? "System Font" : (display.customFontName ?? "Custom Font"), keywords: "ttf size spacing font", route: .fontsSettings),
-                HubRowSpec(id: "chats", icon: "bubble.left.and.bubble.right.fill", tint: .blue, title: "Chat Layout & Motion", subtitle: "\(display.chatMessageStyle.displayName) · Jumper & Streaming", keywords: "interface streaming jumper", route: .chatsSettings),
+                HubRowSpec(id: "display", icon: "sparkles.rectangle.stack", title: "Display, Themes & Glass", subtitle: "\(display.uiSurfaceTier.displayName) · Optics & Wallpaper", keywords: "oled liquid glass wallpaper theme", route: .displaySettings),
+                HubRowSpec(id: "fonts", icon: "textformat.size", title: "Fonts & Typography", subtitle: display.useSystemFont ? "System Font" : (display.customFontName ?? "Custom Font"), keywords: "ttf size spacing font", route: .fontsSettings),
+                HubRowSpec(id: "chats", icon: "bubble.left.and.bubble.right", title: "Chat Layout & Motion", subtitle: "\(display.chatMessageStyle.displayName) · Jumper & Streaming", keywords: "interface streaming jumper", route: .chatsSettings),
             ]),
             ("AI Models & Endpoints", [
-                HubRowSpec(id: "providers", icon: "cpu", tint: .green, title: "Model Providers & API Keys", subtitle: "\(activeProvCount) active · NanoGPT & 62 presets · TTS", keywords: "nanogpt openrouter tts key provider", route: .providersSettings),
-                HubRowSpec(id: "defaults", icon: "dial.high.fill", tint: .yellow, title: "Default Models & Catalog", subtitle: settingsStore.activeModel()?.model.displayName ?? "Assign role models", keywords: "title summarizer ocr voice embedding", route: .defaultModels),
-                HubRowSpec(id: "budget", icon: "gauge.with.needle.fill", tint: .orange, title: "Context & Token Budget", subtitle: "\(windowK)k window · Compaction", keywords: "window compaction tokens", route: .contextBudget),
+                HubRowSpec(id: "providers", icon: "cpu", title: "Model Providers & API Keys", subtitle: "\(activeProvCount) active · NanoGPT & 62 presets · TTS", keywords: "nanogpt openrouter tts key provider", route: .providersSettings),
+                HubRowSpec(id: "defaults", icon: "dial.high", title: "Default Models & Catalog", subtitle: settingsStore.activeModel()?.model.displayName ?? "Assign role models", keywords: "title summarizer ocr voice embedding", route: .defaultModels),
+                HubRowSpec(id: "budget", icon: "gauge.with.needle", title: "Context & Token Budget", subtitle: "\(windowK)k window · Compaction", keywords: "window compaction tokens", route: .contextBudget),
             ]),
             ("Data & Storage", [
-                HubRowSpec(id: "allchats", icon: "tray.full.fill", tint: .blue, title: "All Chats & History", subtitle: "Browse, search, pin & export conversations", keywords: "search import batch history", route: .allChats),
-                HubRowSpec(id: "backup", icon: "archivebox.fill", tint: .brown, title: "Backup, Restore & Storage", subtitle: "Portable .zip & storage maintenance", keywords: "zip cache resolution storage", route: .backup),
+                HubRowSpec(id: "allchats", icon: "tray.full", title: "All Chats & History", subtitle: "Browse, search, pin & export conversations", keywords: "search import batch history", route: .allChats),
+                HubRowSpec(id: "backup", icon: "archivebox", title: "Backup, Restore & Storage", subtitle: "Portable .zip & storage maintenance", keywords: "zip cache resolution storage", route: .backup),
             ]),
             ("System & About", [
-                HubRowSpec(id: "about", icon: "info.circle.fill", tint: .gray, title: "About Domchat", subtitle: "Version \(ver) (\(build))", keywords: "version update onboarding github", route: .about),
+                HubRowSpec(id: "about", icon: "info.circle", title: "About Domchat", subtitle: "Version \(ver) (\(build))", keywords: "version update onboarding github", route: .about),
             ]),
         ]
     }
@@ -526,18 +536,20 @@ public struct SettingsHubView: View {
                         }
                         .padding(28)
                     } else {
-                        DomChatSettingsGroup(title: "Search Results (\(flatMatches.count))", cornerRadius: 20) {
+                        DomChatSettingsGroup(title: "Search Results (\(flatMatches.count))", cornerRadius: 16) {
                             ForEach(Array(flatMatches.enumerated()), id: \.element.id) { idx, row in
-                                navRow(icon: row.icon, tint: row.tint, title: row.title, subtitle: row.subtitle, showDivider: idx < flatMatches.count - 1, route: row.route)
+                                navRow(icon: row.icon, svgSlug: row.svgSlug, title: row.title, subtitle: row.subtitle, route: row.route)
+                                    .domChatEntrance(index: idx, key: "settings-search-\(row.id)")
                             }
                         }
                         .padding(.horizontal, 16)
                     }
                 } else {
-                    ForEach(categories, id: \.title) { cat in
-                        DomChatSettingsGroup(title: cat.title, cornerRadius: 18) {
-                            ForEach(Array(cat.rows.enumerated()), id: \.element.id) { idx, row in
-                                navRow(icon: row.icon, tint: row.tint, title: row.title, subtitle: row.subtitle, showDivider: idx < cat.rows.count - 1, route: row.route)
+                    ForEach(Array(categories.enumerated()), id: \.element.title) { catIdx, cat in
+                        DomChatSettingsGroup(title: cat.title, cornerRadius: 16) {
+                            ForEach(Array(cat.rows.enumerated()), id: \.element.id) { rowIdx, row in
+                                navRow(icon: row.icon, svgSlug: row.svgSlug, title: row.title, subtitle: row.subtitle, route: row.route)
+                                    .domChatEntrance(index: catIdx * 3 + rowIdx, key: "settings-\(row.id)")
                             }
                         }
                         .padding(.horizontal, 16)
@@ -547,13 +559,14 @@ public struct SettingsHubView: View {
         }
     }
 
-    private func navRow(icon: String, tint: Color, title: String, subtitle: String, showDivider: Bool = true, route: AppScreenRoute) -> some View {
+    private func navRow(icon: String, svgSlug: String? = nil, title: String, subtitle: String, route: AppScreenRoute) -> some View {
         DomChatSettingItem(
-            icon: icon,
-            iconColor: tint,
+            icon: svgSlug == nil ? icon : nil,
+            svgSlug: svgSlug,
+            iconColor: .white,
             title: title,
             subtitle: subtitle,
-            showDivider: showDivider,
+            showDivider: false,
             action: {
                 haptics.perform(.pop, enabled: display.enableUIHaptics)
                 onSelectRoute(route)
@@ -691,9 +704,10 @@ public struct PersonasSettingsView: View {
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.black)
+                        .foregroundStyle(.white)
                         .frame(width: 36, height: 36)
-                        .background(Color.white, in: Circle())
+                        .background(Color.black, in: Circle())
+                        .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                 }
                 .buttonStyle(.plain)
             }
@@ -1730,19 +1744,36 @@ private struct AssistantUISubPage: View {
     @Binding var assistant: AssistantProfile
     let display: DisplaySetting
 
+    private func triStatePicker(_ title: String, value: Binding<Bool?>, showDivider: Bool = false) -> some View {
+        DomChatSettingItem(
+            title: title,
+            subtitle: value.wrappedValue == nil ? "Global Default" : (value.wrappedValue == true ? "On" : "Off"),
+            showDivider: showDivider
+        ) {
+            Picker("", selection: value) {
+                Text("Global").tag(Bool?.none)
+                Text("On").tag(Bool?.some(true))
+                Text("Off").tag(Bool?.some(false))
+            }
+            .labelsHidden()
+            .tint(.white)
+        }
+    }
+
     var body: some View {
+        let resolvedHeader = assistant.uiNewChatHeader ?? display.newChatHeaderStyle
         DomChatOneUIScaffold(title: "UI Customization") {
             VStack(spacing: 14) {
-                DomChatSettingsGroup(title: "New Chat") {
-                    DomChatSettingItem(title: "Header Style", subtitle: assistant.uiNewChatHeader?.displayName ?? "Global Default") {
+                DomChatSettingsGroup(title: "New Chat", cornerRadius: 16) {
+                    DomChatSettingItem(title: "Header Style", subtitle: assistant.uiNewChatHeader?.displayName ?? "Global Default", showDivider: false) {
                         Picker("", selection: $assistant.uiNewChatHeader) {
                             Text("Global").tag(NewChatHeaderStyle?.none)
                             ForEach(NewChatHeaderStyle.allCases) { s in Text(s.displayName).tag(NewChatHeaderStyle?.some(s)) }
                         }
                         .labelsHidden().tint(.white)
                     }
-                    DomChatSettingItem(title: "Show Avatar in Header") {
-                        DomChatGlassSwitch(isOn: Binding(get: { assistant.uiShowNewChatAvatar ?? true }, set: { assistant.uiShowNewChatAvatar = $0 }))
+                    if resolvedHeader != .none {
+                        triStatePicker("Show Avatar in Header", value: $assistant.uiShowNewChatAvatar)
                     }
                     DomChatSettingItem(title: "Content Style", subtitle: assistant.uiNewChatContent?.displayName ?? "Global Default", showDivider: false) {
                         Picker("", selection: $assistant.uiNewChatContent) {
@@ -1753,24 +1784,46 @@ private struct AssistantUISubPage: View {
                     }
                 }
 
-                DomChatSettingsGroup(title: "Message & Chrome Overrides") {
-                    DomChatSettingItem(title: "Show Character Avatar & Name") {
-                        DomChatGlassSwitch(isOn: Binding(get: { assistant.uiShowAvatar ?? display.showModelName }, set: { assistant.uiShowAvatar = $0 }))
-                    }
-                    DomChatSettingItem(title: "Message Bubbles") {
-                        DomChatGlassSwitch(isOn: Binding(get: { assistant.uiShowBubbles ?? display.showAssistantBubbles }, set: { assistant.uiShowBubbles = $0 }))
-                    }
-                    DomChatSettingItem(title: "Token Statistics") {
-                        DomChatGlassSwitch(isOn: Binding(get: { assistant.uiShowTokenStats ?? display.showTokenUsage }, set: { assistant.uiShowTokenStats = $0 }))
-                    }
-                    DomChatSettingItem(title: "Auto Collapse Thinking") {
-                        DomChatGlassSwitch(isOn: Binding(get: { assistant.uiAutoCollapseThinking ?? display.autoCloseThinking }, set: { assistant.uiAutoCollapseThinking = $0 }))
-                    }
-                    DomChatSettingItem(title: "Show Message Jumper") {
-                        DomChatGlassSwitch(isOn: Binding(get: { assistant.uiShowJumper ?? display.showMessageJumper }, set: { assistant.uiShowJumper = $0 }))
-                    }
-                    DomChatSettingItem(title: "Context Stacks", showDivider: false) {
-                        DomChatGlassSwitch(isOn: Binding(get: { assistant.uiShowContextStacks ?? display.showContextStacks }, set: { assistant.uiShowContextStacks = $0 }))
+                DomChatSettingsGroup(title: "Message & Chrome Overrides", cornerRadius: 16) {
+                    triStatePicker("Show Character Avatar & Name", value: $assistant.uiShowAvatar)
+                    triStatePicker("Message Bubbles", value: $assistant.uiShowBubbles)
+                    triStatePicker("Token Statistics", value: $assistant.uiShowTokenStats)
+                    triStatePicker("Auto Collapse Thinking", value: $assistant.uiAutoCollapseThinking)
+                    triStatePicker("Show Message Jumper", value: $assistant.uiShowJumper)
+                    triStatePicker("Jumper on Left Side", value: $assistant.uiJumperLeft)
+                    triStatePicker("Code Block Word Wrap", value: $assistant.uiWordWrap)
+                    triStatePicker("Auto Collapse Code Blocks", value: $assistant.uiAutoCollapseCode)
+                    triStatePicker("Context Stacks", value: $assistant.uiShowContextStacks)
+                }
+
+                DomChatSettingsGroup(title: "Chat Text Scale Override", cornerRadius: 16) {
+                    VStack(spacing: 10) {
+                        DomChatSettingItem(
+                            title: "Override Font Scale",
+                            subtitle: assistant.uiFontScale == nil ? "Using global scale" : String(format: "%.0f%%", (assistant.uiFontScale ?? display.fontSizeRatio) * 100),
+                            showDivider: false
+                        ) {
+                            DomChatGlassSwitch(isOn: Binding(
+                                get: { assistant.uiFontScale != nil },
+                                set: { on in assistant.uiFontScale = on ? display.fontSizeRatio : nil }
+                            ))
+                        }
+                        DomChatExpandableContent(visible: assistant.uiFontScale != nil) {
+                            DomChatSlider(
+                                value: Binding(
+                                    get: { assistant.uiFontScale ?? display.fontSizeRatio },
+                                    set: { assistant.uiFontScale = $0 }
+                                ),
+                                in: 0.7...1.8,
+                                step: 0.05,
+                                label: "Character Font Scale",
+                                stickyPoints: [1.0],
+                                display: display,
+                                valueFormatter: { "\(Int(($0 * 100).rounded()))%" }
+                            )
+                            .padding(.horizontal, 14)
+                            .padding(.bottom, 12)
+                        }
                     }
                 }
             }

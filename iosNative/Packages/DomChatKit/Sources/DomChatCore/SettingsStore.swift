@@ -218,16 +218,37 @@ public final class SettingsStore: SettingsStoring {
     private let defaults: UserDefaults
     private var isBootstrapping = true
     private var pendingSaveTask: Task<Void, Never>?
+    private var corruptBackupQuarantined = false
+    public var lastPersistenceError: String? = nil
 
     public init(settingsURL: URL? = nil, defaults: UserDefaults = .standard) {
         self.settingsURL = settingsURL ?? Self.defaultSettingsURL()
         self.defaults = defaults
 
         var loaded = PersistedSettingsPayload()
-        if let url = self.settingsURL,
-           let data = try? Data(contentsOf: url),
-           let decoded = try? JSONDecoder().decode(PersistedSettingsPayload.self, from: data) {
-            loaded = decoded
+        if let url = self.settingsURL, FileManager.default.fileExists(atPath: url.path) {
+            do {
+                let data = try Data(contentsOf: url)
+                loaded = try JSONDecoder().decode(PersistedSettingsPayload.self, from: data)
+            } catch {
+                // Attempt recovery from .bak snapshot before quarantining the corrupt file
+                let bakURL = url.deletingPathExtension().appendingPathExtension("bak.json")
+                if let bakData = try? Data(contentsOf: bakURL),
+                   let bakDecoded = try? JSONDecoder().decode(PersistedSettingsPayload.self, from: bakData) {
+                    loaded = bakDecoded
+                    self.lastPersistenceError = "Recovered settings from backup after read error."
+                } else {
+                    let ts = Int(Date().timeIntervalSince1970)
+                    let quarantine = url.deletingPathExtension().appendingPathExtension("corrupt.\(ts).json")
+                    try? FileManager.default.copyItem(at: url, to: quarantine)
+                    self.corruptBackupQuarantined = true
+                    self.lastPersistenceError = "Settings file could not be decoded and was quarantined to \(quarantine.lastPathComponent)."
+                    if let quickData = defaults.data(forKey: Self.quickDisplayKey),
+                       let quickDisplay = try? JSONDecoder().decode(DisplaySetting.self, from: quickData) {
+                        loaded.displaySetting = quickDisplay
+                    }
+                }
+            }
         } else if let quickData = defaults.data(forKey: Self.quickDisplayKey),
                   let quickDisplay = try? JSONDecoder().decode(DisplaySetting.self, from: quickData) {
             loaded.displaySetting = quickDisplay
@@ -336,16 +357,44 @@ public final class SettingsStore: SettingsStoring {
     public func saveLocalAssetImage(data: Data, folder: String, fileExtension: String = "png") -> String? {
         let baseDir = settingsURL?.deletingLastPathComponent()
             ?? FileManager.default.temporaryDirectory.appendingPathComponent("DomChat", isDirectory: true)
-        let targetDir = baseDir.appendingPathComponent(folder, isDirectory: true)
+        let safeFolder = folder.replacingOccurrences(of: "..", with: "").trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let targetDir = baseDir.appendingPathComponent(safeFolder, isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: targetDir, withIntermediateDirectories: true)
-            let ext = fileExtension.trimmingCharacters(in: CharacterSet(charactersIn: ".")).isEmpty ? "png" : fileExtension
-            let outURL = targetDir.appendingPathComponent("\(UUID().uuidString).\(ext)")
+            let cleanedExt = fileExtension
+                .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+                .filter { $0.isLetter || $0.isNumber }
+                .lowercased()
+            let ext = cleanedExt.isEmpty ? "png" : cleanedExt
+            let filename = "\(UUID().uuidString).\(ext)"
+            let outURL = targetDir.appendingPathComponent(filename)
             try data.write(to: outURL, options: .atomic)
-            return outURL.path
+            // Return relative path so iOS container UUID changes on update/restore never break assets
+            return "\(safeFolder)/\(filename)"
         } catch {
+            lastPersistenceError = "Failed to save asset: \(error.localizedDescription)"
             return nil
         }
+    }
+
+    /// Resolves either a stored relative asset path (`avatars/<id>.png`) or legacy absolute path.
+    public static func resolveAssetURL(_ storedPath: String, baseDirectory: URL? = nil) -> URL {
+        let trimmed = storedPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("/") {
+            if FileManager.default.fileExists(atPath: trimmed) {
+                return URL(fileURLWithPath: trimmed)
+            }
+            // Repair legacy container UUID path by checking trailing `<folder>/<file>`
+            let parts = trimmed.split(separator: "/")
+            if parts.count >= 2 {
+                let rel = "\(parts[parts.count - 2])/\(parts[parts.count - 1])"
+                let base = baseDirectory ?? defaultSettingsURL().deletingLastPathComponent()
+                return base.appendingPathComponent(rel)
+            }
+            return URL(fileURLWithPath: trimmed)
+        }
+        let base = baseDirectory ?? defaultSettingsURL().deletingLastPathComponent()
+        return base.appendingPathComponent(trimmed)
     }
 
     public func primeColdStartDefaultAssistant() {
@@ -361,8 +410,21 @@ public final class SettingsStore: SettingsStoring {
         }
     }
 
+    public func flushPendingSave() {
+        pendingSaveTask?.cancel()
+        pendingSaveTask = nil
+        save(sync: true)
+    }
+
     public func save() {
+        save(sync: true)
+    }
+
+    private func save(sync: Bool) {
         guard let url = settingsURL else { return }
+        if corruptBackupQuarantined {
+            corruptBackupQuarantined = false
+        }
         let payload = PersistedSettingsPayload(
             displaySetting: displaySetting,
             providers: providers,
@@ -391,17 +453,35 @@ public final class SettingsStore: SettingsStoring {
             createNewConversationOnStart: createNewConversationOnStart,
             hasCompletedOnboarding: hasCompletedOnboarding
         )
-        do {
-            try FileManager.default.createDirectory(
-                at: url.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.sortedKeys]
-            let data = try encoder.encode(payload)
-            try data.write(to: url, options: .atomic)
-        } catch {
-            // Persisting errors shouldn't crash active UI state
+
+        let writeWork: @Sendable () -> String? = {
+            do {
+                let fm = FileManager.default
+                try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.sortedKeys]
+                let data = try encoder.encode(payload)
+                let bakURL = url.deletingPathExtension().appendingPathExtension("bak.json")
+                if fm.fileExists(atPath: url.path) {
+                    try? fm.removeItem(at: bakURL)
+                    try? fm.copyItem(at: url, to: bakURL)
+                }
+                try data.write(to: url, options: .atomic)
+                return nil
+            } catch {
+                return "Failed to save settings: \(error.localizedDescription)"
+            }
+        }
+
+        if sync {
+            lastPersistenceError = writeWork()
+        } else {
+            Task.detached(priority: .utility) { [weak self] in
+                let err = writeWork()
+                if let err {
+                    await MainActor.run { self?.lastPersistenceError = err }
+                }
+            }
         }
     }
 
@@ -411,7 +491,7 @@ public final class SettingsStore: SettingsStoring {
         pendingSaveTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(180))
             guard !Task.isCancelled else { return }
-            self?.save()
+            self?.save(sync: false)
         }
     }
 

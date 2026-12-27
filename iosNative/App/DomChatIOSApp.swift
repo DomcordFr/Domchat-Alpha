@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import BackgroundTasks
 import UserNotifications
 import DomChatContracts
@@ -25,6 +26,7 @@ final class LiveAppContainer: AppContainerProtocol {
     let backupImporter: any BackupImporting
     let initialRoute: AppScreenRoute?
     let initialDrawerOpen: Bool
+    let databaseError: String?
 
     init() {
         let args = ProcessInfo.processInfo.arguments
@@ -33,6 +35,7 @@ final class LiveAppContainer: AppContainerProtocol {
         let kc: any KeychainStoring = isDemoMode ? InMemoryKeychainStore() : IOSKeychainStore()
         let settings: SettingsStore
         let database: AppDatabase
+        var dbBootError: String? = nil
 
         if isDemoMode {
             let demoSuite = "com.domchat.demo.\(UUID().uuidString)"
@@ -50,18 +53,25 @@ final class LiveAppContainer: AppContainerProtocol {
             Self.seedDemoData(settings: settings, database: database, args: args)
         } else {
             settings = SettingsStore()
-            if let persistent = try? AppDatabase.makePersistent() {
-                database = persistent
-            } else {
-                let fallbackPath = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("domchat-fallback-\(UUID().uuidString).sqlite").path
-                if let tmpDb = try? AppDatabase(path: fallbackPath) {
-                    database = tmpDb
-                } else {
-                    fatalError("Unable to initialize SQLite storage.")
+            var opened: AppDatabase? = nil
+            var lastErr: Error? = nil
+            for attempt in 0..<2 {
+                do {
+                    opened = try AppDatabase.makePersistent()
+                    break
+                } catch {
+                    lastErr = error
+                    if attempt == 0 { Thread.sleep(forTimeInterval: 0.25) }
                 }
             }
-            if settings.createNewConversationOnStart {
+            if let opened {
+                database = opened
+            } else {
+                dbBootError = lastErr?.localizedDescription ?? "Unable to open persistent database."
+                // Keep app alive with in-memory DB so error screen renders safely (never silently write to /tmp!)
+                database = try! AppDatabase(path: nil)
+            }
+            if dbBootError == nil && settings.createNewConversationOnStart {
                 settings.primeColdStartDefaultAssistant()
             }
         }
@@ -84,6 +94,7 @@ final class LiveAppContainer: AppContainerProtocol {
         let (route, drawerOpen) = Self.parseInitialNavigation(from: args)
         self.initialRoute = route
         self.initialDrawerOpen = drawerOpen
+        self.databaseError = dbBootError
 
         self.keychain = kc
         self.settingsStore = settings
@@ -325,9 +336,22 @@ final class LiveAppContainer: AppContainerProtocol {
             using: nil
         ) { task in
             scheduleNextBackgroundRefreshes()
+            // Only notify if at least one active character explicitly enables spontaneous messages
+            let storeURL = SettingsStore.defaultSettingsURL()
+            guard let data = try? Data(contentsOf: storeURL),
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let assistants = obj["assistants"] as? [[String: Any]] else {
+                task.setTaskCompleted(success: true)
+                return
+            }
+            let eligible = assistants.first { ($0["enableSpontaneousMessages"] as? Bool) == true && ($0["isDeleted"] as? Bool) != true }
+            guard let eligible, let charName = eligible["name"] as? String, !charName.isEmpty else {
+                task.setTaskCompleted(success: true)
+                return
+            }
             let content = UNMutableNotificationContent()
-            content.title = "DomChat"
-            content.body = "Your character is waiting for your next reply."
+            content.title = charName
+            content.body = "Open DomChat to continue your conversation."
             content.sound = .default
             let request = UNNotificationRequest(
                 identifier: "domchat.spontaneous.\(UUID().uuidString)",
@@ -354,6 +378,7 @@ final class LiveAppContainer: AppContainerProtocol {
 @main
 struct DomChatIOSApp: App {
     @State private var container = LiveAppContainer()
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
@@ -364,11 +389,42 @@ struct DomChatIOSApp: App {
 
     var body: some Scene {
         WindowGroup {
-            DomChatRootView(
-                container: container,
-                initialRoute: container.initialRoute,
-                initialDrawerOpen: container.initialDrawerOpen
-            )
+            if let dbErr = container.databaseError {
+                VStack(spacing: 14) {
+                    Image(systemName: "externaldrive.badge.exclamationmark")
+                        .font(.system(size: 44))
+                        .foregroundStyle(.red)
+                    Text("Database Unavailable")
+                        .font(.title2.bold())
+                        .foregroundStyle(.white)
+                    Text(dbErr)
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.68))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
+                    Text("Your saved chats were not overwritten. Restart the app or check available device storage.")
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.5))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 28)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black.ignoresSafeArea())
+            } else {
+                DomChatRootView(
+                    container: container,
+                    initialRoute: container.initialRoute,
+                    initialDrawerOpen: container.initialDrawerOpen
+                )
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .background || phase == .inactive {
+                        (container.settingsStore as? SettingsStore)?.flushPendingSave()
+                    }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
+                    (container.settingsStore as? SettingsStore)?.flushPendingSave()
+                }
+            }
         }
     }
 }

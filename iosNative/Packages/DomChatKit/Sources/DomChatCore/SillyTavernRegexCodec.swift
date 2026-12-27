@@ -78,13 +78,18 @@ public final class SillyTavernRegexCodec: RegexCodecProtocol, @unchecked Sendabl
             }
 
             var buffer = Data()
+            var exceeded = false
             _ = try archive.extract(entry) { chunk in
+                if totalBytes + Int64(buffer.count) + Int64(chunk.count) > maxTotalBytes {
+                    exceeded = true
+                    return
+                }
                 buffer.append(chunk)
             }
-            totalBytes += Int64(buffer.count)
-            if totalBytes > maxTotalBytes {
+            if exceeded {
                 throw CodecError.sizeLimitExceeded("ZIP archive exceeds 25 MB uncompressed limit.")
             }
+            totalBytes += Int64(buffer.count)
             let rawText = (String(data: buffer, encoding: .utf8) ?? "").strippingUTF8BOM()
             if !rawText.isEmpty {
                 entries.append((path, rawText))
@@ -316,6 +321,8 @@ public final class SillyTavernRegexCodec: RegexCodecProtocol, @unchecked Sendabl
     }
 
     private func compileRegex(_ rawPattern: String) -> (regex: NSRegularExpression, isGlobal: Bool)? {
+        // Basic anti-ReDoS guard: reject excessively long patterns or obvious catastrophic nested quantifiers
+        guard rawPattern.count <= 800 else { return nil }
         cacheLock.lock()
         if let hit = compiledCache[rawPattern] {
             cacheLock.unlock()
@@ -324,6 +331,7 @@ public final class SillyTavernRegexCodec: RegexCodecProtocol, @unchecked Sendabl
         cacheLock.unlock()
 
         let (body, options, isGlobal) = Self.splitJsRegexLiteral(rawPattern)
+        if Self.looksCatastrophic(body) { return nil }
         guard let regex = try? NSRegularExpression(pattern: body, options: options) else {
             return nil
         }
@@ -333,6 +341,14 @@ public final class SillyTavernRegexCodec: RegexCodecProtocol, @unchecked Sendabl
         compiledCache[rawPattern] = (regex, isGlobal)
         cacheLock.unlock()
         return (regex, isGlobal)
+    }
+
+    private static func looksCatastrophic(_ pattern: String) -> Bool {
+        // Reject common ReDoS bombs such as `(a+)+`, `(.*)*`, `([^x]+)+`
+        let danger = try? NSRegularExpression(pattern: #"\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)[+*]"#)
+        guard let danger else { return false }
+        let range = NSRange(pattern.startIndex..., in: pattern)
+        return danger.firstMatch(in: pattern, range: range) != nil
     }
 
     public static func splitJsRegexLiteral(_ raw: String) -> (body: String, options: NSRegularExpression.Options, isGlobal: Bool) {

@@ -13,6 +13,7 @@ public struct StatsDashboardView: View {
     @Environment(\.domChatPalette) private var palette
     @Environment(\.colorScheme) private var colorScheme
     @State private var summary = StatsSummary()
+    @State private var isLoadingStats = true
 
     public init(statsProvider: any StatsProviding, display: DisplaySetting) {
         self.statsProvider = statsProvider
@@ -89,13 +90,13 @@ public struct StatsDashboardView: View {
                     .padding(16)
                 }
 
-                // Conversations Hero Stat Card
-                DomChatSettingsGroup {
+                // Full-width Conversations Hero Card (1 + 2x2 grid matching Android MenuPage)
+                DomChatSettingsGroup(cornerRadius: 16) {
                     HStack(spacing: 14) {
-                        Image(systemName: "bubble.left.and.bubble.right.fill")
-                            .font(.system(size: 18))
+                        Image(systemName: "bubble.left.and.bubble.right")
+                            .font(.system(size: 18, weight: .medium))
                             .foregroundStyle(palette.onSurface)
-                            .frame(width: 36, height: 36)
+                            .frame(width: 38, height: 38)
                             .background(dark ? Color.black : palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 10))
                             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder, lineWidth: 0.5))
                         VStack(alignment: .leading, spacing: 2) {
@@ -103,42 +104,50 @@ public struct StatsDashboardView: View {
                                 .font(.caption)
                                 .foregroundStyle(palette.onSurfaceVariant)
                             Text("\(summary.totalConversations)")
-                                .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
+                                .font(.system(size: 30, weight: .bold, design: .rounded).monospacedDigit())
                                 .foregroundStyle(palette.onSurface)
                         }
                         Spacer()
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text("Messages")
-                                .font(.caption)
-                                .foregroundStyle(palette.onSurfaceVariant)
-                            Text(compactNumber(summary.totalMessages))
-                                .font(.title3.bold().monospacedDigit())
-                                .foregroundStyle(palette.onSurface)
-                        }
+                        Text("\(compactNumber(summary.totalTokens)) total tok")
+                            .font(.caption2.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(palette.onSurfaceVariant)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(dark ? Color.black : palette.surfaceContainerHigh, in: Capsule())
+                            .overlay(Capsule().strokeBorder(dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder, lineWidth: 0.5))
                     }
                     .padding(16)
                 }
+                .domChatShimmerSweep(active: isLoadingStats, peakAlpha: 0.14, duration: 1.4)
+                .domChatEntrance(index: 1, key: "stats-hero")
 
-                // 3 Token Breakdown Cards (Input, Output, Cached)
+                // 2x2 Monochrome Metric Grid: Messages / Input Tokens / Output Tokens / Cached Tokens
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                    metricCard("Input Tokens", value: compactNumber(summary.inputTokens), icon: "arrow.up.circle.fill", color: .cyan)
-                    metricCard("Output Tokens", value: compactNumber(summary.outputTokens), icon: "arrow.down.circle.fill", color: .purple)
-                    metricCard("Cached Tokens", value: compactNumber(summary.cachedTokens), icon: "memorychip.fill", color: Color(rgbHex: 0x34D399))
-                    metricCard("Total Tokens", value: compactNumber(summary.totalTokens), icon: "dial.high.fill", color: .orange)
+                    metricCard("Messages", value: compactNumber(summary.totalMessages), icon: "text.bubble")
+                        .domChatEntrance(index: 2, key: "stats-msg")
+                    metricCard("Input Tokens", value: compactNumber(summary.inputTokens), icon: "arrow.up.circle")
+                        .domChatEntrance(index: 3, key: "stats-in")
+                    metricCard("Output Tokens", value: compactNumber(summary.outputTokens), icon: "arrow.down.circle")
+                        .domChatEntrance(index: 4, key: "stats-out")
+                    metricCard("Cached Tokens", value: compactNumber(summary.cachedTokens), icon: "memorychip")
+                        .domChatEntrance(index: 5, key: "stats-cached")
                 }
+                .domChatShimmerSweep(active: isLoadingStats, peakAlpha: 0.14, duration: 1.4)
             }
             .padding(.horizontal, 16)
         }
         .task {
+            isLoadingStats = true
             summary = (try? statsProvider.computeStats()) ?? StatsSummary()
+            isLoadingStats = false
         }
     }
 
-    private func metricCard(_ title: String, value: String, icon: String, color: Color) -> some View {
+    private func metricCard(_ title: String, value: String, icon: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Image(systemName: icon)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(color)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(palette.onSurface)
                 .frame(width: 32, height: 32)
                 .background(dark ? Color.black : palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 9))
                 .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder, lineWidth: 0.5))
@@ -289,15 +298,17 @@ public struct ImagineGalleryView: View {
                     Task { await generate() }
                 } label: {
                     if isGenerating {
-                        ProgressView().tint(.black)
+                        ProgressView().tint(.white)
                             .frame(width: 38, height: 38)
-                            .background(Color.white, in: Circle())
+                            .background(Color.black, in: Circle())
+                            .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                     } else {
                         Image(systemName: "wand.and.stars")
                             .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(.black)
+                            .foregroundStyle(.white)
                             .frame(width: 38, height: 38)
-                            .background(Color.white, in: Circle())
+                            .background(Color.black, in: Circle())
+                            .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                     }
                 }
                 .disabled(isGenerating || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

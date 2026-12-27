@@ -126,6 +126,7 @@ public struct CharacterHubView: View {
         .sheet(item: $selectedDetail) { detail in
             JanitorCharacterInspectorSheet(
                 detail: detail,
+                hubClient: hubClient,
                 creatorStatusBadge: creatorStatusBadge,
                 privacyMode: display.janitorPrivacyMode,
                 isImporting: isImportingCharacter,
@@ -207,11 +208,11 @@ public struct CharacterHubView: View {
                 } label: {
                     Text(includeNsfw ? "NSFW: On" : "SFW Only")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(includeNsfw ? .black : .white)
+                        .foregroundStyle(.white.opacity(includeNsfw ? 1.0 : 0.78))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
-                        .background(includeNsfw ? Color.white : Color.black, in: Capsule())
-                        .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                        .background(Color.black, in: Capsule())
+                        .overlay(Capsule().strokeBorder(includeNsfw ? AnyShapeStyle(Color.white.opacity(0.65)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle), lineWidth: includeNsfw ? 0.9 : 0.5))
                 }
                 .buttonStyle(.plain)
 
@@ -223,11 +224,11 @@ public struct CharacterHubView: View {
                     } label: {
                         Text(tag.isEmpty ? "All Tags" : tag)
                             .font(.caption.weight(selected ? .bold : .medium))
-                            .foregroundStyle(selected ? .black : .white.opacity(0.82))
+                            .foregroundStyle(.white.opacity(selected ? 1.0 : 0.75))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 7)
-                            .background(selected ? Color.white : Color.black, in: Capsule())
-                            .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                            .background(Color.black, in: Capsule())
+                            .overlay(Capsule().strokeBorder(selected ? AnyShapeStyle(Color.white.opacity(0.65)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle), lineWidth: selected ? 0.9 : 0.5))
                     }
                     .buttonStyle(.plain)
                 }
@@ -237,10 +238,20 @@ public struct CharacterHubView: View {
         .domChatHorizontalFadeEdges(width: 24)
 
         if isLoading && characters.isEmpty {
-            ProgressView("Loading JanitorAI Hub...")
-                .tint(.white)
-                .foregroundStyle(.white)
-                .padding(.top, 48)
+            VStack(spacing: 18) {
+                JanitorOrbitalLoader(size: 54)
+                    .padding(.top, 16)
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                    ForEach(0..<4, id: \.self) { _ in
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(Color.white.opacity(0.05))
+                            .aspectRatio(0.68, contentMode: .fit)
+                            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                            .domChatShimmerSweep(active: true, peakAlpha: 0.14, duration: 1.5)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
         } else if let errorMessage, characters.isEmpty {
             DomChatSettingsGroup {
                 VStack(spacing: 10) {
@@ -301,108 +312,107 @@ public struct CharacterHubView: View {
 
     private func janitorPortraitCard(_ char: HubCharacter) -> some View {
         let cardBg = colorScheme == .dark ? Color.black : Color(rgbHex: 0xF2F2F7)
-        return cardBg
-            .aspectRatio(0.68, contentMode: .fit)
-            .overlay {
-                if let avatarURL = char.avatarURL, !avatarURL.isEmpty {
-                    GeometryReader { geo in
-                        DomChatLocalImageView(pathOrURL: avatarURL, maxPixelDimension: 520, contentMode: .fill)
-                            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
-                            .clipped()
-                    }
-                }
-            }
-            .overlay(alignment: .bottom) {
-                LinearGradient(
-                    stops: [
-                        .init(color: .clear, location: 0.50),
-                        .init(color: .black.opacity(0.55), location: 0.72),
-                        .init(color: .black.opacity(0.92), location: 1.0),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
-            .overlay(alignment: .bottomLeading) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(char.name)
-                        .font(.system(size: 13.5, weight: .bold))
-                        .lineSpacing(3)
-                        .foregroundStyle(.white)
-                        .lineLimit(2)
-                        .truncationMode(.tail)
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        return ZStack(alignment: .bottomLeading) {
+            cardBg
 
-                    HStack(spacing: 8) {
-                        if char.chatCount > 0 || char.messageCount > 0 {
-                            if char.chatCount > 0 {
-                                HStack(spacing: 3) {
-                                    Image(systemName: "bubble.left")
-                                        .font(.system(size: 10, weight: .medium))
-                                    Text(compactStat(char.chatCount))
-                                        .font(.system(size: 10, weight: .medium).monospacedDigit())
-                                }
-                                .foregroundStyle(.white.opacity(0.82))
-                            }
-                            if char.messageCount > 0 {
-                                HStack(spacing: 3) {
-                                    Image(systemName: "bubble.left.and.bubble.right")
-                                        .font(.system(size: 10, weight: .medium))
-                                    Text(compactStat(char.messageCount))
-                                        .font(.system(size: 10, weight: .medium).monospacedDigit())
-                                }
-                                .foregroundStyle(.white.opacity(0.82))
-                            }
-                        } else {
-                            HStack(spacing: 3) {
-                                Text(char.creator.isEmpty ? "@community" : "@\(char.creator)")
-                                    .font(.system(size: 10, weight: .medium))
-                                    .foregroundStyle(.white.opacity(0.78))
-                                    .lineLimit(1)
-                                if char.creatorVerified {
-                                    Image(systemName: "checkmark.seal.fill")
-                                        .font(.system(size: 9.5))
-                                        .foregroundStyle(Color(rgbHex: 0x60A5FA))
-                                }
-                            }
-                        }
-                    }
+            if let avatarURL = char.avatarURL, !avatarURL.isEmpty {
+                GeometryReader { geo in
+                    DomChatLocalImageView(pathOrURL: avatarURL, maxPixelDimension: 520, contentMode: .fill)
+                        .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                        .clipped()
+                }
+            }
 
-                    if !char.tags.isEmpty {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 4) {
-                                ForEach(char.tags, id: \.self) { t in
-                                    Text(t.replacingOccurrences(of: "_", with: " "))
-                                        .font(.system(size: 9, weight: .medium))
-                                        .foregroundStyle(.white.opacity(0.92))
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(Color.black, in: Capsule())
-                                        .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
-                                }
-                            }
-                        }
-                        .domChatHorizontalFadeEdges(width: 28)
-                        .allowsHitTesting(false)
-                    }
-                }
-                .padding(10)
-            }
-            .overlay(alignment: .topTrailing) {
-                if char.isNsfw {
-                    Text("NSFW")
-                        .font(.system(size: 8.5, weight: .bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2.5)
-                        .background(Color(rgbHex: 0xE53935).opacity(0.88), in: Capsule())
-                        .padding(8)
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5)
+            LinearGradient(
+                stops: [
+                    .init(color: .clear, location: 0.45),
+                    .init(color: .black.opacity(0.62), location: 0.72),
+                    .init(color: .black.opacity(0.95), location: 1.0),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
             )
+            .allowsHitTesting(false)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(char.name)
+                    .font(.system(size: 13.5, weight: .bold))
+                    .lineSpacing(3)
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .truncationMode(.tail)
+
+                HStack(spacing: 8) {
+                    if char.chatCount > 0 || char.messageCount > 0 {
+                        if char.chatCount > 0 {
+                            HStack(spacing: 3) {
+                                Image(systemName: "bubble.left")
+                                    .font(.system(size: 10, weight: .medium))
+                                Text(compactStat(char.chatCount))
+                                    .font(.system(size: 10, weight: .medium).monospacedDigit())
+                            }
+                            .foregroundStyle(.white.opacity(0.82))
+                        }
+                        if char.messageCount > 0 {
+                            HStack(spacing: 3) {
+                                Image(systemName: "bubble.left.and.bubble.right")
+                                    .font(.system(size: 10, weight: .medium))
+                                Text(compactStat(char.messageCount))
+                                    .font(.system(size: 10, weight: .medium).monospacedDigit())
+                            }
+                            .foregroundStyle(.white.opacity(0.82))
+                        }
+                    } else {
+                        HStack(spacing: 3) {
+                            Text(char.creator.isEmpty ? "@community" : "@\(char.creator)")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.78))
+                                .lineLimit(1)
+                            if char.creatorVerified {
+                                Image(systemName: "checkmark.seal.fill")
+                                    .font(.system(size: 9.5))
+                                    .foregroundStyle(Color(rgbHex: 0x60A5FA))
+                            }
+                        }
+                    }
+                }
+
+                if !char.tags.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 4) {
+                            ForEach(char.tags, id: \.self) { t in
+                                Text(t.replacingOccurrences(of: "_", with: " "))
+                                    .font(.system(size: 9, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.92))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.black, in: Capsule())
+                                    .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                            }
+                        }
+                    }
+                    .frame(height: 18)
+                    .domChatHorizontalFadeEdges(width: 24)
+                    .allowsHitTesting(false)
+                }
+            }
+            .padding(10)
+        }
+        .aspectRatio(0.68, contentMode: .fit)
+        .overlay(alignment: .topTrailing) {
+            if char.isNsfw {
+                Text("NSFW")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2.5)
+                    .background(Color(rgbHex: 0xE53935).opacity(0.88), in: Capsule())
+                    .padding(8)
+            }
+        }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.6))
     }
 
     // MARK: - Creators & Following Tabs
@@ -817,7 +827,7 @@ public struct LocalCharacterHubView: View {
                     }
                     .padding(.horizontal, 16)
 
-                    // Group tabs
+                    // Group tabs (OLED #000000 + 0.9pt specular rim when selected matching Android CharacterHubPage)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(groups, id: \.self) { g in
@@ -827,11 +837,16 @@ public struct LocalCharacterHubView: View {
                                 } label: {
                                     Text(g)
                                         .font(.caption.weight(selected ? .bold : .medium))
-                                        .foregroundStyle(selected ? .black : .white.opacity(0.75))
+                                        .foregroundStyle(.white.opacity(selected ? 1.0 : 0.72))
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 7)
-                                        .background(selected ? Color.white : Color.black, in: Capsule())
-                                        .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                                        .background(Color.black, in: Capsule())
+                                        .overlay(
+                                            Capsule().strokeBorder(
+                                                selected ? AnyShapeStyle(Color.white.opacity(0.75)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle),
+                                                lineWidth: selected ? 0.9 : 0.5
+                                            )
+                                        )
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -844,7 +859,8 @@ public struct LocalCharacterHubView: View {
                                     .foregroundStyle(.white.opacity(0.78))
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 7)
-                                    .background(Color.white.opacity(0.08), in: Capsule())
+                                    .background(Color.black, in: Capsule())
+                                    .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                             }
                             .buttonStyle(.plain)
                         }
@@ -1062,69 +1078,72 @@ public struct LocalCharacterHubView: View {
     }
 
     private func portraitCard(_ assistant: AssistantProfile) -> some View {
-        Color.black
-            .aspectRatio(0.68, contentMode: .fit)
-            .overlay {
-                GeometryReader { geo in
-                    Group {
-                        switch assistant.avatar {
-                        case .asset(let name):
-                            Image(name, bundle: .main)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
-                        case .file(let path):
-                            DomChatLocalImageView(pathOrURL: path, maxPixelDimension: 520, contentMode: .fill)
-                                .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
-                        default:
-                            Text(String(assistant.effectiveDisplayName.prefix(1)).uppercased())
-                                .font(.system(size: 46, weight: .bold))
-                                .foregroundStyle(.white.opacity(0.28))
-                                .frame(width: geo.size.width, height: geo.size.height)
-                        }
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        return ZStack(alignment: .bottomLeading) {
+            Color.black
+
+            GeometryReader { geo in
+                Group {
+                    switch assistant.avatar {
+                    case .asset(let name):
+                        Image(name, bundle: .main)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                    case .file(let path):
+                        DomChatLocalImageView(pathOrURL: path, maxPixelDimension: 520, contentMode: .fill)
+                            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                    default:
+                        Text(String(assistant.effectiveDisplayName.prefix(1)).uppercased())
+                            .font(.system(size: 46, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.28))
+                            .frame(width: geo.size.width, height: geo.size.height)
                     }
-                    .clipped()
                 }
+                .clipped()
             }
-            .overlay(alignment: .bottom) {
-                LinearGradient(
-                    stops: [
-                        .init(color: .clear, location: 0.58),
-                        .init(color: .black.opacity(0.90), location: 1.0),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
-            .overlay(alignment: .bottomLeading) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(assistant.effectiveDisplayName)
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(2)
-                        .truncationMode(.tail)
-                    if !assistant.tags.isEmpty {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 6) {
-                                ForEach(assistant.tags, id: \.self) { t in
-                                    Text(t.replacingOccurrences(of: "_", with: " "))
-                                        .font(.system(size: 10, weight: .medium))
-                                        .foregroundStyle(.white.opacity(0.92))
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 3)
-                                        .background(Color.black, in: Capsule())
-                                        .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
-                                }
+
+            LinearGradient(
+                stops: [
+                    .init(color: .clear, location: 0.45),
+                    .init(color: .black.opacity(0.70), location: 0.72),
+                    .init(color: .black.opacity(0.95), location: 1.0),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .allowsHitTesting(false)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(assistant.effectiveDisplayName)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .truncationMode(.tail)
+                if !assistant.tags.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 5) {
+                            ForEach(assistant.tags, id: \.self) { t in
+                                Text(t.replacingOccurrences(of: "_", with: " "))
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.92))
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(Color.black, in: Capsule())
+                                    .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                             }
                         }
-                        .domChatHorizontalFadeEdges(width: 28)
-                        .allowsHitTesting(false)
                     }
+                    .frame(height: 22)
+                    .domChatHorizontalFadeEdges(width: 24)
+                    .allowsHitTesting(false)
                 }
-                .padding(10)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+            .padding(12)
+        }
+        .aspectRatio(0.68, contentMode: .fit)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.6))
     }
 
     private func listRow(_ assistant: AssistantProfile) -> some View {
@@ -1294,6 +1313,7 @@ private struct CharacterActionPopoverOverlay: View {
 
 private struct JanitorCharacterInspectorSheet: View {
     let detail: HubCharacter
+    let hubClient: any CharacterHubFetching
     let creatorStatusBadge: String?
     let privacyMode: Bool
     let isImporting: Bool
@@ -1305,6 +1325,10 @@ private struct JanitorCharacterInspectorSheet: View {
     @State private var selectedTab: InspectorTab = .notes
     @State private var htmlHeight: CGFloat = 140
     @State private var greetingIndex = 0
+    @State private var hydratedDetail: HubCharacter? = nil
+    @State private var isExtracting = false
+
+    private var activeDetail: HubCharacter { hydratedDetail ?? detail }
 
     private enum InspectorTab: String, CaseIterable, Identifiable {
         case notes = "Notes"
@@ -1319,13 +1343,33 @@ private struct JanitorCharacterInspectorSheet: View {
         return "\(n)"
     }
 
+    private func tokenBox(_ label: String, _ value: Int) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.white.opacity(0.55))
+            Text(isExtracting && value == 0 ? "—" : compact(value))
+                .font(.subheadline.monospacedDigit().weight(.bold))
+                .foregroundStyle(.white)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+        .domChatShimmerSweep(active: isExtracting, peakAlpha: 0.14, duration: 1.4)
+    }
+
     var body: some View {
-        let allGreetings = ([detail.firstMessage] + detail.alternateGreetings).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let current = activeDetail
+        let allGreetings = ([current.firstMessage] + current.alternateGreetings).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let permTok = max(0, (current.systemPrompt.count + (current.scenario?.count ?? 0)) / 4)
+        let tempTok = max(0, (current.firstMessage.count + (current.exampleDialogue?.count ?? 0)) / 4)
+        let totalTok = current.totalTokens > 0 ? current.totalTokens : (permTok + tempTok)
         ZStack(alignment: .topTrailing) {
             Color.black.ignoresSafeArea()
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    if let urlStr = detail.avatarURL, !urlStr.isEmpty {
+                    if let urlStr = current.avatarURL, !urlStr.isEmpty {
                         Color.white.opacity(0.05)
                             .frame(maxWidth: .infinity)
                             .frame(height: 320)
@@ -1340,10 +1384,10 @@ private struct JanitorCharacterInspectorSheet: View {
                     }
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(spacing: 8) {
-                            Text(detail.name)
+                            Text(current.name)
                                 .font(.system(size: 26, weight: .bold))
                                 .foregroundStyle(.white)
-                            if detail.isNsfw {
+                            if current.isNsfw {
                                 Text("NSFW")
                                     .font(.system(size: 9, weight: .bold))
                                     .foregroundStyle(.white)
@@ -1351,11 +1395,11 @@ private struct JanitorCharacterInspectorSheet: View {
                                     .background(Color(rgbHex: 0xE53935).opacity(0.85), in: Capsule())
                             }
                         }
-                        if !detail.creator.isEmpty && !privacyMode {
+                        if !current.creator.isEmpty && !privacyMode {
                             Button(action: onOpenCreator) {
                                 HStack(spacing: 5) {
-                                    Text("Created by @\(detail.creator)")
-                                    if detail.creatorVerified {
+                                    Text("Created by @\(current.creator)")
+                                    if current.creatorVerified {
                                         Image(systemName: "checkmark.seal.fill").foregroundStyle(Color(rgbHex: 0x60A5FA))
                                     }
                                     if let creatorStatusBadge {
@@ -1370,19 +1414,17 @@ private struct JanitorCharacterInspectorSheet: View {
                             }
                         }
 
-                        // Stats Strip
-                        HStack(spacing: 12) {
-                            Label(compact(detail.chatCount), systemImage: "bubble.left.and.bubble.right")
-                            Label(compact(detail.messageCount), systemImage: "text.bubble")
-                            Label("\(compact(detail.totalTokens)) tok", systemImage: "dial.high")
+                        // 3-Box Token Row (Permanent / Temporary / Total Tokens)
+                        HStack(spacing: 8) {
+                            tokenBox("Permanent", permTok)
+                            tokenBox("Temporary", tempTok)
+                            tokenBox("Total Tokens", totalTok)
                         }
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.65))
 
-                        if !detail.tags.isEmpty {
+                        if !current.tags.isEmpty {
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 6) {
-                                    ForEach(detail.tags, id: \.self) { tag in
+                                    ForEach(current.tags, id: \.self) { tag in
                                         Text(tag)
                                             .font(.caption2.weight(.semibold))
                                             .foregroundStyle(.white.opacity(0.85))
@@ -1418,7 +1460,7 @@ private struct JanitorCharacterInspectorSheet: View {
 
                         switch selectedTab {
                         case .notes:
-                            let bioText = detail.bio.isEmpty ? detail.description : detail.bio
+                            let bioText = current.bio.isEmpty ? current.description : current.bio
                             if HtmlBlockDetector.containsRenderableHtml(bioText) {
                                 HtmlCardWebView(htmlContent: bioText, isDark: true, measuredHeight: $htmlHeight)
                                     .frame(height: htmlHeight)
@@ -1426,10 +1468,22 @@ private struct JanitorCharacterInspectorSheet: View {
                                 RoleplayRichTextView(text: bioText.isEmpty ? "No creator notes provided." : bioText, display: DisplaySetting(), palette: .defaultDark)
                             }
                         case .personality:
-                            let defText = [detail.systemPrompt, detail.scenario ?? "", detail.exampleDialogue ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
-                            RoleplayRichTextView(text: defText.isEmpty ? "Definition hidden or empty." : defText, display: DisplaySetting(), palette: .defaultDark)
+                            let defText = [current.systemPrompt, current.scenario ?? "", current.exampleDialogue ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
+                            if isExtracting && defText.isEmpty {
+                                RoundedRectangle(cornerRadius: 12)
+                                    .fill(Color.white.opacity(0.06))
+                                    .frame(height: 92)
+                                    .domChatShimmerSweep(active: true, peakAlpha: 0.14, duration: 1.4)
+                            } else {
+                                RoleplayRichTextView(text: defText.isEmpty ? "Definition hidden or empty." : defText, display: DisplaySetting(), palette: .defaultDark)
+                            }
                         case .greetings:
-                            if allGreetings.isEmpty {
+                            if isExtracting && allGreetings.isEmpty {
+                                RoundedRectangle(cornerRadius: 12)
+                                    .fill(Color.white.opacity(0.06))
+                                    .frame(height: 92)
+                                    .domChatShimmerSweep(active: true, peakAlpha: 0.14, duration: 1.4)
+                            } else if allGreetings.isEmpty {
                                 Text("No greetings available.")
                                     .font(.subheadline)
                                     .foregroundStyle(.white.opacity(0.6))
@@ -1461,6 +1515,14 @@ private struct JanitorCharacterInspectorSheet: View {
                         }
                     }
                     .padding(20)
+                }
+            }
+            .task(id: detail.id) {
+                guard detail.systemPrompt.isEmpty && detail.firstMessage.isEmpty else { return }
+                isExtracting = true
+                defer { isExtracting = false }
+                if let extracted = try? await hubClient.extractCharacter(idOrUrl: detail.id) {
+                    hydratedDetail = extracted
                 }
             }
 

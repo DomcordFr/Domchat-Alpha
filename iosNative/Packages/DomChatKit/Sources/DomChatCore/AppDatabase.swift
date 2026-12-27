@@ -97,15 +97,24 @@ public final class AppDatabase: @unchecked Sendable {
         dec.dateDecodingStrategy = .millisecondsSince1970
         self.decoder = dec
 
+        var config = Configuration()
+        config.prepareDatabase { db in
+            try db.execute(sql: "PRAGMA foreign_keys = ON")
+            try db.execute(sql: "PRAGMA busy_timeout = 5000")
+            if path != nil {
+                try db.execute(sql: "PRAGMA journal_mode = WAL")
+            }
+        }
+
         if let path {
             let url = URL(fileURLWithPath: path)
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
-            self.dbQueue = try DatabaseQueue(path: path)
+            self.dbQueue = try DatabaseQueue(path: path, configuration: config)
         } else {
-            self.dbQueue = try DatabaseQueue()
+            self.dbQueue = try DatabaseQueue(configuration: config)
         }
 
         try migrate()
@@ -233,9 +242,24 @@ public final class AppDatabase: @unchecked Sendable {
     }
 
     public func fetchAllConversationsForStats() throws -> [Conversation] {
+        var collected: [Conversation] = []
+        try forEachConversationForStats { collected.append($0) }
+        return collected
+    }
+
+    /// Streams conversations row-by-row via GRDB cursor so large libraries don't spike RAM.
+    public func forEachConversationForStats(_ body: (Conversation) -> Void) throws {
         try dbQueue.read { db in
-            let records = try ConversationRecord.fetchAll(db)
-            return records.compactMap { try? decodeConversation(from: $0) }
+            let cursor = try ConversationRecord.fetchCursor(db)
+            while let record = try cursor.next() {
+                do {
+                    body(try decodeConversation(from: record))
+                } catch {
+                    #if DEBUG
+                    print("[AppDatabase] Skipping corrupt conversation \(record.id): \(error.localizedDescription)")
+                    #endif
+                }
+            }
         }
     }
 
@@ -380,7 +404,9 @@ public final class AppDatabase: @unchecked Sendable {
     }
 
     private func decodeConversation(from record: ConversationRecord) throws -> Conversation {
-        let id = UUID(uuidString: record.id) ?? UUID()
+        guard let id = UUID(uuidString: record.id) else {
+            throw AppDatabaseError.corruptMessageNodes(conversationId: record.id, underlying: "Invalid conversation UUID primary key")
+        }
         let assistantId = UUID(uuidString: record.assistantId) ?? DomChatDefaults.defaultAssistantID
 
         let trimmedNodes = record.messageNodesJson.trimmingCharacters(in: .whitespacesAndNewlines)

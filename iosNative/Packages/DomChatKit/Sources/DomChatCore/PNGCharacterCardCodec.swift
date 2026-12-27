@@ -55,7 +55,7 @@ public final class PNGCharacterCardCodec: CharacterCardCodecProtocol, Sendable {
             "spec_version": "2.0",
             "data": [
                 "name": assistant.name,
-                "description": assistant.creatorNotes ?? assistant.systemPrompt,
+                "description": (assistant.creatorNotes?.isEmpty == false ? assistant.creatorNotes : nil) ?? "",
                 "personality": assistant.personality ?? "",
                 "scenario": assistant.scenario ?? "",
                 "first_mes": assistant.firstMessage,
@@ -276,13 +276,15 @@ public final class PNGCharacterCardCodec: CharacterCardCodecProtocol, Sendable {
             let totalChunkLen = 12 + len
             guard offset + totalChunkLen <= pngData.count else { break }
 
-            // Replace existing same-keyword tEXt chunks
-            if chunkType == "tEXt" {
+            // Replace/strip existing chara & ccv3 metadata chunks so stale V3 chunks never revert edits
+            if chunkType == "tEXt" || chunkType == "iTXt" || chunkType == "zTXt" {
                 let body = pngData.subdata(in: (offset + 8)..<(offset + 8 + len))
-                if let nullIdx = body.firstIndex(of: 0),
-                   String(data: body[..<nullIdx], encoding: .isoLatin1)?.lowercased() == keyword.lowercased() {
-                    offset += totalChunkLen
-                    continue
+                if let nullIdx = body.firstIndex(of: 0) {
+                    let existingKey = (String(data: body[..<nullIdx], encoding: .isoLatin1) ?? "").lowercased()
+                    if existingKey == keyword.lowercased() || existingKey == "ccv3" || existingKey == "chara" {
+                        offset += totalChunkLen
+                        continue
+                    }
                 }
             }
             if chunkType == "IEND" && !inserted {

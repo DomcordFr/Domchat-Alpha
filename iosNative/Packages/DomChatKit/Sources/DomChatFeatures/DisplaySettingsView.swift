@@ -103,7 +103,7 @@ public struct DisplaySettingsView: View {
                 DomChatSettingsGroup {
                     DomChatSettingItem(
                         icon: "link",
-                        iconColor: .cyan,
+                        iconColor: .white,
                         title: "Link UI & Bubbles",
                         subtitle: "Share glass optics across chrome and chat bubbles",
                         showDivider: false
@@ -121,34 +121,37 @@ public struct DisplaySettingsView: View {
                 }
 
                 // Appearance & Behavior Navigation Group
-                DomChatSettingsGroup(title: "Appearance & Behavior") {
+                DomChatSettingsGroup(title: "Appearance & Behavior", cornerRadius: 16) {
                     DomChatSettingItem(
                         icon: "drop.halffull",
-                        iconColor: .mint,
+                        iconColor: .white,
                         title: "Surface & Bar Optics",
                         subtitle: "\(display.uiSurfaceTier.displayName) · Alpha \(Int(display.glassAlpha * 100))%",
+                        showDivider: false,
                         action: { openSubPage = .surfaceOptics }
                     ) { chevron }
 
                     DomChatSettingItem(
                         icon: "bubble.left.and.bubble.right.fill",
-                        iconColor: .blue,
+                        iconColor: .white,
                         title: "Chat Bubbles",
                         subtitle: display.chatMessageStyle.displayName,
+                        showDivider: false,
                         action: { openSubPage = .chatBubbles }
                     ) { chevron }
 
                     DomChatSettingItem(
                         icon: "photo.artframe",
-                        iconColor: .purple,
+                        iconColor: .white,
                         title: "Wallpaper & Atmosphere",
                         subtitle: display.globalBackgroundPath == nil ? "None configured" : "Custom Image Active",
+                        showDivider: false,
                         action: { openSubPage = .wallpaper }
                     ) { chevron }
 
                     DomChatSettingItem(
                         icon: "textformat.size",
-                        iconColor: .orange,
+                        iconColor: .white,
                         title: "Fonts & Typography",
                         subtitle: display.useSystemFont ? "System Font" : (display.customFontName ?? "Custom Font"),
                         showDivider: false,
@@ -631,22 +634,18 @@ public struct FontsAndTypographyView: View {
     }
 
     private let bundledFonts: [BundledFontSpec] = [
-        BundledFontSpec(label: "System Default", psName: "", category: .sans),
-        BundledFontSpec(label: "Geist", psName: "Geist-Regular", category: .sans),
-        BundledFontSpec(label: "SF Pro", psName: "SFPro-Regular", category: .sans),
-        BundledFontSpec(label: "Google Sans Flex", psName: "GoogleSansFlex-Regular", category: .sans),
         BundledFontSpec(label: "Geist Serif", psName: "GeistSerif-Heart", category: .serif),
+        BundledFontSpec(label: "SF Pro", psName: "SFPro-Regular", category: .sans),
+        BundledFontSpec(label: "Geist", psName: "Geist-Regular", category: .sans),
+        BundledFontSpec(label: "Google Sans", psName: "GoogleSansFlex-Regular", category: .sans),
         BundledFontSpec(label: "New York", psName: "NewYork-Regular", category: .serif),
         BundledFontSpec(label: "Instrument Serif", psName: "InstrumentSerif-Regular", category: .serif),
-        BundledFontSpec(label: "Georgia", psName: "Georgia", category: .serif),
-        BundledFontSpec(label: "Avenir Next", psName: "AvenirNext-Regular", category: .sans),
     ]
 
     private let monoFonts: [(label: String, psName: String)] = [
         ("Geist Mono", "GeistMono-Regular"),
         ("SF Mono", "SFMono-Regular"),
         ("Google Sans Code", "GoogleSansCode-Regular"),
-        ("Menlo", "Menlo"),
     ]
 
     public init(settingsStore: any SettingsStoring, haptics: any HapticPerforming) {
@@ -727,105 +726,131 @@ public struct FontsAndTypographyView: View {
             }
         ) {
             VStack(spacing: 16) {
-                // AnimatedFontPreviewCard (`App` & `Code` pills)
-                DomChatSettingsGroup {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack(spacing: 8) {
-                            ForEach(["App", "Code"], id: \.self) { m in
-                                Button(m) { previewMode = m }
-                                    .font(.caption.weight(.bold))
-                                    .foregroundStyle(previewMode == m ? .black : .white)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
-                                    .background(previewMode == m ? Color.white : Color.white.opacity(0.08), in: Capsule())
-                                    .buttonStyle(.plain)
-                            }
-                        }
+                // Stacked Live AnimatedFontPreviewCard (Headline + Dialogue/Action + Monospace)
+                DomChatSettingsGroup(cornerRadius: 16) {
+                    let bodyFont: Font = display.useSystemFont || display.customFontName == nil
+                        ? .system(size: 15 * display.fontSizeRatio)
+                        : .custom(display.customFontName!, size: 15 * display.fontSizeRatio)
+                    let titleFont: Font = display.useSystemFont || display.customFontName == nil
+                        ? .system(size: 20 * display.fontSizeRatio, weight: .bold)
+                        : .custom(display.customFontName!, size: 20 * display.fontSizeRatio)
 
-                        if previewMode == "App" {
-                            Text("\"The lantern flickered across the rain-slicked cobblestones.\"")
-                                .font(display.useSystemFont || display.customFontName == nil ? .system(size: 16 * display.fontSizeRatio) : .custom(display.customFontName!, size: 16 * display.fontSizeRatio))
-                                .tracking(display.typographyLetterSpacing * 2.0)
-                                .lineSpacing(max(0, (display.typographyLineSpacing - 0.85) * 14.0))
-                                .foregroundStyle(.white)
-                        } else {
-                            Text("let roleplay = DomChat.render(markdown: \"**Hello**\")")
-                                .font(.custom(display.codeFontName ?? "GeistMono-Regular", size: 13.5 * display.fontSizeRatio))
-                                .foregroundStyle(Color(rgbHex: 0x7EC8E3))
-                        }
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Twilight Over Obsidian Harbor")
+                            .font(titleFont)
+                            .tracking(display.typographyLetterSpacing * 2.0)
+                            .foregroundStyle(.white)
+                        Text("*The lantern flickered across the rain-slicked cobblestones.* \"Ready whenever you are.\"")
+                            .font(bodyFont)
+                            .tracking(display.typographyLetterSpacing * 2.0)
+                            .lineSpacing(max(0, (display.typographyLineSpacing - 0.85) * 14.0))
+                            .foregroundStyle(.white.opacity(0.86))
+                        Text("let roleplay = DomChat.render(markdown: \"**Hello**\")")
+                            .font(.custom(display.codeFontName ?? "GeistMono-Regular", size: 12.5 * display.fontSizeRatio))
+                            .foregroundStyle(Color(rgbHex: 0x7EC8E3))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
                     .padding(16)
                 }
 
-                DomChatSegmentedTabs(tabs: FontCategory.allCases, selection: $fontCategory, height: 36, label: \.rawValue)
-
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                    ForEach(filteredFonts, id: \.psName) { (spec: BundledFontSpec) in
-                        fontGridCard(spec)
+                DomChatSettingsGroup(cornerRadius: 16) {
+                    DomChatSettingItem(
+                        icon: "textformat",
+                        iconColor: .white,
+                        title: "Use System Font",
+                        subtitle: "Bypass custom app font families and use native San Francisco",
+                        showDivider: false
+                    ) {
+                        DomChatGlassSwitch(isOn: Binding(
+                            get: { display.useSystemFont },
+                            set: { useSys in
+                                settingsStore.updateDisplaySetting { d in
+                                    d.useSystemFont = useSys
+                                    if !useSys && (d.customFontName ?? "").isEmpty {
+                                        d.customFontName = "Geist-Regular"
+                                    }
+                                }
+                            }
+                        ))
                     }
                 }
 
-                DomChatSettingsGroup(title: "Code / Monospace Font") {
+                DomChatExpandableContent(visible: !display.useSystemFont) {
+                    VStack(spacing: 16) {
+                        DomChatSegmentedTabs(tabs: FontCategory.allCases, selection: $fontCategory, height: 36, label: \.rawValue)
+
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                            ForEach(filteredFonts, id: \.psName) { (spec: BundledFontSpec) in
+                                fontGridCard(spec)
+                            }
+                        }
+
+                        DomChatSettingsGroup(title: "Custom Fonts", cornerRadius: 16) {
+                            DomChatSettingItem(
+                                icon: "plus.circle.fill",
+                                iconColor: .white,
+                                title: "Import Custom Font (.ttf / .otf)",
+                                subtitle: fontError,
+                                showDivider: false,
+                                action: { showFontImporter = true }
+                            )
+                        }
+
+                        DomChatSettingsGroup(title: "Typography Fine-Tuning", cornerRadius: 16) {
+                            VStack(spacing: 12) {
+                                DomChatSlider(
+                                    value: Binding(get: { min(1.35, max(0.85, display.fontSizeRatio)) }, set: { v in settingsStore.updateDisplaySetting { $0.fontSizeRatio = min(1.35, max(0.85, v)) } }),
+                                    in: 0.85...1.35,
+                                    step: 0.05,
+                                    label: "Font Size",
+                                    stickyPoints: [1.0],
+                                    display: display,
+                                    valueFormatter: { String(format: "%.2fx", $0) }
+                                )
+                                DomChatSlider(
+                                    value: Binding(get: { display.typographyLineSpacing }, set: { v in settingsStore.updateDisplaySetting { $0.typographyLineSpacing = v } }),
+                                    in: 0.90...1.35,
+                                    step: 0.05,
+                                    label: "Line Spacing",
+                                    stickyPoints: [1.0],
+                                    display: display,
+                                    valueFormatter: { String(format: "%.2fx", $0) }
+                                )
+                                DomChatSlider(
+                                    value: Binding(get: { display.typographyLetterSpacing }, set: { v in settingsStore.updateDisplaySetting { $0.typographyLetterSpacing = v } }),
+                                    in: -0.03...0.08,
+                                    step: 0.01,
+                                    label: "Letter Spacing",
+                                    stickyPoints: [0.0],
+                                    display: display,
+                                    valueFormatter: { String(format: "%.2f", $0) }
+                                )
+                            }
+                            .padding(14)
+                        }
+                    }
+                }
+
+                DomChatSettingsGroup(title: "Code / Monospace Font", cornerRadius: 16) {
                     ForEach(Array(monoFonts.enumerated()), id: \.element.psName) { idx, spec in
                         let selected = (display.codeFontName ?? "GeistMono-Regular") == spec.psName
                         DomChatSettingItem(
                             title: spec.label,
                             subtitle: "func sendMessage() { return true }",
-                            showDivider: idx < monoFonts.count - 1,
+                            showDivider: false,
                             action: {
                                 settingsStore.updateDisplaySetting { $0.codeFontName = spec.psName }
                                 haptics.perform(.tick, enabled: display.enableUIHaptics)
                             }
                         ) {
                             if selected {
-                                Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(rgbHex: 0x34D399))
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(.white)
                             }
                         }
                     }
-                }
-
-                DomChatSettingsGroup(title: "Custom Fonts") {
-                    DomChatSettingItem(
-                        icon: "plus.circle.fill",
-                        iconColor: .cyan,
-                        title: "Import Custom Font (.ttf / .otf)",
-                        subtitle: fontError,
-                        showDivider: false,
-                        action: { showFontImporter = true }
-                    )
-                }
-
-                DomChatSettingsGroup(title: "Typography Fine-Tuning") {
-                    VStack(spacing: 12) {
-                        DomChatSlider(
-                            value: Binding(get: { min(1.35, max(0.85, display.fontSizeRatio)) }, set: { v in settingsStore.updateDisplaySetting { $0.fontSizeRatio = min(1.35, max(0.85, v)) } }),
-                            in: 0.85...1.35,
-                            step: 0.05,
-                            label: "Font Size",
-                            stickyPoints: [1.0],
-                            display: display,
-                            valueFormatter: { String(format: "%.2fx", $0) }
-                        )
-                        DomChatSlider(
-                            value: Binding(get: { display.typographyLineSpacing }, set: { v in settingsStore.updateDisplaySetting { $0.typographyLineSpacing = v } }),
-                            in: 0.90...1.35,
-                            step: 0.05,
-                            label: "Line Spacing",
-                            stickyPoints: [1.0],
-                            display: display,
-                            valueFormatter: { String(format: "%.2fx", $0) }
-                        )
-                        DomChatSlider(
-                            value: Binding(get: { display.typographyLetterSpacing }, set: { v in settingsStore.updateDisplaySetting { $0.typographyLetterSpacing = v } }),
-                            in: -0.03...0.08,
-                            step: 0.01,
-                            label: "Letter Spacing",
-                            stickyPoints: [0.0],
-                            display: display,
-                            valueFormatter: { String(format: "%.2f", $0) }
-                        )
-                    }
-                    .padding(14)
                 }
             }
             .padding(.horizontal, 16)

@@ -209,14 +209,14 @@ public struct CharacterInspectorSheet: View {
 
                                     HStack(spacing: 8) {
                                         if startStage == 1 {
-                                            ProgressView().tint(.black)
+                                            OrbitalStatusRing(lineWidth: 1.8, color: .black, duration: 1.0)
+                                                .frame(width: 18, height: 18)
                                             Text("Opening Chat...")
                                                 .font(.system(size: 15, weight: .bold))
                                                 .foregroundStyle(.black)
                                         } else if startStage == 2 {
-                                            Image(systemName: "checkmark")
-                                                .font(.system(size: 15, weight: .bold))
-                                                .foregroundStyle(.white)
+                                            AnimatedCheckmarkPath(color: .white, lineWidth: 2.3, duration: 0.42)
+                                                .frame(width: 18, height: 18)
                                             Text("Let's Go!")
                                                 .font(.system(size: 15, weight: .bold))
                                                 .foregroundStyle(.white)

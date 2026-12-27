@@ -1,5 +1,8 @@
 import Foundation
 import PDFKit
+#if canImport(UIKit)
+import UIKit
+#endif
 import DomChatContracts
 
 public enum AIProviderError: LocalizedError, Sendable {
@@ -25,8 +28,16 @@ public enum AIProviderError: LocalizedError, Sendable {
 public final class UnifiedAIClient: AIStreamingClientProtocol, Sendable {
     private let session: URLSession
 
-    public init(session: URLSession = .shared) {
-        self.session = session
+    public init(session: URLSession? = nil) {
+        if let session {
+            self.session = session
+        } else {
+            let cfg = URLSessionConfiguration.default
+            // Extended timeouts so thinking/reasoning models (Claude 4.5, o3, Gemini Pro, R1) don't hit 60s -1001 timeouts
+            cfg.timeoutIntervalForRequest = 180
+            cfg.timeoutIntervalForResource = 600
+            self.session = URLSession(configuration: cfg)
+        }
     }
 
     public func streamCompletion(
@@ -200,11 +211,14 @@ public final class UnifiedAIClient: AIStreamingClientProtocol, Sendable {
                 "content": ["parts": [["text": text]]]
             ])
             let (data, response) = try await session.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
-                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                let errText = String(data: data, encoding: .utf8) ?? "Embedding request failed"
+                throw AIProviderError.httpError(statusCode: (response as? HTTPURLResponse)?.statusCode ?? 0, message: Self.extractErrorMessage(errText))
+            }
+            guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let emb = obj["embedding"] as? [String: Any],
                   let values = emb["values"] as? [NSNumber] else {
-                return []
+                throw AIProviderError.httpError(statusCode: http.statusCode, message: "Malformed embedding response from Gemini.")
             }
             return values.map(\.doubleValue)
 
@@ -221,11 +235,14 @@ public final class UnifiedAIClient: AIStreamingClientProtocol, Sendable {
                 "input": text,
             ])
             let (data, response) = try await session.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
-                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                let errText = String(data: data, encoding: .utf8) ?? "Embedding request failed"
+                throw AIProviderError.httpError(statusCode: (response as? HTTPURLResponse)?.statusCode ?? 0, message: Self.extractErrorMessage(errText))
+            }
+            guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let arr = obj["data"] as? [[String: Any]],
                   let values = arr.first?["embedding"] as? [NSNumber] else {
-                return []
+                throw AIProviderError.httpError(statusCode: http.statusCode, message: "Malformed embedding response.")
             }
             return values.map(\.doubleValue)
 
@@ -402,9 +419,8 @@ public final class UnifiedAIClient: AIStreamingClientProtocol, Sendable {
                 if case .image(_, let pathOrURL, let mime) = part {
                     if pathOrURL.hasPrefix("http://") || pathOrURL.hasPrefix("https://") || pathOrURL.hasPrefix("data:") {
                         return ["type": "image_url", "image_url": ["url": pathOrURL]]
-                    } else if let data = try? Data(contentsOf: URL(fileURLWithPath: pathOrURL)) {
-                        let b64 = data.base64EncodedString()
-                        return ["type": "image_url", "image_url": ["url": "data:\(mime);base64,\(b64)"]]
+                    } else if let encoded = encodeOutboundImage(path: pathOrURL, fallbackMime: mime) {
+                        return ["type": "image_url", "image_url": ["url": "data:\(encoded.mime);base64,\(encoded.b64)"]]
                     }
                 }
                 return nil
@@ -704,13 +720,13 @@ public final class UnifiedAIClient: AIStreamingClientProtocol, Sendable {
                             "type": "image",
                             "source": ["type": "url", "url": pathOrURL],
                         ])
-                    } else if let data = try? Data(contentsOf: URL(fileURLWithPath: pathOrURL)) {
+                    } else if let encoded = encodeOutboundImage(path: pathOrURL, fallbackMime: mime) {
                         contentBlocks.append([
                             "type": "image",
                             "source": [
                                 "type": "base64",
-                                "media_type": mime,
-                                "data": data.base64EncodedString(),
+                                "media_type": encoded.mime,
+                                "data": encoded.b64,
                             ],
                         ])
                     }
@@ -899,8 +915,8 @@ public final class UnifiedAIClient: AIStreamingClientProtocol, Sendable {
                         let b64 = String(pathOrURL[pathOrURL.index(after: comma)...])
                         parts.append(["inlineData": ["mimeType": mime, "data": b64]])
                     } else if !pathOrURL.hasPrefix("http://"), !pathOrURL.hasPrefix("https://"),
-                              let data = try? Data(contentsOf: URL(fileURLWithPath: pathOrURL)) {
-                        parts.append(["inlineData": ["mimeType": mime, "data": data.base64EncodedString()]])
+                              let encoded = encodeOutboundImage(path: pathOrURL, fallbackMime: mime) {
+                        parts.append(["inlineData": ["mimeType": encoded.mime, "data": encoded.b64]])
                     }
                 }
             }
@@ -1020,20 +1036,50 @@ public final class UnifiedAIClient: AIStreamingClientProtocol, Sendable {
         }
     }
 
+    private static func encodeOutboundImage(path: String, fallbackMime: String, maxLongEdge: CGFloat = 1536) -> (b64: String, mime: String)? {
+        let resolvedURL = SettingsStore.resolveAssetURL(path)
+        guard let rawData = try? Data(contentsOf: resolvedURL) else { return nil }
+        #if canImport(UIKit)
+        if let image = UIImage(data: rawData) {
+            let size = image.size
+            let longEdge = max(size.width, size.height)
+            let targetImage: UIImage
+            if longEdge > maxLongEdge && longEdge > 0 {
+                let scale = maxLongEdge / longEdge
+                let newSize = CGSize(width: round(size.width * scale), height: round(size.height * scale))
+                let renderer = UIGraphicsImageRenderer(size: newSize)
+                targetImage = renderer.image { _ in
+                    image.draw(in: CGRect(origin: .zero, size: newSize))
+                }
+            } else {
+                targetImage = image
+            }
+            if let jpeg = targetImage.jpegData(compressionQuality: 0.82), jpeg.count < rawData.count || longEdge > maxLongEdge {
+                return (jpeg.base64EncodedString(), "image/jpeg")
+            }
+        }
+        #endif
+        return (rawData.base64EncodedString(), fallbackMime)
+    }
+
     private static func extractDocumentContext(for message: ChatMessage) -> String {
         var chunks: [String] = []
+        let maxReadBytes = 256 * 1024
         for part in message.parts {
             if case .document(_, let localPath, let fileName, _) = part {
-                let url = URL(fileURLWithPath: localPath)
+                let url = SettingsStore.resolveAssetURL(localPath)
                 if url.pathExtension.lowercased() == "pdf",
                    let pdf = PDFDocument(url: url),
                    let extracted = pdf.string?.trimmingCharacters(in: .whitespacesAndNewlines),
                    !extracted.isEmpty {
                     chunks.append("[Attached PDF: \(fileName)]\n\(String(extracted.prefix(16_000)))")
-                } else if let data = try? Data(contentsOf: url),
-                          let txt = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                          !txt.isEmpty {
-                    chunks.append("[Attached File: \(fileName)]\n\(String(txt.prefix(16_000)))")
+                } else if let handle = try? FileHandle(forReadingFrom: url) {
+                    defer { try? handle.close() }
+                    let slice = (try? handle.read(upToCount: maxReadBytes)) ?? Data()
+                    if let txt = String(data: slice, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !txt.isEmpty {
+                        chunks.append("[Attached File: \(fileName)]\n\(String(txt.prefix(16_000)))")
+                    }
                 }
             }
         }

@@ -160,30 +160,32 @@ public struct SideDrawerView: View {
             .background(dark ? Color.black : palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(borderGrad, lineWidth: 0.5))
 
-            // 2. Quick Action Tiles (scroll cleanly above search when empty)
+            // 2. Stacked 4 Quick Action Rows (Exact 1:1 match to Android `DomChatDrawerQuickAction.kt`)
             if searchQuery.trimmingCharacters(in: .whitespaces).isEmpty {
-                HStack(spacing: 8) {
-                    quickActionCard(title: "Home", icon: "house.fill") { performNav(.home) }
-                    quickActionCard(title: "Stats", icon: "chart.bar.fill") { performNav(.stats) }
+                VStack(spacing: 4) {
+                    quickActionRow(title: "Home", icon: "house.fill") { performNav(.home) }
+                    quickActionRow(title: "Statistics", icon: "chart.bar.fill") { performNav(.stats) }
                     if display.enableJanitorHub {
                         Button {
                             performNav(.janitorHub)
                         } label: {
-                            VStack(spacing: 5) {
-                                DomChatSvgIconView(slug: "janitorai", size: 17, color: palette.onSurface)
-                                Text("Janitor")
-                                    .font(.caption2.weight(.medium))
-                                    .foregroundStyle(palette.onSurfaceVariant)
+                            HStack(spacing: 16) {
+                                DomChatSvgIconView(slug: "janitorai", size: 22, color: dark ? Color(rgbHex: 0xF2F2F7) : palette.onSurfaceVariant)
+                                    .frame(width: 24, height: 24)
+                                Text("JanitorAI Hub")
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundStyle(dark ? Color(rgbHex: 0xF2F2F7) : palette.onSurface)
                                     .lineLimit(1)
+                                Spacer()
                             }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .background(dark ? Color.black : palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 14)
+                            .background(dark ? Color.black : palette.surface.opacity(0.75), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(borderGrad, lineWidth: 0.5))
                         }
                         .buttonStyle(.plain)
                     }
-                    quickActionCard(title: "Characters", icon: "person.2.fill") { performNav(.characterHub) }
+                    quickActionRow(title: "Character Hub", icon: "person.2.fill") { performNav(.characterHub) }
                 }
             }
 
@@ -478,20 +480,22 @@ public struct SideDrawerView: View {
         onNavigate(dest)
     }
 
-    private func quickActionCard(title: String, icon: String, action: @escaping () -> Void) -> some View {
+    private func quickActionRow(title: String, icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 5) {
+            HStack(spacing: 16) {
                 Image(systemName: icon)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(palette.onSurface)
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(dark ? Color(rgbHex: 0xF2F2F7) : palette.onSurfaceVariant)
+                    .frame(width: 24, height: 24)
                 Text(title)
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(palette.onSurfaceVariant)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(dark ? Color(rgbHex: 0xF2F2F7) : palette.onSurface)
                     .lineLimit(1)
+                Spacer()
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
-            .background(dark ? Color.black : palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .background(dark ? Color.black : palette.surface.opacity(0.75), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(borderGrad, lineWidth: 0.5))
         }
         .buttonStyle(.plain)

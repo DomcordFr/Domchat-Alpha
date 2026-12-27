@@ -90,25 +90,70 @@ public struct DomChatSlider: View {
                             )
                     )
 
-                // Fluid gradient meniscus fill
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                accent.opacity(dark ? (isDragging ? 0.62 : 0.42) : (isDragging ? 0.48 : 0.34)),
+                // Living Liquid Tank fill with animated meniscus wave, suspended micro-particles & specular shimmer
+                TimelineView(.animation(minimumInterval: isDragging ? (1.0 / 60.0) : (1.0 / 24.0), paused: reduceMotion)) { timeline in
+                    let t = timeline.date.timeIntervalSinceReferenceDate
+                    let phase = t * (isDragging ? 3.8 : 1.45)
+                    let shimmerPos = (t * 0.28).truncatingRemainder(dividingBy: 1.8) - 0.4
+                    ZStack(alignment: .leading) {
+                        Canvas { ctx, size in
+                            let clampedW = min(size.width, max(20, size.width * normalized))
+                            let h = size.height
+                            let amp = isDragging ? 4.2 : 1.6
+
+                            var path = Path()
+                            path.move(to: .zero)
+                            path.addLine(to: CGPoint(x: max(0, clampedW - amp), y: 0))
+                            let steps = 16
+                            for i in 0...steps {
+                                let frac = CGFloat(i) / CGFloat(steps)
+                                let y = frac * h
+                                let wallGrip = sin(frac * .pi)
+                                let wave = sin(Double(frac) * .pi * 1.65 + phase) * Double(amp) * Double(0.25 + 0.75 * wallGrip)
+                                let swell = cos(Double(frac) * .pi * 2.5 - phase * 0.55) * Double(amp) * 0.28 * Double(wallGrip)
+                                let x = min(size.width, max(4, clampedW + CGFloat(wave + swell)))
+                                path.addLine(to: CGPoint(x: x, y: y))
+                            }
+                            path.addLine(to: CGPoint(x: 0, y: h))
+                            path.closeSubpath()
+
+                            ctx.clip(to: path)
+                            let fillGrad = Gradient(colors: [
+                                accent.opacity(dark ? (isDragging ? 0.66 : 0.44) : (isDragging ? 0.50 : 0.34)),
                                 accent.opacity(dark ? (isDragging ? 0.34 : 0.22) : (isDragging ? 0.28 : 0.18)),
-                            ],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-                    .frame(width: min(width, fillWidth))
-                    .overlay(alignment: .trailing) {
-                        Capsule()
-                            .fill((dark ? Color.white : palette.onSurface).opacity(isDragging ? 0.90 : 0.68))
-                            .frame(width: isDragging ? 4.5 : 3.0, height: trackHeight * 0.46)
-                            .padding(.trailing, 6)
+                            ])
+                            ctx.fill(path, with: .linearGradient(fillGrad, startPoint: .zero, endPoint: CGPoint(x: clampedW, y: 0)))
+
+                            // Suspended micro-particles drifting upward inside liquid
+                            for p in 0..<24 {
+                                let seed1 = Double((p * 73 + 19) % 100) / 100.0
+                                let seed2 = Double((p * 41 + 53) % 100) / 100.0
+                                let py = CGFloat((1.0 - (seed2 + t * (isDragging ? 0.16 : 0.055)).truncatingRemainder(dividingBy: 1.0))) * h
+                                let px = CGFloat(seed1) * clampedW
+                                let r: CGFloat = CGFloat(0.65 + ((p * 29) % 10) * 0.08)
+                                ctx.fill(
+                                    Path(ellipseIn: CGRect(x: px - r, y: py - r, width: r * 2, height: r * 2)),
+                                    with: .color(Color.white.opacity(0.28 + seed2 * 0.35))
+                                )
+                            }
+
+                            // Diagonal shimmer sheen sweep across the liquid fill
+                            let sx = CGFloat(shimmerPos) * size.width
+                            let sheen = Gradient(colors: [.clear, Color.white.opacity(isDragging ? 0.22 : 0.12), .clear])
+                            ctx.fill(
+                                Path(CGRect(x: sx - 36, y: 0, width: 72, height: h)),
+                                with: .linearGradient(sheen, startPoint: CGPoint(x: sx - 36, y: 0), endPoint: CGPoint(x: sx + 36, y: h))
+                            )
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                     }
+                    .overlay(alignment: .leading) {
+                        Capsule()
+                            .fill((dark ? Color.white : palette.onSurface).opacity(isDragging ? 0.92 : 0.70))
+                            .frame(width: isDragging ? 4.5 : 3.0, height: trackHeight * 0.46)
+                            .offset(x: max(6, min(width - 10, fillWidth - 9)))
+                    }
+                }
 
                 // Internal label + value readout
                 HStack {
