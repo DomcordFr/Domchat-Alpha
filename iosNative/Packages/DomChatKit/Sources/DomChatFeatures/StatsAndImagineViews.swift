@@ -193,6 +193,13 @@ public struct ImagineGalleryView: View {
     @State private var previewImagePath: String? = nil
     @State private var imagePendingDelete: GeneratedImageItem? = nil
     @State private var showDeleteImageConfirm = false
+    @State private var activeTab: ImagineTab = .generate
+
+    private enum ImagineTab: String, CaseIterable, Identifiable {
+        case generate = "Image Gen"
+        case gallery = "Gallery"
+        var id: String { rawValue }
+    }
 
     private let sizes = [("Square", "1024x1024"), ("Portrait", "1024x1792"), ("Landscape", "1792x1024")]
 
@@ -214,17 +221,23 @@ public struct ImagineGalleryView: View {
                 title: "Imagine",
                 bottomChinHeight: 92,
                 trailing: {
-                    Button {
-                        showSettings = true
-                    } label: {
-                        Image(systemName: "gearshape.fill")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 40, height: 40)
-                            .background(Color.black.opacity(0.75), in: Circle())
-                            .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.6))
+                    HStack(spacing: 8) {
+                        DomChatSegmentedTabs(tabs: ImagineTab.allCases, selection: $activeTab, height: 36, label: \.rawValue)
+                            .frame(width: 158)
+                        if activeTab == .generate {
+                            Button {
+                                showSettings = true
+                            } label: {
+                                Image(systemName: "gearshape")
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 38, height: 38)
+                                    .background(Color.black, in: Circle())
+                                    .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
-                    .buttonStyle(.plain)
                 }
             ) {
                 VStack(spacing: 14) {
@@ -285,7 +298,8 @@ public struct ImagineGalleryView: View {
                 .padding(.bottom, 76)
             }
 
-            // FloatingInputBar (`28pt` corners)
+            // FloatingInputBar (`28pt` corners) — visible only in Image Gen mode
+            if activeTab == .generate {
             HStack(alignment: .bottom, spacing: 8) {
                 TextField("Describe an image to imagine...", text: $prompt, axis: .vertical)
                     .lineLimit(1...4)
@@ -318,7 +332,10 @@ public struct ImagineGalleryView: View {
             .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.6))
             .padding(.horizontal, 16)
             .padding(.bottom, 12)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
+        .animation(.spring(response: 0.30, dampingFraction: 0.84), value: activeTab)
         .domChatKeyboardDoneToolbar()
         .sheet(isPresented: $showSettings) {
             VStack(spacing: 0) {
@@ -599,12 +616,13 @@ public struct BackupImportView: View {
     public var body: some View {
         DomChatOneUIScaffold(title: "Backup & Storage") {
             VStack(spacing: 16) {
-                DomChatSettingsGroup(title: "Backup & Restore") {
+                DomChatSettingsGroup(title: "Backup & Restore", cornerRadius: 16) {
                     DomChatSettingItem(
-                        icon: "archivebox.fill",
-                        iconColor: .brown,
+                        icon: "archivebox",
+                        iconColor: .white,
                         title: isExporting ? "Exporting Full Backup..." : "Export All-in-One Full Backup",
                         subtitle: "Characters, chats, lorebooks, providers & settings (.zip)",
+                        showDivider: false,
                         action: {
                             exportOptions = BackupExportOptions()
                             Task { await runExport() }
@@ -612,22 +630,23 @@ public struct BackupImportView: View {
                     )
                     DomChatSettingItem(
                         icon: "checklist",
-                        iconColor: .cyan,
+                        iconColor: .white,
                         title: "Custom Export...",
                         subtitle: "Choose specific categories (Roleplay data only)",
+                        showDivider: false,
                         action: { showCustomExportSheet = true }
                     )
                     DomChatSettingItem(
                         icon: "square.and.arrow.down",
-                        iconColor: .green,
+                        iconColor: .white,
                         title: isImporting ? "Importing Backup..." : "Import Backup File (.zip)",
                         subtitle: "Restore Android or iOS portable backup archive",
-                        showDivider: exportedZipURL != nil,
+                        showDivider: false,
                         action: { showPicker = true }
                     )
                     if let exportedZipURL {
                         ShareLink(item: exportedZipURL) {
-                            DomChatSettingItem(icon: "arrow.up.doc.fill", iconColor: .white, title: "Share DomChat_Backup.zip", showDivider: false)
+                            DomChatSettingItem(icon: "arrow.up.doc", iconColor: .white, title: "Share DomChat_Backup.zip", showDivider: false)
                         }
                         .buttonStyle(.plain)
                     }

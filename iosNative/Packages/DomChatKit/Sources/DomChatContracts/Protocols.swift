@@ -268,11 +268,13 @@ public protocol ImageGenerating: Sendable {
 @MainActor
 public protocol SpeechSynthesizing: AnyObject {
     var isSpeaking: Bool { get }
+    var lastTTSError: String? { get }
     func speak(_ text: String, provider: TTSProviderConfig?, apiKey: String?, rate: Double, pitch: Double)
     func stop()
 }
 
 public extension SpeechSynthesizing {
+    var lastTTSError: String? { nil }
     func speak(_ text: String) {
         speak(text, provider: nil, apiKey: nil, rate: 0.5, pitch: 1.0)
     }

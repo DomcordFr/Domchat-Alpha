@@ -349,6 +349,10 @@ public struct DomChatRootView: View {
                 settingsStore: container.settingsStore,
                 chatService: container.chatService,
                 haptics: container.haptics,
+                onEditAssistant: { aid in
+                    showAssistantPicker = false
+                    navPath.append(.assistantDetail(aid))
+                },
                 onDismiss: { showAssistantPicker = false }
             )
             .presentationDetents([.fraction(0.58), .large])
@@ -585,15 +589,30 @@ private struct AssistantPickerSheet: View {
     let settingsStore: any SettingsStoring
     let chatService: any ChatServiceProtocol
     let haptics: any HapticPerforming
+    var onEditAssistant: ((UUID) -> Void)? = nil
     let onDismiss: () -> Void
 
     @State private var searchQuery = ""
+    @State private var selectedTag: String? = nil
+    @State private var switchingId: UUID? = nil
+
+    private var distinctTags: [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        for a in settingsStore.assistants where !a.isDeleted {
+            for t in a.tags where !t.isEmpty && seen.insert(t).inserted {
+                out.append(t)
+            }
+        }
+        return out.sorted()
+    }
 
     private var assistants: [AssistantProfile] {
         let q = searchQuery.trimmingCharacters(in: .whitespaces).lowercased()
         let base = settingsStore.assistants.filter { !$0.isDeleted }
-        guard !q.isEmpty else { return base }
-        return base.filter { $0.effectiveDisplayName.lowercased().contains(q) }
+        let byTag = selectedTag == nil ? base : base.filter { $0.tags.contains(selectedTag!) }
+        guard !q.isEmpty else { return byTag }
+        return byTag.filter { $0.effectiveDisplayName.lowercased().contains(q) }
     }
 
     var body: some View {
@@ -604,11 +623,43 @@ private struct AssistantPickerSheet: View {
                 onClose: onDismiss
             )
             DomChatSearchBar(text: $searchQuery, placeholder: "Search characters...")
-                .padding(16)
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
+            if !distinctTags.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(distinctTags, id: \.self) { tag in
+                            let sel = selectedTag == tag
+                            Button {
+                                selectedTag = sel ? nil : tag
+                            } label: {
+                                Text(tag.replacingOccurrences(of: "_", with: " "))
+                                    .font(.caption2.weight(sel ? .bold : .medium))
+                                    .foregroundStyle(.white.opacity(sel ? 1.0 : 0.72))
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 5)
+                                    .background(Color.black, in: Capsule())
+                                    .overlay(
+                                        Capsule().strokeBorder(
+                                            sel ? AnyShapeStyle(Color.white.opacity(0.75)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle),
+                                            lineWidth: sel ? 0.9 : 0.5
+                                        )
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+                }
+                .domChatHorizontalFadeEdges(width: 24)
+            }
             ScrollView {
                 VStack(spacing: 4) {
                     ForEach(Array(assistants.enumerated()), id: \.element.id) { idx, assistant in
                         let isSelected = chatService.activeConversation.assistantId == assistant.id
+                        let isSwitching = switchingId == assistant.id
                         let topR: CGFloat = isSelected ? 28 : (idx == 0 ? 24 : 10)
                         let botR: CGFloat = isSelected ? 28 : (idx == assistants.count - 1 ? 24 : 10)
                         let rowShape = UnevenRoundedRectangle(
@@ -619,10 +670,13 @@ private struct AssistantPickerSheet: View {
                             style: .continuous
                         )
                         Button {
+                            guard switchingId == nil else { return }
                             DomChatKeyboard.dismiss()
                             haptics.perform(.pop, enabled: settingsStore.displaySetting.enableUIHaptics)
+                            switchingId = assistant.id
                             Task {
                                 _ = await chatService.createNewConversation(assistantId: assistant.id)
+                                switchingId = nil
                                 onDismiss()
                             }
                         } label: {
@@ -640,7 +694,23 @@ private struct AssistantPickerSheet: View {
                                         .lineLimit(1)
                                 }
                                 Spacer()
-                                if isSelected {
+                                if let onEditAssistant {
+                                    Button {
+                                        DomChatKeyboard.dismiss()
+                                        onEditAssistant(assistant.id)
+                                    } label: {
+                                        Image(systemName: "pencil")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(.white.opacity(0.68))
+                                            .frame(width: 30, height: 30)
+                                            .background(Color.black, in: Circle())
+                                            .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                if isSwitching {
+                                    ProgressView().controlSize(.small).tint(.white)
+                                } else if isSelected {
                                     Image(systemName: "checkmark.circle.fill")
                                         .font(.system(size: 18))
                                         .foregroundStyle(.white)
@@ -890,7 +960,7 @@ private struct PersonaTwoStepDialogSheet: View {
 
                             DomChatSettingItem(
                                 icon: "book.closed.fill",
-                                iconColor: .mint,
+                                iconColor: .white,
                                 title: "Attach Lorebooks",
                                 subtitle: "\(draft.enabledLorebookIds.count) attached",
                                 showDivider: false,
@@ -1006,6 +1076,9 @@ public struct AllChatsHistoryView: View {
     @State private var sortMode: ChatSortMode = .newest
     @State private var pendingDeleteChat: ConversationSummary? = nil
     @State private var showDeleteChatConfirm = false
+    @State private var renamingChat: ConversationSummary? = nil
+    @State private var renameDraft = ""
+    @State private var showRenameAlert = false
 
     private enum ChatSortMode: String, CaseIterable, Identifiable {
         case newest = "Newest"
@@ -1078,20 +1151,30 @@ public struct AllChatsHistoryView: View {
                     HStack(spacing: 8) {
                         Button("All Characters (\(chatService.conversations.count))") { selectedAssistantFilter = nil }
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(selectedAssistantFilter == nil ? .black : .white)
+                            .foregroundStyle(.white.opacity(selectedAssistantFilter == nil ? 1.0 : 0.72))
                             .padding(.horizontal, 12).padding(.vertical, 7)
-                            .background(selectedAssistantFilter == nil ? Color.white : Color.black, in: Capsule())
-                            .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                            .background(Color.black, in: Capsule())
+                            .overlay(
+                                Capsule().strokeBorder(
+                                    selectedAssistantFilter == nil ? AnyShapeStyle(Color.white.opacity(0.75)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle),
+                                    lineWidth: selectedAssistantFilter == nil ? 0.9 : 0.5
+                                )
+                            )
                             .buttonStyle(.plain)
 
                         ForEach(settingsStore.assistants.filter { !$0.isDeleted }) { a in
                             let sel = selectedAssistantFilter == a.id
                             Button(a.effectiveDisplayName) { selectedAssistantFilter = sel ? nil : a.id }
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(sel ? .black : .white.opacity(0.8))
+                                .foregroundStyle(.white.opacity(sel ? 1.0 : 0.72))
                                 .padding(.horizontal, 12).padding(.vertical, 7)
-                                .background(sel ? Color.white : Color.black, in: Capsule())
-                                .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                                .background(Color.black, in: Capsule())
+                                .overlay(
+                                    Capsule().strokeBorder(
+                                        sel ? AnyShapeStyle(Color.white.opacity(0.75)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle),
+                                        lineWidth: sel ? 0.9 : 0.5
+                                    )
+                                )
                                 .buttonStyle(.plain)
                         }
                     }
@@ -1167,18 +1250,31 @@ public struct AllChatsHistoryView: View {
                                 Button(conv.isPinned ? "Unpin" : "Pin") {
                                     Task { await chatService.togglePin(id: conv.id) }
                                 }
+                                Button("Edit Title") {
+                                    renamingChat = conv
+                                    renameDraft = conv.title
+                                    showRenameAlert = true
+                                }
                                 Button("Delete Chat", role: .destructive) {
                                     pendingDeleteChat = conv
                                     showDeleteChatConfirm = true
                                 }
                             }
-                            if idx < filtered.count - 1 {
-                                Divider().overlay(Color.white.opacity(0.08)).padding(.leading, 66)
-                            }
                         }
                     }
                     .padding(.horizontal, 16)
                 }
+            }
+        }
+        .alert("Rename Conversation", isPresented: $showRenameAlert) {
+            TextField("Chat title", text: $renameDraft)
+            Button("Cancel", role: .cancel) { renamingChat = nil }
+            Button("Save") {
+                if let target = renamingChat {
+                    let clean = renameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    Task { await chatService.renameConversation(id: target.id, title: clean) }
+                }
+                renamingChat = nil
             }
         }
         .domChatDestructiveConfirm(
@@ -1222,6 +1318,7 @@ private struct CharacterDetailEditorView: View {
 
     @State private var openSubPage: AssistantSubPage? = nil
     @State private var selectedAvatarPhoto: PhotosPickerItem? = nil
+    @State private var avatarToCrop: UIImage? = nil
     @State private var confirmDeleteAssistant = false
 
     var body: some View {
@@ -1254,24 +1351,24 @@ private struct CharacterDetailEditorView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 20)
 
-                // 7 Roleplay Cards (Exact Android Spec §7)
-                DomChatSettingsGroup(title: "Roleplay", cornerRadius: 24) {
-                    detailNavRow("Character Profile", subtitle: "Name, tags, avatar & spontaneous schedule", icon: "person.text.rectangle.fill", tint: .blue) { openSubPage = .profile }
-                    detailNavRow("Creator Notes", subtitle: "Author comments & character bio", icon: "doc.plaintext.fill", tint: .mint) { openSubPage = .creatorNotes }
-                    detailNavRow("Personality & System Prompt", subtitle: "Core definition & instructions", icon: "brain.head.profile", tint: .purple) { openSubPage = .personality }
-                    detailNavRow("Scenario & World Context", subtitle: "Setting & situational framing", icon: "map.fill", tint: .orange) { openSubPage = .scenario }
-                    detailNavRow("Initial Messages", subtitle: "\(1 + assistant.alternateGreetings.count) greeting(s)", icon: "text.bubble.fill", tint: .cyan) { openSubPage = .greetings }
-                    detailNavRow("Lorebooks & World Info", subtitle: "\(assistant.enabledLorebookIds.count) attached", icon: "book.closed.fill", tint: .green) { openSubPage = .lorebooks }
-                    detailNavRow("Example Dialogues", subtitle: "<START> sample exchanges", icon: "quote.bubble.fill", tint: .pink, showDivider: false) { openSubPage = .exampleDialogues }
+                // 7 Roleplay Cards (Exact Android Spec §7 — monochrome white icons, zero inner dividers)
+                DomChatSettingsGroup(title: "Roleplay", cornerRadius: 16) {
+                    detailNavRow("Character Profile", subtitle: "Name, tags, avatar & spontaneous schedule", icon: "person.text.rectangle") { openSubPage = .profile }
+                    detailNavRow("Creator Notes", subtitle: "Author comments & character bio", icon: "doc.plaintext") { openSubPage = .creatorNotes }
+                    detailNavRow("Personality & System Prompt", subtitle: "Core definition & instructions", icon: "brain.head.profile") { openSubPage = .personality }
+                    detailNavRow("Scenario & World Context", subtitle: "Setting & situational framing", icon: "map") { openSubPage = .scenario }
+                    detailNavRow("Initial Messages", subtitle: "\(1 + assistant.alternateGreetings.count) greeting(s)", icon: "text.bubble") { openSubPage = .greetings }
+                    detailNavRow("Lorebooks & World Info", subtitle: "\(assistant.enabledLorebookIds.count) attached", icon: "book.closed") { openSubPage = .lorebooks }
+                    detailNavRow("Example Dialogues", subtitle: "<START> sample exchanges", icon: "quote.bubble") { openSubPage = .exampleDialogues }
                 }
                 .padding(.horizontal, 16)
 
                 // 4 Advanced Cards (No Tools/Workspaces on iOS)
-                DomChatSettingsGroup(title: "Advanced", cornerRadius: 24) {
-                    detailNavRow("Models & Samplers", subtitle: "Chat/background model, 7 samplers & reasoning", icon: "cpu", tint: .yellow) { openSubPage = .models }
-                    detailNavRow("Context & Budget", subtitle: "Smart management, summarize & image limits", icon: "gauge.with.needle.fill", tint: .orange) { openSubPage = .contextBudget }
-                    detailNavRow("UI Customization", subtitle: "New chat header, bubbles, jumper & scale", icon: "sparkles.rectangle.stack", tint: .cyan) { openSubPage = .uiCustomization }
-                    detailNavRow("Advanced", subtitle: "Message template, regex scripts & headers", icon: "slider.horizontal.3", tint: .gray, showDivider: false) { openSubPage = .advanced }
+                DomChatSettingsGroup(title: "Advanced", cornerRadius: 16) {
+                    detailNavRow("Models & Samplers", subtitle: "Chat/background model, 7 samplers & reasoning", icon: "cpu") { openSubPage = .models }
+                    detailNavRow("Context & Budget", subtitle: "Smart management, summarize & image limits", icon: "gauge.with.needle") { openSubPage = .contextBudget }
+                    detailNavRow("UI Customization", subtitle: "New chat header, bubbles, jumper & scale", icon: "sparkles.rectangle.stack") { openSubPage = .uiCustomization }
+                    detailNavRow("Advanced", subtitle: "Message template, regex scripts & headers", icon: "slider.horizontal.3") { openSubPage = .advanced }
                 }
                 .padding(.horizontal, 16)
 
@@ -1300,12 +1397,27 @@ private struct CharacterDetailEditorView: View {
             guard let item else { return }
             Task {
                 if let data = try? await item.loadTransferable(type: Data.self),
-                   let img = UIImage(data: data),
-                   let cropped = cropSquarePNGData(img),
-                   let path = settingsStore.saveLocalAssetImage(data: cropped, folder: "avatars", fileExtension: "png") {
-                    assistant.avatar = .file(path: path)
+                   let img = UIImage(data: data) {
+                    avatarToCrop = img
                 }
                 selectedAvatarPhoto = nil
+            }
+        }
+        .fullScreenCover(isPresented: Binding(get: { avatarToCrop != nil }, set: { if !$0 { avatarToCrop = nil } })) {
+            if let img = avatarToCrop {
+                DomChatImageCropperView(
+                    image: img,
+                    aspect: .square,
+                    title: "Crop Avatar",
+                    onCancel: { avatarToCrop = nil },
+                    onCrop: { cropped in
+                        if let data = cropped.pngData(),
+                           let path = settingsStore.saveLocalAssetImage(data: data, folder: "avatars", fileExtension: "png") {
+                            assistant.avatar = .file(path: path)
+                        }
+                        avatarToCrop = nil
+                    }
+                )
             }
         }
         .navigationDestination(item: $openSubPage) { page in
@@ -1350,8 +1462,8 @@ private struct CharacterDetailEditorView: View {
         }
     }
 
-    private func detailNavRow(_ title: String, subtitle: String, icon: String, tint: Color, showDivider: Bool = true, action: @escaping () -> Void) -> some View {
-        DomChatSettingItem(icon: icon, iconColor: tint, title: title, subtitle: subtitle, showDivider: showDivider, action: action) {
+    private func detailNavRow(_ title: String, subtitle: String, icon: String, action: @escaping () -> Void) -> some View {
+        DomChatSettingItem(icon: icon, iconColor: .white, title: title, subtitle: subtitle, showDivider: false, action: action) {
             Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.white.opacity(0.42))
         }
     }

@@ -909,7 +909,7 @@ private struct ProviderDetailSheet: View {
 
                     DomChatSettingItem(
                         icon: "key.2.on.ring.fill",
-                        iconColor: .yellow,
+                        iconColor: .white,
                         title: "API Key Pool & Rotation",
                         subtitle: "\(provider.keyPool.count) pooled · \(provider.keyRotationStrategy.displayName)",
                         showDivider: false,
@@ -1048,10 +1048,10 @@ private struct ProviderDetailSheet: View {
                                 Spacer()
 
                                 if model.supportsVision {
-                                    Image(systemName: "eye").font(.caption).foregroundStyle(.cyan)
+                                    Image(systemName: "eye").font(.caption).foregroundStyle(.white.opacity(0.75))
                                 }
                                 if model.supportsReasoning {
-                                    Image(systemName: "brain.head.profile").font(.caption).foregroundStyle(.purple)
+                                    Image(systemName: "brain.head.profile").font(.caption).foregroundStyle(.white.opacity(0.75))
                                 }
                             }
                             .padding(12)
@@ -1960,13 +1960,13 @@ public struct ChatModelPickerSheet: View {
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.white.opacity(0.58))
                         if model.supportsVision {
-                            Text("VISION").font(.system(size: 9, weight: .semibold)).foregroundStyle(.cyan)
+                            Text("VISION").font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
                         }
                         if model.supportsTools {
-                            Text("TOOLS").font(.system(size: 9, weight: .semibold)).foregroundStyle(.green)
+                            Text("TOOLS").font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
                         }
                         if model.supportsReasoning {
-                            Text("THINK").font(.system(size: 9, weight: .semibold)).foregroundStyle(.purple)
+                            Text("THINK").font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
                         }
                     }
                 }
@@ -2046,32 +2046,32 @@ public struct DefaultModelsSettingsView: View {
 
                     DomChatSettingItem(
                         icon: "speaker.wave.2.fill",
-                        iconColor: .yellow,
+                        iconColor: .white,
                         title: "Default Voice",
                         subtitle: settingsStore.activeTTSProvider()?.name ?? "System TTS",
                         action: { showVoiceSelector = true }
                     )
 
-                    helperModelRow(.title, icon: "text.badge.star", iconColor: .cyan, id: settingsStore.titleModelId, hasPromptSettings: true)
-                    helperModelRow(.summarizer, icon: "text.justify.left", iconColor: .mint, id: settingsStore.summarizerModelId, hasPromptSettings: false)
-                    helperModelRow(.subagent, icon: "person.badge.shield.checkmark.fill", iconColor: .purple, id: settingsStore.subagentModelId, hasPromptSettings: false)
-                    helperModelRow(.suggestion, icon: "lightbulb.fill", iconColor: .orange, id: settingsStore.suggestionModelId, hasPromptSettings: true, showDivider: false)
+                    helperModelRow(.title, icon: "text.badge.star", iconColor: .white, id: settingsStore.titleModelId, hasPromptSettings: true)
+                    helperModelRow(.summarizer, icon: "text.justify.left", iconColor: .white, id: settingsStore.summarizerModelId, hasPromptSettings: false)
+                    helperModelRow(.subagent, icon: "person.badge.shield.checkmark.fill", iconColor: .white, id: settingsStore.subagentModelId, hasPromptSettings: false)
+                    helperModelRow(.suggestion, icon: "lightbulb.fill", iconColor: .white, id: settingsStore.suggestionModelId, hasPromptSettings: true, showDivider: false)
                 }
 
                 DomChatSettingsGroup(title: "Processing") {
                     DomChatSettingItem(
                         icon: "photo.artframe",
-                        iconColor: .pink,
+                        iconColor: .white,
                         title: "Image Generation Model",
                         subtitle: modelDisplayName(settingsStore.imageGenerationModelId, fallback: "Not configured"),
                         action: { pickerRole = .image }
                     )
 
-                    helperModelRow(.ocr, icon: "doc.text.viewfinder", iconColor: .blue, id: settingsStore.ocrModelId, hasPromptSettings: true)
+                    helperModelRow(.ocr, icon: "doc.text.viewfinder", iconColor: .white, id: settingsStore.ocrModelId, hasPromptSettings: true)
 
                     DomChatSettingItem(
                         icon: "square.grid.3x3.fill",
-                        iconColor: .green,
+                        iconColor: .white,
                         title: "Embedding Model",
                         subtitle: modelDisplayName(settingsStore.embeddingModelId, fallback: "Keyword fallback"),
                         showDivider: false,

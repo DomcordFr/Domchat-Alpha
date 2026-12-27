@@ -1071,11 +1071,11 @@ private struct DomChatCodeBlockCard: View {
                 }
             }
         }
-        .background(dark ? Color(rgbHex: 0x0B0D12) : Color(rgbHex: 0xF6F8FA))
+        .background(dark ? Color(rgbHex: 0x090A0E) : Color(rgbHex: 0xF6F8FA))
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(dark ? Color.white.opacity(0.14) : Color.black.opacity(0.12), lineWidth: 0.6)
+                .strokeBorder(dark ? Color.white.opacity(0.09) : Color.black.opacity(0.10), lineWidth: 0.5)
         )
     }
 }

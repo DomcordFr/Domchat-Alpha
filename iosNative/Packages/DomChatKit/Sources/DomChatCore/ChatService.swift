@@ -539,9 +539,9 @@ public final class ChatService: ChatServiceProtocol {
     // MARK: - Streaming Execution
 
     private func resolveActiveModel(for assistant: AssistantProfile) -> (AIProviderConfig, AIModel)? {
-        if let overrideId = assistant.chatModelId {
+        if let selectedId = settingsStore.selectedChatModelId {
             for p in settingsStore.providers where p.enabled {
-                if let m = p.models.first(where: { $0.id == overrideId }) {
+                if let m = p.models.first(where: { $0.id == selectedId }) {
                     return (p, m)
                 }
             }

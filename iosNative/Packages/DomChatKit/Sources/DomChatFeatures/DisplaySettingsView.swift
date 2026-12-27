@@ -363,9 +363,15 @@ private struct SurfaceOpticsSubPage: View {
                                     settingsStore.updateDisplaySetting { $0.animationSpeedMultiplier = mult }
                                 }
                                 .font(.caption.weight(active ? .bold : .medium))
-                                .foregroundStyle(active ? .black : .white)
+                                .foregroundStyle(.white.opacity(active ? 1.0 : 0.68))
                                 .frame(maxWidth: .infinity).frame(height: 34)
-                                .background(active ? Color.white : Color.white.opacity(0.08), in: Capsule())
+                                .background(Color.black, in: Capsule())
+                                .overlay(
+                                    Capsule().strokeBorder(
+                                        active ? AnyShapeStyle(Color.white.opacity(0.75)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle),
+                                        lineWidth: active ? 0.9 : 0.5
+                                    )
+                                )
                                 .buttonStyle(.plain)
                             }
                         }

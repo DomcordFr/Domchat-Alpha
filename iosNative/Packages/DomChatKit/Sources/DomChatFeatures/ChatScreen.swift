@@ -54,6 +54,7 @@ public struct ChatScreen: View {
     @State private var moreActionsMessage: ChatMessage? = nil
     @State private var moreActionsNodeId: UUID? = nil
     @State private var selectiveCopyText: String? = nil
+    @State private var webViewPreviewText: String? = nil
     @State private var zoomImagePath: String? = nil
     @State private var contextSourcesMessage: ChatMessage? = nil
     @State private var nodePendingDelete: UUID? = nil
@@ -382,13 +383,24 @@ public struct ChatScreen: View {
                     message: msg,
                     isSpeaking: (speechSynthesizer?.isSpeaking == true) && speakingMessageId == msg.id,
                     onSelectiveCopy: { selectiveCopyText = msg.plainText },
+                    onWebViewPreview: msg.plainText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : { webViewPreviewText = msg.plainText },
                     onToggleTTS: { toggleTTS(for: msg) },
                     onFork: { Task { _ = await chatService.forkConversation(upToMessageId: msg.id) } },
                     onRequestDelete: { nodePendingDelete = nid },
                     onClose: { moreActionsMessage = nil; moreActionsNodeId = nil }
                 )
-                .presentationDetents([.fraction(0.56)])
+                .presentationDetents([.fraction(0.60)])
                 .presentationDragIndicator(.hidden)
+            }
+        }
+        .sheet(isPresented: Binding(
+            get: { webViewPreviewText != nil },
+            set: { if !$0 { webViewPreviewText = nil } }
+        )) {
+            if let html = webViewPreviewText {
+                WebViewMessagePreviewSheet(html: html, isDark: effectivePalette.isDark, onClose: { webViewPreviewText = nil })
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.hidden)
             }
         }
         .sheet(isPresented: Binding(
@@ -1012,7 +1024,7 @@ public struct ChatScreen: View {
                         haptics.perform(.pop, enabled: display.enableUIHaptics)
                         showContextSheet = true
                     } label: {
-                        let frac = max(0.0, min(1.0, contextBreakdown.usedFraction))
+                        let frac = max(0.0, min(1.0, contextBreakdown.utilizationFraction))
                         let ringTint: Color = frac >= 0.95
                             ? Color(rgbHex: 0xE53935)
                             : (frac >= 0.82 ? Color(rgbHex: 0xFFC857) : effectivePalette.primary)
@@ -1153,6 +1165,12 @@ public struct ChatScreen: View {
                 rate: display.ttsSpeechRate,
                 pitch: display.ttsPitch
             )
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(900))
+                if let err = speechSynthesizer?.lastTTSError, !err.isEmpty {
+                    DomChatToastCenter.shared.show("TTS error: \(err)", style: .warning)
+                }
+            }
         }
     }
 

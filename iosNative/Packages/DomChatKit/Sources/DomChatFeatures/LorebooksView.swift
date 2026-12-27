@@ -50,7 +50,7 @@ public struct LorebooksView: View {
                         if visibleBooks.isEmpty {
                             DomChatSettingItem(
                                 icon: "book.closed.fill",
-                                iconColor: .mint,
+                                iconColor: .white,
                                 title: settingsStore.lorebooks.isEmpty ? "No Lorebooks Installed" : "No Matching Lorebooks",
                                 subtitle: "Import SillyTavern World Info (.json) or create a custom lorebook below.",
                                 showDivider: false

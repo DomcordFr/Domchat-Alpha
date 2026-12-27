@@ -154,14 +154,14 @@ public struct PresetsSettingsView: View {
                     DomChatSettingsGroup(title: "Getting Started") {
                         DomChatSettingItem(
                             icon: "wand.and.stars",
-                            iconColor: .purple,
+                            iconColor: .white,
                             title: "Create Simple Preset",
                             subtitle: "Initialize editable System, Description & History blocks",
                             action: { createBlankPreset() }
                         )
                         DomChatSettingItem(
                             icon: "doc.zipper",
-                            iconColor: .cyan,
+                            iconColor: .white,
                             title: "Import .json / .zip Pack",
                             subtitle: "Import SillyTavern presets & Tavo regex bundles",
                             showDivider: false,
