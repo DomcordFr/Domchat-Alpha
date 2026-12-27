@@ -646,23 +646,25 @@ public struct PromptInjectionsSettingsView: View {
     public var body: some View {
         DomChatOneUIScaffold(title: "Prompt Injections") {
             VStack(spacing: 14) {
-                DomChatSettingsGroup(title: "Add Depth Injection") {
+                DomChatSettingsGroup(title: "Add Depth Injection", cornerRadius: 16) {
                     VStack(spacing: 10) {
                         TextField("Name (e.g. Style Reminder)", text: $name)
                             .padding(10)
-                            .foregroundStyle(palette.onSurface)
-                            .background(palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 10))
+                            .foregroundStyle(.white)
+                            .background(Color.black, in: RoundedRectangle(cornerRadius: 10))
+                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                         TextField("Content (supports {{char}}, {{user}})", text: $content, axis: .vertical)
                             .lineLimit(3...6)
                             .padding(10)
-                            .foregroundStyle(palette.onSurface)
-                            .background(palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 10))
-                        Picker("Role", selection: $role) {
-                            Text("System").tag(PresetBlockRole.system)
-                            Text("User").tag(PresetBlockRole.user)
-                            Text("Assistant").tag(PresetBlockRole.assistant)
-                        }
-                        .pickerStyle(.segmented)
+                            .foregroundStyle(.white)
+                            .background(Color.black, in: RoundedRectangle(cornerRadius: 10))
+                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                        DomChatSegmentedTabs(
+                            tabs: [PresetBlockRole.system, PresetBlockRole.user, PresetBlockRole.assistant],
+                            selection: $role,
+                            height: 36,
+                            label: { $0.rawValue.capitalized }
+                        )
                         DomChatSlider(value: $depth, in: 0...20, step: 1, label: "Depth", valueFormatter: { "\(Int($0)) from end" })
                         Button {
                             let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -682,38 +684,38 @@ public struct PromptInjectionsSettingsView: View {
                         } label: {
                             Text("Add Injection")
                                 .font(.subheadline.weight(.bold))
-                                .foregroundStyle(palette.onPrimary)
-                                .frame(maxWidth: .infinity).frame(height: 42)
-                                .background(palette.primary, in: Capsule())
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity).frame(height: 44)
+                                .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderGradient, lineWidth: 0.7))
                         }
                         .buttonStyle(.plain)
                     }
                     .padding(14)
                 }
 
-                DomChatSettingsGroup(title: "Active Depth Injections (\(settingsStore.globalPromptInjections.count))") {
+                DomChatSettingsGroup(title: "Active Depth Injections (\(settingsStore.globalPromptInjections.count))", cornerRadius: 16) {
                     if settingsStore.globalPromptInjections.isEmpty {
                         DomChatSettingItem(
                             icon: "pin",
+                            iconColor: .white,
                             title: "No Prompt Injections",
                             subtitle: "Add a global injection above to insert directives at a fixed chat depth.",
                             showDivider: false
                         )
                     } else {
-                        ForEach(Array(settingsStore.globalPromptInjections.enumerated()), id: \.element.id) { idx, inj in
-                            DomChatSettingItem(
-                                title: inj.name,
-                                subtitle: "\(inj.role.rawValue.uppercased()) · Depth \(inj.depth)",
-                                showDivider: idx < settingsStore.globalPromptInjections.count - 1
+                        ForEach(Array(settingsStore.globalPromptInjections.enumerated()), id: \.element.id) { _, inj in
+                            DomChatPhysicsSwipeToDelete(
+                                baseCornerRadius: 12,
+                                onDelete: {
+                                    settingsStore.globalPromptInjections.removeAll { $0.id == inj.id }
+                                }
                             ) {
-                                HStack(spacing: 10) {
-                                    Button(role: .destructive) {
-                                        pendingDeleteId = inj.id
-                                    } label: {
-                                        Image(systemName: "trash").font(.caption).foregroundStyle(Color(rgbHex: 0xE53935))
-                                    }
-                                    .buttonStyle(.plain)
-
+                                DomChatSettingItem(
+                                    title: inj.name,
+                                    subtitle: "\(inj.role.rawValue.uppercased()) · Depth \(inj.depth)",
+                                    showDivider: false
+                                ) {
                                     DomChatGlassSwitch(
                                         isOn: Binding(
                                             get: { settingsStore.globalPromptInjections.first(where: { $0.id == inj.id })?.enabled ?? inj.enabled },
@@ -725,6 +727,7 @@ public struct PromptInjectionsSettingsView: View {
                                         )
                                     )
                                 }
+                                .background(Color.black)
                             }
                         }
                     }

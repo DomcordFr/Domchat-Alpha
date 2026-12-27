@@ -163,7 +163,7 @@ public struct PresetsSettingsView: View {
                             icon: "doc.zipper",
                             iconColor: .white,
                             title: "Import .json / .zip Pack",
-                            subtitle: "Import SillyTavern presets & Tavo regex bundles",
+                            subtitle: "Import SillyTavern presets & regex bundles",
                             showDivider: false,
                             action: {
                                 importMode = .smartAuto
@@ -220,9 +220,11 @@ public struct PresetsSettingsView: View {
                     DomChatToastCenter.shared.show("Activated \"\(preset.name)\"", style: .success)
                 }
                 .font(.subheadline.weight(.bold))
-                .foregroundStyle(.black)
+                .foregroundStyle(.white)
                 .frame(maxWidth: .infinity).frame(height: 46)
-                .background(Color.white, in: Capsule())
+                .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderGradient, lineWidth: 0.7))
+                .buttonStyle(.plain)
                 .padding(16)
             }
             .background(Color.black.ignoresSafeArea())
@@ -297,16 +299,17 @@ public struct PresetsSettingsView: View {
                         subtitle: block.marker
                             ? (isRequiredHistory ? "Marker · Required" : "Marker")
                             : "\(block.role.rawValue.capitalized) · \(block.injectionPosition == .depth ? "Depth \(block.injectionDepth)" : "In Stack Order")",
-                        showDivider: idx < preset.prompts.count - 1,
+                        showDivider: false,
                         action: { editingBlockId = block.identifier }
                     ) {
                         if isRequiredHistory {
                             Text("Core")
                                 .font(.caption2.weight(.bold))
-                                .foregroundStyle(Color(rgbHex: 0x34D399))
+                                .foregroundStyle(.white.opacity(0.85))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
-                                .background(Color(rgbHex: 0x34D399).opacity(0.14), in: Capsule())
+                                .background(Color.black, in: Capsule())
+                                .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                         } else {
                             DomChatGlassSwitch(
                                 isOn: Binding(

@@ -1242,7 +1242,7 @@ private struct CharacterActionPopoverOverlay: View {
                     .buttonStyle(.plain)
                 }
 
-                Divider().overlay(Color.white.opacity(0.08))
+                Spacer().frame(height: 2)
 
                 if showingExport {
                     VStack(spacing: 8) {

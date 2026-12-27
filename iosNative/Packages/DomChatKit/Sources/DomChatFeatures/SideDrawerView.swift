@@ -228,7 +228,12 @@ public struct SideDrawerView: View {
                         Task { await chatService.restoreDeletedConversation(id: recentDeleted.id) }
                     }
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color(rgbHex: 0x34D399))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Color.black, in: Capsule())
+                    .overlay(Capsule().strokeBorder(borderGrad, lineWidth: 0.5))
+                    .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -360,6 +365,11 @@ public struct SideDrawerView: View {
                                         renamingConv = conv
                                     } label: {
                                         Label("Edit Title", systemImage: "pencil")
+                                    }
+                                    Button {
+                                        Task { await chatService.regenerateTitle(for: conv.id) }
+                                    } label: {
+                                        Label("Regenerate Title", systemImage: "arrow.clockwise")
                                     }
                                     Button(role: .destructive) {
                                         pendingDeleteConv = conv

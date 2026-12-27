@@ -113,6 +113,9 @@ private struct WebViewContainer: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
+        if case .html = source {
+            config.defaultWebpagePreferences.allowsContentJavaScript = false
+        }
         let web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = context.coordinator
         web.isOpaque = false
@@ -122,14 +125,21 @@ private struct WebViewContainer: UIViewRepresentable {
         context.coordinator.observe(web)
         switch source {
         case .url(let u):
-            web.load(URLRequest(url: u))
+            if u.scheme?.lowercased() == "http" || u.scheme?.lowercased() == "https" {
+                web.load(URLRequest(url: u))
+            }
         case .html(let html):
-            web.loadHTMLString(html, baseURL: nil)
+            web.loadHTMLString(HtmlBlockDetector.sanitize(html), baseURL: nil)
         }
         return web
     }
 
     func updateUIView(_ uiView: WKWebView, context: Context) {}
+
+    static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        coordinator.invalidate()
+        uiView.stopLoading()
+    }
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         @Binding var canGoBack: Bool
@@ -153,6 +163,22 @@ private struct WebViewContainer: UIViewRepresentable {
                     self?.canGoForward = wv.canGoForward
                 }
             }
+        }
+
+        func invalidate() {
+            observation?.invalidate()
+            observation = nil
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction
+        ) async -> WKNavigationActionPolicy {
+            guard let scheme = navigationAction.request.url?.scheme?.lowercased() else { return .allow }
+            if scheme == "about" || scheme == "http" || scheme == "https" {
+                return .allow
+            }
+            return .cancel
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

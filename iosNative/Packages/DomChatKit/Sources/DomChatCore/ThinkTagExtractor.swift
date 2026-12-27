@@ -32,7 +32,7 @@ public struct ThinkTagStreamExtractor: Sendable {
                     buffer.removeSubrange(..<match.range.upperBound)
                     mode = .thinking(closingTag: match.closingTag)
                 } else {
-                    let safeCut = safeEmitCount(in: buffer, candidates: ["<think>", "<thinking>"])
+                    let safeCut = safeEmitCount(in: buffer, candidates: ["<think>", "<thinking>", "<thought>"])
                     if safeCut > 0 {
                         let idx = buffer.index(buffer.startIndex, offsetBy: safeCut)
                         deltas.append(.text(String(buffer[..<idx])))
@@ -80,7 +80,8 @@ public struct ThinkTagStreamExtractor: Sendable {
     private func findEarliestOpenTag(in text: String) -> (range: Range<String.Index>, closingTag: String)? {
         let tags = [
             ("<think>", "</think>"),
-            ("<thinking>", "</thinking>")
+            ("<thinking>", "</thinking>"),
+            ("<thought>", "</thought>"),
         ]
         var earliest: (Range<String.Index>, String)?
         for (open, close) in tags {

@@ -1100,6 +1100,54 @@ public final class ChatService: ChatServiceProtocol {
         return (evaluatedSys.isEmpty ? nil : evaluatedSys, msgs, lorebookNames, retrievedMemories.count)
     }
 
+    public func regenerateTitle(for id: UUID) async {
+        guard let targetConv = (activeConversation.id == id ? activeConversation : (try? database.fetchConversation(id: id))) else { return }
+        let snippet = targetConv.currentMessages.prefix(4)
+            .map { "\($0.role.rawValue): \($0.plainText.prefix(240))" }
+            .joined(separator: "\n")
+        guard !snippet.isEmpty else { return }
+
+        let targetId = settingsStore.titleModelId
+        let chosen: (AIProviderConfig, AIModel)? = targetId.flatMap { tid in
+            for p in settingsStore.providers where p.enabled {
+                if let m = p.models.first(where: { $0.id == tid }) { return (p, m) }
+            }
+            return nil
+        } ?? settingsStore.activeModel()
+        guard let chosen else { return }
+
+        let titleTemplate = settingsStore.titlePrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let instruction = titleTemplate.isEmpty
+            ? "Summarize this conversation into a concise 3 to 5 word title without quotes:\n\n\(snippet)"
+            : "\(titleTemplate)\n\n\(snippet)"
+        let keys = resolveApiKeys(for: chosen.0)
+        for key in (keys.isEmpty ? [""] : keys) {
+            var generated = ""
+            do {
+                let stream = aiClient.streamCompletion(
+                    provider: chosen.0,
+                    model: chosen.1,
+                    apiKey: key,
+                    messages: [ChatMessage(role: .user, parts: [.text(id: UUID(), text: instruction)])],
+                    systemPrompt: "Respond with only a short title.",
+                    temperature: 0.3,
+                    topP: nil,
+                    maxTokens: 24,
+                    samplers: nil
+                )
+                for try await delta in stream {
+                    if case .text(let chunk) = delta { generated.append(chunk) }
+                }
+                let clean = generated.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'")))
+                guard !clean.isEmpty else { continue }
+                await renameConversation(id: id, title: String(clean.prefix(60)))
+                return
+            } catch {
+                continue
+            }
+        }
+    }
+
     private func autoGenerateTitleIfNeeded(conversationId: UUID, provider: AIProviderConfig, fallbackModel: AIModel, apiKey: String) async {
         // Never overwrite a user-renamed title
         guard activeConversation.id == conversationId else { return }

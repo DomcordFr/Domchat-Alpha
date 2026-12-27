@@ -17,12 +17,21 @@ public enum HtmlBlockDetector {
 
     public static func sanitize(_ raw: String) -> String {
         var cleaned = raw
-        let blockedTags = ["iframe", "object", "embed", "form", "script"]
+        let blockedTags = ["iframe", "object", "embed", "form", "script", "meta"]
         for tag in blockedTags {
-            let pat = "<\(tag)\\b[^>]*>[\\s\\S]*?</\(tag)>|<\(tag)\\b[^>]*/?>"
+            let pat = tag == "meta"
+                ? "<meta\\b[^>]*>"
+                : "<\(tag)\\b[^>]*>[\\s\\S]*?</\(tag)>|<\(tag)\\b[^>]*/?>"
             if let rx = try? NSRegularExpression(pattern: pat, options: [.caseInsensitive]) {
                 cleaned = rx.stringByReplacingMatches(in: cleaned, range: NSRange(cleaned.startIndex..., in: cleaned), withTemplate: "")
             }
+        }
+        // Strip inline event handlers (onclick=, onerror=, onload=, etc.) and javascript: URLs
+        if let onAttrRx = try? NSRegularExpression(pattern: "\\s+on[a-z]+\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s>]+)", options: [.caseInsensitive]) {
+            cleaned = onAttrRx.stringByReplacingMatches(in: cleaned, range: NSRange(cleaned.startIndex..., in: cleaned), withTemplate: "")
+        }
+        if let jsHrefRx = try? NSRegularExpression(pattern: "(href|src)\\s*=\\s*([\"'])\\s*javascript:[^\"']*\\2", options: [.caseInsensitive]) {
+            cleaned = jsHrefRx.stringByReplacingMatches(in: cleaned, range: NSRange(cleaned.startIndex..., in: cleaned), withTemplate: "$1=$2#$2")
         }
         if let importRx = try? NSRegularExpression(pattern: "@import\\s+[^;]+;", options: [.caseInsensitive]) {
             cleaned = importRx.stringByReplacingMatches(in: cleaned, range: NSRange(cleaned.startIndex..., in: cleaned), withTemplate: "")

@@ -676,6 +676,7 @@ public final class AndroidBackupImporter: BackupImporting {
                         systemPrompt: aSystemPrompt,
                         firstMessage: presetFallback,
                         alternateGreetings: aAltGreetings,
+                        cycleGreetingsOnNewChat: aCycleGreetings,
                         scenario: aScenario,
                         personality: aPersonality,
                         exampleDialogue: aExampleDialogue,
@@ -687,8 +688,7 @@ public final class AndroidBackupImporter: BackupImporting {
                         maxTokens: aMaxTokens,
                         enabledLorebookIds: lbIds,
                         enableMemory: aEnableMemory,
-                        enableSpontaneousMessages: aEnableSpontaneous,
-                        cycleGreetingsOnNewChat: aCycleGreetings
+                        enableSpontaneousMessages: aEnableSpontaneous
                     )
                     settingsStore.assistants.append(profile)
                     importedAssistants += 1

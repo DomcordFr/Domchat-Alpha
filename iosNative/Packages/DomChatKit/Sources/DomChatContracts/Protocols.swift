@@ -138,6 +138,7 @@ public protocol ChatServiceProtocol: AnyObject {
     func selectConversation(id: UUID) async
     func togglePin(id: UUID) async
     func renameConversation(id: UUID, title: String) async
+    func regenerateTitle(for id: UUID) async
     func deleteConversation(id: UUID) async
     func restoreDeletedConversation(id: UUID) async
     func forkConversation(upToMessageId: UUID) async -> Conversation
@@ -167,6 +168,8 @@ public extension ChatServiceProtocol {
     func deleteMessageVersion(nodeId: UUID) async {
         await deleteMessage(nodeId: nodeId)
     }
+
+    func regenerateTitle(for id: UUID) async {}
 }
 
 // MARK: - Codecs

@@ -1298,6 +1298,9 @@ public struct AllChatsHistoryView: View {
                                     renameDraft = conv.title
                                     showRenameAlert = true
                                 }
+                                Button("Regenerate Title") {
+                                    Task { await chatService.regenerateTitle(for: conv.id) }
+                                }
                                 Button("Delete Chat", role: .destructive) {
                                     pendingDeleteChat = conv
                                     showDeleteChatConfirm = true

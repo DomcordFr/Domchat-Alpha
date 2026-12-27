@@ -250,29 +250,36 @@ public struct ProvidersSettingsView: View {
                             action: { showChooseProvider = true }
                         )
                     } else {
-                        ForEach(Array(filteredProviders.enumerated()), id: \.element.id) { idx, provider in
+                        ForEach(Array(filteredProviders.enumerated()), id: \.element.id) { _, provider in
                             let hasKey = !(keychain.loadSecret(forKey: "provider.\(provider.id.uuidString)") ?? "").isEmpty
-                            let isLast = idx == filteredProviders.count - 1
-                            DomChatSettingItem(
-                                title: provider.name,
-                                subtitle: "\(provider.models.count) models · \(hasKey ? "Key Saved" : "No Key")",
-                                showDivider: !isLast,
-                                action: { editingProviderId = provider.id }
-                            ) {
-                                HStack(spacing: 10) {
-                                    ProviderIconBadge(provider: provider, size: 24)
-                                    DomChatGlassSwitch(
-                                        isOn: Binding(
-                                            get: { provider.enabled },
-                                            set: { val in
-                                                if let pos = settingsStore.providers.firstIndex(where: { $0.id == provider.id }) {
-                                                    settingsStore.providers[pos].enabled = val
-                                                }
-                                            }
-                                        ),
-                                        accent: Color(rgbHex: 0x34C759)
-                                    )
+                            DomChatPhysicsSwipeToDelete(
+                                baseCornerRadius: 12,
+                                onDelete: {
+                                    providerPendingDelete = provider
                                 }
+                            ) {
+                                DomChatSettingItem(
+                                    title: provider.name,
+                                    subtitle: "\(provider.models.count) models · \(hasKey ? "Key Saved" : "No Key")",
+                                    showDivider: false,
+                                    action: { editingProviderId = provider.id }
+                                ) {
+                                    HStack(spacing: 10) {
+                                        ProviderIconBadge(provider: provider, size: 24)
+                                        DomChatGlassSwitch(
+                                            isOn: Binding(
+                                                get: { provider.enabled },
+                                                set: { val in
+                                                    if let pos = settingsStore.providers.firstIndex(where: { $0.id == provider.id }) {
+                                                        settingsStore.providers[pos].enabled = val
+                                                    }
+                                                }
+                                            ),
+                                            accent: Color(rgbHex: 0x34C759)
+                                        )
+                                    }
+                                }
+                                .background(Color.black)
                             }
                             .contextMenu {
                                 Button("Edit Provider", systemImage: "slider.horizontal.3") {
@@ -974,7 +981,7 @@ private struct ProviderDetailSheet: View {
                             .domChatOledButtonStyle()
                         }
 
-                        Divider().opacity(0.15)
+                        Spacer().frame(height: 2)
                         ForEach(provider.customHeaders.keys.sorted(), id: \.self) { k in
                             HStack {
                                 Text("\(k): \(provider.customHeaders[k] ?? "")")

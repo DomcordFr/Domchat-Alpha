@@ -81,12 +81,7 @@ public struct DomChatMarkdownEditorView: View {
                     onSave(draft)
                     onClose()
                 }
-                .font(.caption.weight(.bold))
-                .foregroundStyle(palette.onPrimary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(palette.primary, in: Capsule())
-                .buttonStyle(.plain)
+                .domChatOledButtonStyle(emphasized: true)
             }
 
             HStack(spacing: 10) {
@@ -96,7 +91,8 @@ public struct DomChatMarkdownEditorView: View {
                     .foregroundStyle(palette.onSurfaceVariant)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(palette.surfaceContainerHigh, in: Capsule())
+                    .background(dark ? Color.black : palette.surfaceContainerHigh, in: Capsule())
+                    .overlay(Capsule().strokeBorder(dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder, lineWidth: 0.5))
             }
             .padding(.horizontal, 16)
             .padding(.top, 10)
@@ -112,7 +108,8 @@ public struct DomChatMarkdownEditorView: View {
                             .foregroundStyle(palette.onSurface)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
-                            .background(palette.surfaceContainerHigh, in: Capsule())
+                            .background(dark ? Color.black : palette.surfaceContainerHigh, in: Capsule())
+                            .overlay(Capsule().strokeBorder(dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder, lineWidth: 0.5))
                             .buttonStyle(.plain)
                         }
                     }

@@ -192,24 +192,34 @@ public struct OnboardingView: View {
     }
 
     private var manualDefaultsStage: some View {
-        VStack(spacing: 14) {
+        let previewName = selectedPreset.setupModels.first ?? settingsStore.activeModel()?.model.displayName ?? "Auto-selected"
+        return VStack(spacing: 14) {
             Text("Default Model Roles")
                 .font(.system(size: 24, weight: .bold))
                 .foregroundStyle(.white)
-            DomChatSettingsGroup {
-                DomChatSettingItem(icon: "bubble.left.fill", title: "Chat Model", subtitle: settingsStore.activeModel()?.model.displayName ?? "Auto-selected")
-                DomChatSettingItem(icon: "text.badge.star", title: "Title Generation", subtitle: "Uses Chat Model if unset")
-                DomChatSettingItem(icon: "text.justify.left", title: "Summarizer Model", subtitle: "For context compaction")
-                DomChatSettingItem(icon: "doc.text.viewfinder", title: "OCR Model", subtitle: "For reading screenshots", showDivider: false)
+            DomChatSettingsGroup(cornerRadius: 16) {
+                DomChatSettingItem(icon: "bubble.left", iconColor: .white, title: "Chat Model", subtitle: previewName, showDivider: false)
+                DomChatSettingItem(icon: "text.badge.star", iconColor: .white, title: "Title Generation", subtitle: "Uses Chat Model if unset", showDivider: false)
+                DomChatSettingItem(icon: "text.justify.left", iconColor: .white, title: "Summarizer Model", subtitle: "For context compaction", showDivider: false)
+                DomChatSettingItem(icon: "doc.text.viewfinder", iconColor: .white, title: "OCR Model", subtitle: "For reading screenshots", showDivider: false)
             }
+            Text("You can customize each role individually later in Settings → Default Models.")
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.55))
+                .multilineTextAlignment(.center)
         }
     }
 
     private var successStage: some View {
         VStack(spacing: 18) {
-            Image(systemName: "checkmark.seal.fill")
-                .font(.system(size: 64))
-                .foregroundStyle(Color(rgbHex: 0x34D399))
+            ZStack {
+                Circle()
+                    .fill(Color.black)
+                    .frame(width: 78, height: 78)
+                    .overlay(Circle().strokeBorder(DomChatTokens.specularBorderGradient, lineWidth: 1.0))
+                AnimatedCheckmarkPath(color: .white, lineWidth: 3.0, duration: 0.55)
+                    .frame(width: 34, height: 34)
+            }
             Text("You're All Set!")
                 .font(.system(size: 28, weight: .bold))
                 .foregroundStyle(.white)
@@ -296,7 +306,8 @@ public struct OnboardingView: View {
 
     private func commitSelectedProvider() {
         let cleanKey = apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanKey.isEmpty else { return }
+        let isLocal = selectedPreset.baseURL.contains("localhost") || selectedPreset.baseURL.contains("127.0.0.1")
+        guard !cleanKey.isEmpty || isLocal else { return }
         let existingIdx = settingsStore.providers.firstIndex {
             $0.name.caseInsensitiveCompare(selectedPreset.name) == .orderedSame
         }
@@ -309,7 +320,9 @@ public struct OnboardingView: View {
             settingsStore.providers.insert(created, at: 0)
             targetProvider = created
         }
-        try? keychain.saveSecret(cleanKey, forKey: "provider.\(targetProvider.id.uuidString)")
+        if !cleanKey.isEmpty {
+            try? keychain.saveSecret(cleanKey, forKey: "provider.\(targetProvider.id.uuidString)")
+        }
         if let m = targetProvider.models.first {
             settingsStore.selectedChatModelId = m.id
         }
