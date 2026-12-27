@@ -585,13 +585,26 @@ private struct AssistantPickerSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            DomChatSheetHeader(title: "Choose Character", subtitle: "\(assistants.count) characters", onClose: onDismiss)
+            DomChatSheetHeader(
+                title: "Choose Character",
+                subtitle: assistants.count == 1 ? "1 character" : "\(assistants.count) characters",
+                onClose: onDismiss
+            )
             DomChatSearchBar(text: $searchQuery, placeholder: "Search characters...")
                 .padding(16)
             ScrollView {
-                VStack(spacing: 8) {
-                    ForEach(assistants) { assistant in
+                VStack(spacing: 4) {
+                    ForEach(Array(assistants.enumerated()), id: \.element.id) { idx, assistant in
                         let isSelected = chatService.activeConversation.assistantId == assistant.id
+                        let topR: CGFloat = isSelected ? 28 : (idx == 0 ? 24 : 10)
+                        let botR: CGFloat = isSelected ? 28 : (idx == assistants.count - 1 ? 24 : 10)
+                        let rowShape = UnevenRoundedRectangle(
+                            topLeadingRadius: topR,
+                            bottomLeadingRadius: botR,
+                            bottomTrailingRadius: botR,
+                            topTrailingRadius: topR,
+                            style: .continuous
+                        )
                         Button {
                             DomChatKeyboard.dismiss()
                             haptics.perform(.pop, enabled: settingsStore.displaySetting.enableUIHaptics)
@@ -601,23 +614,37 @@ private struct AssistantPickerSheet: View {
                             }
                         } label: {
                             HStack(spacing: 12) {
-                                DomChatAvatarView(source: assistant.avatar, fallbackName: assistant.effectiveDisplayName, size: 42)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(assistant.effectiveDisplayName).font(.subheadline.weight(.bold)).foregroundStyle(.white)
-                                    Text(assistant.isDefault ? "Default Generic Assistant" : (assistant.creator ?? "Custom Character"))
+                                DomChatAvatarView(source: assistant.avatar, fallbackName: assistant.effectiveDisplayName, size: 40)
+                                    .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(assistant.effectiveDisplayName)
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(.white)
+                                        .lineLimit(1)
+                                    Text(assistant.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No system prompt" : assistant.systemPrompt)
                                         .font(.caption)
-                                        .foregroundStyle(.white.opacity(0.58))
+                                        .foregroundStyle(.white.opacity(0.60))
+                                        .lineLimit(1)
                                 }
                                 Spacer()
                                 if isSelected {
-                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(rgbHex: 0x34D399))
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.system(size: 18))
+                                        .foregroundStyle(.white)
                                 }
                             }
-                            .padding(12)
-                            .background(Color.black, in: RoundedRectangle(cornerRadius: 16))
-                            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(isSelected ? DomChatTokens.specularBorderGradient : DomChatTokens.specularBorderSubtle, lineWidth: isSelected ? 1.0 : 0.5))
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            .background(isSelected ? Color(rgbHex: 0x161616) : Color.black, in: rowShape)
+                            .overlay(
+                                rowShape.strokeBorder(
+                                    isSelected ? AnyShapeStyle(Color.white.opacity(0.85)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle),
+                                    lineWidth: isSelected ? 1.0 : 0.5
+                                )
+                            )
                         }
                         .buttonStyle(.plain)
+                        .animation(.spring(response: 0.34, dampingFraction: 0.8), value: isSelected)
                     }
                 }
                 .padding(.horizontal, 16)

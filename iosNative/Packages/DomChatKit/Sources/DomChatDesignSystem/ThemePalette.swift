@@ -113,14 +113,18 @@ public struct DomChatThemePalette: Sendable {
                     isDark: true,
                     primary: .white,
                     onPrimary: .black,
-                    primaryContainer: Color(rgbHex: 0x2C2C2E),
+                    primaryContainer: Color(rgbHex: 0x1A1A1A),
                     background: .black,
-                    surface: Color(rgbHex: 0x14141A),
-                    surfaceContainer: Color(rgbHex: 0x1A1B22),
+                    surface: .black,
+                    surfaceContainerLowest: .black,
+                    surfaceContainerLow: .black,
+                    surfaceContainer: .black,
+                    surfaceContainerHigh: Color(rgbHex: 0x121212),
+                    surfaceContainerHighest: Color(rgbHex: 0x1C1C1C),
                     onSurface: Color(rgbHex: 0xF2F2F7),
                     onSurfaceVariant: Color(rgbHex: 0xA5A5B0),
-                    outline: Color(rgbHex: 0x484856),
-                    outlineVariant: Color(rgbHex: 0x323340)
+                    outline: Color(rgbHex: 0x38383A),
+                    outlineVariant: Color(rgbHex: 0x262628)
                 )
                 : DomChatThemePalette(
                     id: id,

@@ -1424,7 +1424,8 @@ public struct AboutSettingsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(palette.isDark ? Color.black : palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(palette.isDark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder, lineWidth: 0.5))
     }
 
     private func checkUpdates() async {

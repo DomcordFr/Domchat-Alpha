@@ -707,7 +707,12 @@ private struct DomChatCodeBlockCard: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(dark ? Color.white.opacity(0.05) : Color.black.opacity(0.05))
+            .background(dark ? Color.black : Color.black.opacity(0.05))
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(dark ? Color.white.opacity(0.08) : Color.black.opacity(0.08))
+                    .frame(height: 0.5)
+            }
 
             if !collapsed {
                 let codeText = Text(code)

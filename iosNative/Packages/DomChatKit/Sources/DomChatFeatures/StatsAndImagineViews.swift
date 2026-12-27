@@ -36,6 +36,7 @@ public struct StatsDashboardView: View {
 
     public var body: some View {
         let cal = Calendar.current
+        let dark = palette.isDark
         DomChatOneUIScaffold(title: "Statistics") {
             VStack(spacing: 14) {
                 // Real 12-Month (53-week x 7-day) Horizontally Scrollable Heatmap
@@ -95,7 +96,8 @@ public struct StatsDashboardView: View {
                             .font(.system(size: 18))
                             .foregroundStyle(palette.onSurface)
                             .frame(width: 36, height: 36)
-                            .background(palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 10))
+                            .background(dark ? Color.black : palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 10))
+                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder, lineWidth: 0.5))
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Conversations")
                                 .font(.caption)
@@ -138,7 +140,8 @@ public struct StatsDashboardView: View {
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(color)
                 .frame(width: 32, height: 32)
-                .background(palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 9))
+                .background(dark ? Color.black : palette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 9))
+                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder, lineWidth: 0.5))
             Text(value)
                 .font(.title2.bold().monospacedDigit())
                 .foregroundStyle(palette.onSurface)
@@ -148,7 +151,7 @@ public struct StatsDashboardView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(dark ? palette.surfaceContainer : palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(dark ? Color.black : palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder, lineWidth: 0.5)

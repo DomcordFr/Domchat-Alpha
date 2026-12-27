@@ -205,17 +205,22 @@ public struct AdaptiveGlassModifier<S: InsettableShape>: ViewModifier {
                     ? (display.glassChromaticDispersion ? 0.75 : 0.45)
                     : (display.glassChromaticDispersion ? 0.45 : 0.0)
             )
-            let rimWidth: CGFloat = isFullLens ? min(1.5, 0.7 + CGFloat(depthScale) * 0.14) : 0.75
+            let rimWidth: CGFloat = isFullLens ? min(1.5, 0.7 + CGFloat(depthScale) * 0.14) : 0.5
 
             if #available(iOS 26, *) {
-                let glassBase: Glass = .regular.tint(effectiveTint)
+                // Keep dark glass deep black rather than Apple's bright grey default `.regular` slab
+                let deepGlassTint = dark
+                    ? (isChromaticTint ? effectiveTint : Color.black.opacity(max(0.72, baseAlpha)))
+                    : effectiveTint
+                let glassBase: Glass = .regular.tint(deepGlassTint)
                 let configuredGlass = (interactive && display.interactiveGlassPhysics) ? glassBase.interactive() : glassBase
                 content
+                    .background(dark ? Color.black.opacity(0.65) : Color.clear, in: shape)
                     .glassEffect(configuredGlass, in: shape)
                     .overlay {
-                        if (subtleBorderInLiquid || isFullLens || !dark) && specularIntensity > 0 {
+                        if specularIntensity > 0 {
                             shape.strokeBorder(dark ? lensRim : DomChatTokens.lightSpecularBorder, lineWidth: rimWidth)
-                                .opacity(min(1.0, specularIntensity))
+                                .opacity(min(1.0, max(0.65, specularIntensity)))
                         }
                     }
             } else {

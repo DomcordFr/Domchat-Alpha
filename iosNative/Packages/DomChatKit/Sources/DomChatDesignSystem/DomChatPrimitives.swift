@@ -412,7 +412,7 @@ public struct DomChatSettingsGroup<Content: View>: View {
             }
             .padding(.vertical, 4)
             .background(
-                dark ? palette.surfaceContainer : palette.surface,
+                dark ? Color.black : palette.surface,
                 in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             )
             .overlay(
@@ -728,7 +728,7 @@ public struct DomChatSegmentedTabs<Tab: Hashable & Identifiable>: View {
         .padding(3)
         .frame(height: height)
         .background(
-            dark ? palette.surfaceContainer : palette.surfaceContainerHighest.opacity(0.75),
+            dark ? Color.black : palette.surfaceContainerHighest.opacity(0.75),
             in: RoundedRectangle(cornerRadius: 15, style: .continuous)
         )
         .overlay(
@@ -813,7 +813,8 @@ extension DomChatSheetHeader {
                                 .foregroundStyle(palette.onSurface)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
-                                .background(palette.surfaceContainerHigh, in: Capsule())
+                                .background(dark ? Color.black : palette.surfaceContainerHigh, in: Capsule())
+                                .overlay(Capsule().strokeBorder(dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder, lineWidth: 0.5))
                         }
                     }
                     if let subtitle, !subtitle.isEmpty {
@@ -840,7 +841,7 @@ extension DomChatSheetHeader {
                         .frame(width: 32, height: 32)
                         .background(
                             Circle()
-                                .fill(palette.surfaceContainerHigh)
+                                .fill(dark ? Color.black : palette.surfaceContainerHigh)
                                 .overlay(
                                     Circle().strokeBorder(
                                         dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder,
@@ -995,7 +996,7 @@ public struct DomChatToastOverlay: View {
         let strokeStyle: AnyShapeStyle = toast.style == .normal
             ? AnyShapeStyle(dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder)
             : AnyShapeStyle(toast.style.accentColor.opacity(0.45))
-        let fillColor: Color = dark ? Color.black.opacity(0.92) : palette.surface.opacity(0.96)
+        let fillColor: Color = dark ? Color.black : palette.surface.opacity(0.96)
         let borderShape = RoundedRectangle(cornerRadius: 20, style: .continuous)
 
         return HStack(spacing: 10) {
@@ -1116,7 +1117,7 @@ public struct DomChatSearchBar: View {
         }
         .padding(.horizontal, 16)
         .frame(height: 52)
-        .background(dark ? palette.surfaceContainer : palette.surface, in: Capsule())
+        .background(dark ? Color.black : palette.surface, in: Capsule())
         .overlay(
             Capsule().strokeBorder(
                 dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder,
@@ -1328,7 +1329,7 @@ public struct DomChatEmptyStateCard: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity)
-        .background(dark ? palette.surfaceContainer : palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(dark ? Color.black : palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder, lineWidth: 0.5)

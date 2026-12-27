@@ -166,7 +166,7 @@ public struct AddToChatSheet: View {
                 .tag(AddToChatTab.models)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            .frame(height: selectedTab == .media ? 236 : 408)
+            .frame(height: selectedTab == .media ? 232 : 400)
             .animation(.spring(response: 0.34, dampingFraction: 0.84), value: selectedTab)
         }
         .background(palette.background.ignoresSafeArea())
@@ -193,7 +193,7 @@ public struct AddToChatSheet: View {
                 Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(palette.onSurfaceVariant.opacity(0.6))
             }
             .padding(12)
-            .background(dark ? palette.surfaceContainer : palette.surface, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .background(dark ? Color.black : palette.surface, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder, lineWidth: 0.5))
         }
         .buttonStyle(.plain)
@@ -863,7 +863,8 @@ public struct PromptPresetsBottomSheet: View {
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(width: 32, height: 32)
-                        .background(Color.white.opacity(0.08), in: Circle())
+                        .background(Color.black, in: Circle())
+                        .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                 }
                 .buttonStyle(.plain)
             }
@@ -983,7 +984,11 @@ public struct PersonaPickerBottomSheet: View {
     private var filtered: [UserPersona] {
         let q = searchQuery.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty else { return settingsStore.personas }
-        return settingsStore.personas.filter { $0.name.lowercased().contains(q) || $0.description.lowercased().contains(q) }
+        return settingsStore.personas.filter {
+            $0.name.lowercased().contains(q)
+                || $0.pronouns.lowercased().contains(q)
+                || $0.description.lowercased().contains(q)
+        }
     }
 
     public init(settingsStore: any SettingsStoring, onOpenPersonas: @escaping () -> Void, onClose: @escaping () -> Void) {
@@ -1003,7 +1008,8 @@ public struct PersonaPickerBottomSheet: View {
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(width: 36, height: 36)
-                        .background(Color.white.opacity(0.08), in: Circle())
+                        .background(Color.black, in: Circle())
+                        .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                 }
                 .buttonStyle(.plain)
             }
@@ -1021,6 +1027,7 @@ public struct PersonaPickerBottomSheet: View {
                         } label: {
                             HStack(spacing: 12) {
                                 DomChatAvatarView(source: p.avatar, fallbackName: p.name, size: 42)
+                                    .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 6) {
                                         Text(p.name).font(.subheadline.weight(.bold)).foregroundStyle(.white)

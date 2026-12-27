@@ -157,7 +157,7 @@ public struct SideDrawerView: View {
                 Spacer()
             }
             .padding(12)
-            .background(dark ? palette.surfaceContainer : palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .background(dark ? Color.black : palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(borderGrad, lineWidth: 0.5))
 
             // 2. Quick Action Tiles (scroll cleanly above search when empty)
@@ -178,7 +178,7 @@ public struct SideDrawerView: View {
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
-                            .background(dark ? palette.surfaceContainer : palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .background(dark ? Color.black : palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(borderGrad, lineWidth: 0.5))
                         }
                         .buttonStyle(.plain)
@@ -211,7 +211,7 @@ public struct SideDrawerView: View {
             }
             .padding(.horizontal, 12)
             .frame(height: 46)
-            .background(dark ? palette.surfaceContainer : palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(dark ? Color.black : palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(borderGrad, lineWidth: 0.5))
 
             // Undo Delete Banner
@@ -230,7 +230,7 @@ public struct SideDrawerView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(dark ? palette.surfaceContainer : palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(dark ? Color.black : palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(borderGrad, lineWidth: 0.5))
             }
 
@@ -252,7 +252,7 @@ public struct SideDrawerView: View {
                         }
                         .padding(22)
                         .frame(maxWidth: .infinity)
-                        .background(dark ? palette.surfaceContainer : palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .background(dark ? Color.black : palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(borderGrad, lineWidth: 0.5))
                     } else {
                         ForEach(groupedConversations, id: \.bucket.id) { section in
@@ -401,7 +401,7 @@ public struct SideDrawerView: View {
                     }
                     .padding(.horizontal, 8)
                     .frame(height: 42)
-                    .background(dark ? palette.surfaceContainer : palette.surface, in: Capsule())
+                    .background(dark ? Color.black : palette.surface, in: Capsule())
                     .overlay(Capsule().strokeBorder(borderGrad, lineWidth: 0.6))
                 }
                 .buttonStyle(.plain)
@@ -415,7 +415,7 @@ public struct SideDrawerView: View {
                         .font(.system(size: 17, weight: .medium))
                         .foregroundStyle(palette.onSurface)
                         .frame(width: 42, height: 42)
-                        .background(dark ? palette.surfaceContainer : palette.surface, in: Circle())
+                        .background(dark ? Color.black : palette.surface, in: Circle())
                         .overlay(Circle().strokeBorder(borderGrad, lineWidth: 0.6))
                 }
                 .buttonStyle(.plain)
@@ -491,7 +491,7 @@ public struct SideDrawerView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
-            .background(dark ? palette.surfaceContainer : palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(dark ? Color.black : palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(borderGrad, lineWidth: 0.5))
         }
         .buttonStyle(.plain)

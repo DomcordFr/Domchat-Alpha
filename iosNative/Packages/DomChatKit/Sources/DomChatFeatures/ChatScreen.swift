@@ -554,19 +554,7 @@ public struct ChatScreen: View {
                 }
                 .buttonStyle(.plain)
 
-                if display.showContextTokenSummary {
-                    ContextMeterButton(
-                        fraction: contextBreakdown.utilizationFraction,
-                        primaryColor: effectivePalette.primary,
-                        trackColor: dark ? Color.white.opacity(0.16) : Color.black.opacity(0.14),
-                        display: display
-                    ) {
-                        DomChatKeyboard.dismiss()
-                        haptics.perform(.pop, enabled: display.enableUIHaptics)
-                        showContextSheet = true
-                    }
-                }
-
+                // Android ChatToolbar has NO context circle in the top bar (left menu, centered title, right morphing pill)
                 // Morphing Right Action Pill (96pt in NewChat vs 48pt in active chat)
                 HStack(spacing: 0) {
                     if !hasConversationContent {
@@ -1259,111 +1247,150 @@ private struct MessageNodeBubbleView: View {
         return date.formatted(date: .abbreviated, time: .shortened)
     }
 
-    private var thinkingTitle: String {
-        if isStreamingLast { return "Thinking…" }
+    private var hasReasoningPill: Bool {
+        !isUser && message.reasoningText != nil && display.reasoningPreviewEnabled
+    }
+
+    private var thinkingDurationLabel: String? {
         if let ms = message.generationDurationMs, ms > 0 {
-            return String(format: "Thought for %.1fs", Double(ms) / 1000.0)
+            let secs = Double(ms) / 1000.0
+            return secs < 10 ? String(format: "for %.1fs", secs) : String(format: "for %.0fs", secs)
         }
-        return "Thought process"
+        return nil
     }
 
     var body: some View {
         let dark = palette.isDark
         let subtleBorder = dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder
-        VStack(alignment: isUser ? .trailing : .leading, spacing: 6) {
-            // Header Row — Timestamp on the SAME line matching Android ChatMessageV2
+        let headerNameColor = dark ? Color.white : Color(rgbHex: 0x18181B)
+        let headerTimeColor = dark ? Color.white.opacity(0.85) : Color(rgbHex: 0x52525B)
+
+        VStack(alignment: isUser ? .trailing : .leading, spacing: 4) {
+            // Header Row — Matches Android ChatMessageV2.kt:2480-2610
             if isUser {
-                HStack(spacing: 7) {
+                HStack(spacing: 8) {
                     Text(formattedTimestamp(message.createdAt))
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(palette.onSurfaceVariant)
+                        .foregroundStyle(headerTimeColor)
                     Text(truncatedSpeakerName(personaName))
                         .font(.system(size: 13.5, weight: .bold))
-                        .foregroundStyle(palette.onSurface)
+                        .foregroundStyle(headerNameColor)
                     if display.showUserAvatarInHeader {
                         Button { onTapAvatar(personaAvatar) } label: {
-                            DomChatAvatarView(source: personaAvatar, fallbackName: personaName, size: 32, tint: palette.primary)
+                            DomChatAvatarView(source: personaAvatar, fallbackName: personaName, size: 36, tint: palette.primary)
+                                .overlay(Circle().strokeBorder(subtleBorder, lineWidth: 0.5))
                         }
                         .buttonStyle(.plain)
                     }
                 }
                 .padding(.bottom, 1)
+            } else if hasReasoningPill {
+                // WITH ACTIVITIES: [Name Timestamp] above [36pt Avatar] [Compact ActivityPill]
+                if display.showModelName {
+                    HStack(spacing: 8) {
+                        Text(truncatedSpeakerName(assistantName))
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(headerNameColor)
+                            .lineLimit(1)
+                        Text(formattedTimestamp(message.createdAt))
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(headerTimeColor)
+                    }
+                }
+
+                if let reasoning = message.reasoningText {
+                    HStack(alignment: .top, spacing: 6) {
+                        Button { onTapAvatar(assistantAvatar) } label: {
+                            DomChatAvatarView(source: assistantAvatar, fallbackName: assistantName, size: 36, tint: palette.primary)
+                                .overlay(Circle().strokeBorder(subtleBorder, lineWidth: 0.5))
+                        }
+                        .buttonStyle(.plain)
+
+                        // Compact morphing ActivityPill matching Android ActivityPill.kt (36pt tall, 20pt radius)
+                        Button {
+                            withAnimation(.spring(response: 0.36, dampingFraction: 0.74)) {
+                                showReasoning.toggle()
+                            }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 0) {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "lightbulb")
+                                        .font(.system(size: 15, weight: .medium))
+                                        .foregroundStyle(palette.onSurface.opacity(0.85))
+                                    HStack(spacing: 3.5) {
+                                        Text(isStreamingLast ? "Reasoning" : "Reasoned")
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundStyle(palette.onSurface)
+                                        if !showReasoning && !isStreamingLast, let dur = thinkingDurationLabel {
+                                            Text(dur)
+                                                .font(.system(size: 12, weight: .medium).monospacedDigit())
+                                                .foregroundStyle(palette.onSurface)
+                                        }
+                                    }
+                                    if showReasoning, let dur = thinkingDurationLabel, !isStreamingLast {
+                                        Spacer(minLength: 12)
+                                        Text(dur.replacingOccurrences(of: "for ", with: ""))
+                                            .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                                            .foregroundStyle(palette.onSurfaceVariant)
+                                    }
+                                }
+                                .padding(.horizontal, 14)
+                                .frame(height: 36)
+
+                                if showReasoning {
+                                    ScrollView {
+                                        RoleplayRichTextView(
+                                            text: reasoning,
+                                            display: display,
+                                            palette: palette,
+                                            isUser: false,
+                                            isStreaming: isStreamingLast
+                                        )
+                                        .font(.caption)
+                                        .opacity(0.88)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.horizontal, 14)
+                                        .padding(.bottom, isStreamingLast ? 18 : 14)
+                                    }
+                                    .frame(maxHeight: isStreamingLast ? 120 : 280)
+                                    .domChatFadeEdges(topHeight: isStreamingLast ? 14 : 24, bottomHeight: isStreamingLast ? 18 : 28)
+                                    .transition(.opacity.combined(with: .move(edge: .top)))
+                                }
+                            }
+                            .frame(maxWidth: showReasoning ? .infinity : nil, alignment: .leading)
+                            .adaptiveGlassSurface(
+                                in: RoundedRectangle(cornerRadius: 20, style: .continuous),
+                                kind: .chatBubble,
+                                display: display,
+                                interactive: true
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .onChange(of: isStreamingLast) { _, streaming in
+                            if !streaming && display.autoCloseThinking && showReasoning {
+                                withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) { showReasoning = false }
+                            }
+                        }
+                    }
+                    .padding(.bottom, 2)
+                }
             } else if display.showModelName {
-                HStack(spacing: 7) {
+                // WITHOUT ACTIVITIES: [36pt Avatar] [Name Timestamp] (no model badge chip)
+                HStack(spacing: 8) {
                     Button { onTapAvatar(assistantAvatar) } label: {
-                        DomChatAvatarView(source: assistantAvatar, fallbackName: assistantName, size: 32, tint: palette.primary)
+                        DomChatAvatarView(source: assistantAvatar, fallbackName: assistantName, size: 36, tint: palette.primary)
+                            .overlay(Circle().strokeBorder(subtleBorder, lineWidth: 0.5))
                     }
                     .buttonStyle(.plain)
                     Text(truncatedSpeakerName(assistantName))
-                        .font(.system(size: 13.5, weight: .bold))
-                        .foregroundStyle(palette.onSurface)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(headerNameColor)
+                        .lineLimit(1)
                     Text(formattedTimestamp(message.createdAt))
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(palette.onSurfaceVariant)
-                    if let modelName = message.modelDisplayName {
-                        Text(modelName)
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(palette.onSurfaceVariant)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(palette.surfaceContainerHigh, in: Capsule())
-                            .lineLimit(1)
-                    }
+                        .foregroundStyle(headerTimeColor)
                 }
-                .padding(.bottom, 1)
-            }
-
-            // Thinking Badge (`"Thought for X.Xs"` matching Android, collapsed by default, Markdown body)
-            if let reasoning = message.reasoningText, display.reasoningPreviewEnabled {
-                Button {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
-                        showReasoning.toggle()
-                    }
-                } label: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 6) {
-                            Image(systemName: isStreamingLast ? "sparkles" : "brain")
-                                .font(.caption)
-                                .foregroundStyle(palette.primary)
-                            Text(thinkingTitle)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(palette.onSurface.opacity(0.92))
-                            Spacer(minLength: 8)
-                            Image(systemName: "chevron.down")
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(palette.onSurfaceVariant)
-                                .rotationEffect(.degrees(showReasoning ? 180 : 0))
-                        }
-                        if showReasoning {
-                            RoleplayRichTextView(
-                                text: reasoning,
-                                display: display,
-                                palette: palette,
-                                isUser: false,
-                                isStreaming: isStreamingLast
-                            )
-                            .scaleEffect(0.90, anchor: .topLeading)
-                            .opacity(0.84)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(
-                        dark ? Color.black.opacity(0.82) : palette.surfaceContainerHigh.opacity(0.85),
-                        in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(subtleBorder, lineWidth: 0.5)
-                    )
-                }
-                .buttonStyle(.plain)
-                .onChange(of: isStreamingLast) { _, streaming in
-                    if !streaming && display.autoCloseThinking && showReasoning {
-                        withAnimation(.easeOut(duration: 0.2)) { showReasoning = false }
-                    }
-                }
+                .padding(.bottom, 2)
             }
 
             // Attachments
@@ -1402,7 +1429,7 @@ private struct MessageNodeBubbleView: View {
             if !renderedText.isEmpty {
                 let useBubble = (isUser || display.showAssistantBubbles) && display.chatMessageStyle != .transparentBottomBlur
                 let isMessengerUser = isUser && display.chatMessageStyle == .messenger
-                let cornerR: CGFloat = display.chatMessageStyle == .messenger ? 16 : DomChatTokens.bubbleRadius
+                let cornerR: CGFloat = display.chatMessageStyle == .messenger ? 14 : 20
                 let bubbleShape = RoundedRectangle(cornerRadius: cornerR, style: .continuous)
 
                 Group {
@@ -1426,8 +1453,8 @@ private struct MessageNodeBubbleView: View {
                         )
                     }
                 }
-                .padding(.horizontal, useBubble ? 14 : 4)
-                .padding(.vertical, useBubble ? 10 : 6)
+                .padding(.horizontal, useBubble ? 16 : 4)
+                .padding(.vertical, useBubble ? 12 : 6)
                 .background {
                     if useBubble {
                         if isMessengerUser {
