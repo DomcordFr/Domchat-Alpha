@@ -49,7 +49,7 @@ public struct DisplaySettingsView: View {
                             Spacer()
                             Text("Seraphina").font(.caption.weight(.bold))
                             Spacer()
-                            Circle().stroke(Color.white.opacity(0.6), lineWidth: 2).frame(width: 12, height: 12)
+                            Image(systemName: "plus").font(.caption.weight(.semibold))
                         }
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14)

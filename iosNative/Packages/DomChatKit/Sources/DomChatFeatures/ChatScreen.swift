@@ -1084,7 +1084,12 @@ public struct ChatScreen: View {
                             : (frac >= 0.82 ? Color(rgbHex: 0xFFC857) : effectivePalette.primary)
                         ZStack {
                             Circle()
-                                .strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.8)
+                                .strokeBorder(
+                                    effectivePalette.isDark
+                                        ? AnyShapeStyle(DomChatTokens.specularBorderSubtle)
+                                        : AnyShapeStyle(DomChatTokens.lightSpecularBorder),
+                                    lineWidth: effectivePalette.isDark ? 0.8 : 1.0
+                                )
                                 .frame(width: 16, height: 16)
                             if frac > 0.02 {
                                 Circle()

@@ -288,11 +288,54 @@ public struct SideDrawerView: View {
                                         onClose()
                                     }
                                 } label: {
-                                    ZStack(alignment: .trailing) {
-                                        // Right-edge 35% faded character portrait
+                                    HStack(spacing: 8) {
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            HStack(spacing: 6) {
+                                                if conv.isPinned {
+                                                    Image(systemName: "pin.fill")
+                                                        .font(.system(size: 10))
+                                                        .foregroundStyle(Color(rgbHex: 0xFFD60A))
+                                                }
+                                                if conv.isFork {
+                                                    Image(systemName: "tuningfork")
+                                                        .font(.system(size: 10))
+                                                        .foregroundStyle(palette.onSurfaceVariant)
+                                                }
+                                                Text(truncatedTitle(conv.title))
+                                                    .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                                                    .foregroundStyle(palette.onSurface)
+                                                    .lineLimit(1)
+                                            }
+                                            HStack(spacing: 5) {
+                                                if let owner {
+                                                    Text(owner.effectiveDisplayName)
+                                                        .font(.caption2.weight(.medium))
+                                                        .foregroundStyle(palette.onSurfaceVariant)
+                                                        .lineLimit(1)
+                                                    Text("·")
+                                                        .font(.caption2)
+                                                        .foregroundStyle(palette.onSurfaceVariant.opacity(0.6))
+                                                }
+                                                Text(conv.updatedAt.formatted(date: .abbreviated, time: .shortened))
+                                                    .font(.caption2)
+                                                    .foregroundStyle(palette.onSurfaceVariant.opacity(0.8))
+                                                    .lineLimit(1)
+                                            }
+                                        }
+                                        Spacer(minLength: 16)
+                                    }
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 12)
+                                    .frame(minHeight: 64)
+                                    .background(alignment: .trailing) {
                                         if let owner {
-                                            drawerPortraitBackground(owner.avatar)
-                                                .frame(width: 96, height: 64)
+                                            Color.clear
+                                                .frame(width: 88, height: 64)
+                                                .overlay {
+                                                    drawerPortraitBackground(owner.avatar)
+                                                        .frame(width: 88, height: 64)
+                                                }
+                                                .clipped()
                                                 .mask(
                                                     LinearGradient(
                                                         colors: [.clear, .black.opacity(0.35)],
@@ -300,49 +343,9 @@ public struct SideDrawerView: View {
                                                         endPoint: .trailing
                                                     )
                                                 )
-                                                .clipped()
+                                                .allowsHitTesting(false)
                                         }
-
-                                        HStack(spacing: 8) {
-                                            VStack(alignment: .leading, spacing: 3) {
-                                                HStack(spacing: 6) {
-                                                    if conv.isPinned {
-                                                        Image(systemName: "pin.fill")
-                                                            .font(.system(size: 10))
-                                                            .foregroundStyle(Color(rgbHex: 0xFFD60A))
-                                                    }
-                                                    if conv.isFork {
-                                                        Image(systemName: "tuningfork")
-                                                            .font(.system(size: 10))
-                                                            .foregroundStyle(palette.onSurfaceVariant)
-                                                    }
-                                                    Text(truncatedTitle(conv.title))
-                                                        .font(.subheadline.weight(isSelected ? .semibold : .medium))
-                                                        .foregroundStyle(palette.onSurface)
-                                                        .lineLimit(1)
-                                                }
-                                                HStack(spacing: 5) {
-                                                    if let owner {
-                                                        Text(owner.effectiveDisplayName)
-                                                            .font(.caption2.weight(.medium))
-                                                            .foregroundStyle(palette.onSurfaceVariant)
-                                                            .lineLimit(1)
-                                                        Text("·")
-                                                            .font(.caption2)
-                                                            .foregroundStyle(palette.onSurfaceVariant.opacity(0.6))
-                                                    }
-                                                    Text(conv.updatedAt.formatted(date: .abbreviated, time: .shortened))
-                                                        .font(.caption2)
-                                                        .foregroundStyle(palette.onSurfaceVariant.opacity(0.8))
-                                                        .lineLimit(1)
-                                                }
-                                            }
-                                            Spacer(minLength: 16)
-                                        }
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 12)
                                     }
-                                    .frame(minHeight: 64)
                                     .background(
                                         RoundedRectangle(cornerRadius: 14, style: .continuous)
                                             .fill(isSelected ? (dark ? Color.black : palette.surface) : Color.clear)

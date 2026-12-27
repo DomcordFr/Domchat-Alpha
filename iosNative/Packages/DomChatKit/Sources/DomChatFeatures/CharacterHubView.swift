@@ -313,115 +313,116 @@ public struct CharacterHubView: View {
     private func janitorPortraitCard(_ char: HubCharacter) -> some View {
         let cardBg = colorScheme == .dark ? Color.black : Color(rgbHex: 0xF2F2F7)
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        return ZStack(alignment: .bottomLeading) {
-            cardBg
-
-            if let avatarURL = char.avatarURL, !avatarURL.isEmpty {
-                GeometryReader { geo in
-                    DomChatLocalImageView(pathOrURL: avatarURL, maxPixelDimension: 520, contentMode: .fill)
-                        .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
-                        .clipped()
+        return cardBg
+            .aspectRatio(0.68, contentMode: .fit)
+            .overlay {
+                if let avatarURL = char.avatarURL, !avatarURL.isEmpty {
+                    GeometryReader { geo in
+                        DomChatLocalImageView(pathOrURL: avatarURL, maxPixelDimension: 520, contentMode: .fill)
+                            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                            .clipped()
+                    }
                 }
             }
+            .overlay {
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0.45),
+                        .init(color: .black.opacity(0.62), location: 0.72),
+                        .init(color: .black.opacity(0.95), location: 1.0),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .allowsHitTesting(false)
+            }
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(char.name)
+                        .font(.system(size: 13.5, weight: .bold))
+                        .lineSpacing(3)
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .truncationMode(.tail)
 
-            LinearGradient(
-                stops: [
-                    .init(color: .clear, location: 0.45),
-                    .init(color: .black.opacity(0.62), location: 0.72),
-                    .init(color: .black.opacity(0.95), location: 1.0),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .allowsHitTesting(false)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(char.name)
-                    .font(.system(size: 13.5, weight: .bold))
-                    .lineSpacing(3)
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
-                    .truncationMode(.tail)
-
-                HStack(spacing: 8) {
-                    if char.chatCount > 0 || char.messageCount > 0 {
-                        if char.chatCount > 0 {
-                            HStack(spacing: 3) {
-                                Image(systemName: "bubble.left")
-                                    .font(.system(size: 10, weight: .medium))
-                                Text(compactStat(char.chatCount))
-                                    .font(.system(size: 10, weight: .medium).monospacedDigit())
+                    HStack(spacing: 8) {
+                        if char.chatCount > 0 || char.messageCount > 0 {
+                            if char.chatCount > 0 {
+                                HStack(spacing: 3) {
+                                    Image(systemName: "bubble.left")
+                                        .font(.system(size: 10, weight: .medium))
+                                    Text(compactStat(char.chatCount))
+                                        .font(.system(size: 10, weight: .medium).monospacedDigit())
+                                }
+                                .foregroundStyle(.white.opacity(0.82))
                             }
-                            .foregroundStyle(.white.opacity(0.82))
-                        }
-                        if char.messageCount > 0 {
-                            HStack(spacing: 3) {
-                                Image(systemName: "bubble.left.and.bubble.right")
-                                    .font(.system(size: 10, weight: .medium))
-                                Text(compactStat(char.messageCount))
-                                    .font(.system(size: 10, weight: .medium).monospacedDigit())
+                            if char.messageCount > 0 {
+                                HStack(spacing: 3) {
+                                    Image(systemName: "bubble.left.and.bubble.right")
+                                        .font(.system(size: 10, weight: .medium))
+                                    Text(compactStat(char.messageCount))
+                                        .font(.system(size: 10, weight: .medium).monospacedDigit())
+                                }
+                                .foregroundStyle(.white.opacity(0.82))
                             }
-                            .foregroundStyle(.white.opacity(0.82))
-                        }
-                    } else {
-                        HStack(spacing: 3) {
-                            Text(char.creator.isEmpty ? "@community" : "@\(char.creator)")
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.78))
-                                .lineLimit(1)
-                            if char.creatorVerified {
-                                Image(systemName: "checkmark.seal.fill")
-                                    .font(.system(size: 9.5))
-                                    .foregroundStyle(Color(rgbHex: 0x60A5FA))
+                        } else {
+                            HStack(spacing: 3) {
+                                Text(char.creator.isEmpty ? "@community" : "@\(char.creator)")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.78))
+                                    .lineLimit(1)
+                                if char.creatorVerified {
+                                    Image(systemName: "checkmark.seal.fill")
+                                        .font(.system(size: 9.5))
+                                        .foregroundStyle(Color(rgbHex: 0x60A5FA))
+                                }
                             }
                         }
                     }
-                }
 
-                if !char.tags.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 4) {
-                            ForEach(char.tags, id: \.self) { t in
-                                Text(t.replacingOccurrences(of: "_", with: " "))
-                                    .font(.system(size: 9, weight: .medium))
-                                    .foregroundStyle(.white.opacity(0.92))
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(Color.black, in: Capsule())
-                                    .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                    if !char.tags.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 4) {
+                                ForEach(char.tags, id: \.self) { t in
+                                    Text(t.replacingOccurrences(of: "_", with: " "))
+                                        .font(.system(size: 9, weight: .medium))
+                                        .foregroundStyle(.white.opacity(0.92))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color.black, in: Capsule())
+                                        .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                                }
                             }
                         }
+                        .frame(height: 18)
+                        .domChatHorizontalFadeEdges(width: 24)
+                        .allowsHitTesting(false)
                     }
-                    .frame(height: 18)
-                    .domChatHorizontalFadeEdges(width: 24)
-                    .allowsHitTesting(false)
+                }
+                .padding(10)
+            }
+            .overlay(alignment: .topTrailing) {
+                if char.isNsfw {
+                    Text("NSFW")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2.5)
+                        .background(Color(rgbHex: 0xE53935), in: Capsule())
+                        .padding(8)
+                } else {
+                    Text("Limited")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(Color(rgbHex: 0x6EE7B7))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2.5)
+                        .background(Color(rgbHex: 0x0E2C23).opacity(0.92), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color(rgbHex: 0x2DD4BF), lineWidth: 0.6))
+                        .padding(8)
                 }
             }
-            .padding(10)
-        }
-        .aspectRatio(0.68, contentMode: .fit)
-        .overlay(alignment: .topTrailing) {
-            if char.isNsfw {
-                Text("NSFW")
-                    .font(.system(size: 8.5, weight: .bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2.5)
-                    .background(Color(rgbHex: 0xE53935), in: Capsule())
-                    .padding(8)
-            } else {
-                Text("Limited")
-                    .font(.system(size: 8.5, weight: .bold))
-                    .foregroundStyle(Color(rgbHex: 0x6EE7B7))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2.5)
-                    .background(Color(rgbHex: 0x0E2C23).opacity(0.92), in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color(rgbHex: 0x2DD4BF), lineWidth: 0.6))
-                    .padding(8)
-            }
-        }
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.6))
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.6))
     }
 
     // MARK: - Creators & Following Tabs
@@ -1085,71 +1086,72 @@ public struct LocalCharacterHubView: View {
 
     private func portraitCard(_ assistant: AssistantProfile) -> some View {
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        return ZStack(alignment: .bottomLeading) {
-            Color.black
-
-            GeometryReader { geo in
-                Group {
-                    switch assistant.avatar {
-                    case .asset(let name):
-                        Image(name, bundle: .main)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
-                    case .file(let path):
-                        DomChatLocalImageView(pathOrURL: path, maxPixelDimension: 520, contentMode: .fill)
-                            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
-                    default:
-                        Text(String(assistant.effectiveDisplayName.prefix(1)).uppercased())
-                            .font(.system(size: 46, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.28))
-                            .frame(width: geo.size.width, height: geo.size.height)
-                    }
-                }
-                .clipped()
-            }
-
-            LinearGradient(
-                stops: [
-                    .init(color: .clear, location: 0.45),
-                    .init(color: .black.opacity(0.70), location: 0.72),
-                    .init(color: .black.opacity(0.95), location: 1.0),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .allowsHitTesting(false)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text(assistant.effectiveDisplayName)
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
-                    .truncationMode(.tail)
-                if !assistant.tags.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 5) {
-                            ForEach(assistant.tags, id: \.self) { t in
-                                Text(t.replacingOccurrences(of: "_", with: " "))
-                                    .font(.system(size: 10, weight: .medium))
-                                    .foregroundStyle(.white.opacity(0.92))
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 3)
-                                    .background(Color.black, in: Capsule())
-                                    .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
-                            }
+        return Color.black
+            .aspectRatio(0.68, contentMode: .fit)
+            .overlay {
+                GeometryReader { geo in
+                    Group {
+                        switch assistant.avatar {
+                        case .asset(let name):
+                            Image(name, bundle: .main)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                        case .file(let path):
+                            DomChatLocalImageView(pathOrURL: path, maxPixelDimension: 520, contentMode: .fill)
+                                .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                        default:
+                            Text(String(assistant.effectiveDisplayName.prefix(1)).uppercased())
+                                .font(.system(size: 46, weight: .bold))
+                                .foregroundStyle(.white.opacity(0.28))
+                                .frame(width: geo.size.width, height: geo.size.height)
                         }
                     }
-                    .frame(height: 22)
-                    .domChatHorizontalFadeEdges(width: 24)
-                    .allowsHitTesting(false)
+                    .clipped()
                 }
             }
-            .padding(12)
-        }
-        .aspectRatio(0.68, contentMode: .fit)
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.6))
+            .overlay {
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0.45),
+                        .init(color: .black.opacity(0.70), location: 0.72),
+                        .init(color: .black.opacity(0.95), location: 1.0),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .allowsHitTesting(false)
+            }
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(assistant.effectiveDisplayName)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .truncationMode(.tail)
+                    if !assistant.tags.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 5) {
+                                ForEach(assistant.tags, id: \.self) { t in
+                                    Text(t.replacingOccurrences(of: "_", with: " "))
+                                        .font(.system(size: 10, weight: .medium))
+                                        .foregroundStyle(.white.opacity(0.92))
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(Color.black, in: Capsule())
+                                        .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                                }
+                            }
+                        }
+                        .frame(height: 22)
+                        .domChatHorizontalFadeEdges(width: 24)
+                        .allowsHitTesting(false)
+                    }
+                }
+                .padding(12)
+            }
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.6))
     }
 
     private func listRow(_ assistant: AssistantProfile) -> some View {

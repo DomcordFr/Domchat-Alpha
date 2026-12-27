@@ -64,9 +64,10 @@ public struct StatsDashboardView: View {
                                         .id(wIdx)
                                     }
                                 }
-                                .padding(.horizontal, 2)
+                                .padding(.horizontal, 4)
                                 .padding(.vertical, 2)
                             }
+                            .defaultScrollAnchor(.trailing)
                             .onAppear {
                                 if let last = weeks.indices.last {
                                     proxy.scrollTo(last, anchor: .trailing)
@@ -78,6 +79,8 @@ public struct StatsDashboardView: View {
                                 }
                             }
                         }
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .domChatHorizontalFadeEdges(width: 18)
 
                         HStack {
                             Text("Less").font(.caption2).foregroundStyle(palette.onSurfaceVariant)
