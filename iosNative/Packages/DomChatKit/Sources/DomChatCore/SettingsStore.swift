@@ -314,7 +314,7 @@ public final class SettingsStore: SettingsStoring {
         }
     }
 
-    public static func defaultSettingsURL() -> URL {
+    public nonisolated static func defaultSettingsURL() -> URL {
         let support = (try? FileManager.default.url(
             for: .applicationSupportDirectory,
             in: .userDomainMask,
@@ -378,7 +378,7 @@ public final class SettingsStore: SettingsStoring {
     }
 
     /// Resolves either a stored relative asset path (`avatars/<id>.png`) or legacy absolute path.
-    public static func resolveAssetURL(_ storedPath: String, baseDirectory: URL? = nil) -> URL {
+    public nonisolated static func resolveAssetURL(_ storedPath: String, baseDirectory: URL? = nil) -> URL {
         let trimmed = storedPath.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.hasPrefix("/") {
             if FileManager.default.fileExists(atPath: trimmed) {

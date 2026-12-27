@@ -650,27 +650,45 @@ public final class AndroidBackupImporter: BackupImporting {
                         }
                         return ""
                     }()
+                    let aName: String = (a["name"] as? String) ?? "Character"
+                    let aDisplayName: String? = (a["displayName"] as? String) ?? (a["display_name"] as? String)
+                    let aChatName: String? = (a["chatName"] as? String) ?? (a["chat_name"] as? String)
+                    let aSystemPrompt: String = (a["systemPrompt"] as? String) ?? ""
+                    let aAltGreetings: [String] = (a["alternateGreetings"] as? [String]) ?? []
+                    let aScenario: String? = a["scenario"] as? String
+                    let aPersonality: String? = a["personality"] as? String
+                    let aExampleDialogue: String? = a["exampleDialogue"] as? String
+                    let aCreatorNotes: String? = a["creatorNotes"] as? String
+                    let aCreator: String? = a["creator"] as? String
+                    let aTags: [String] = (a["tags"] as? [String]) ?? []
+                    let aTemp: Double? = (a["temperature"] as? NSNumber)?.doubleValue
+                    let aTopP: Double? = (a["topP"] as? NSNumber)?.doubleValue
+                    let aMaxTokens: Int? = (a["maxTokens"] as? NSNumber)?.intValue
+                    let aEnableMemory: Bool = (a["enableMemory"] as? Bool) ?? false
+                    let aEnableSpontaneous: Bool = (a["enableSpontaneousMessages"] as? Bool) ?? (a["enableSpontaneous"] as? Bool) ?? false
+                    let aCycleGreetings: Bool = (a["cycleGreetingsOnNewChat"] as? Bool) ?? false
+
                     let profile = AssistantProfile(
                         id: id,
-                        name: (a["name"] as? String) ?? "Character",
-                        displayName: a["displayName"] as? String ?? a["display_name"] as? String,
-                        chatName: a["chatName"] as? String ?? a["chat_name"] as? String,
-                        systemPrompt: (a["systemPrompt"] as? String) ?? "",
+                        name: aName,
+                        displayName: aDisplayName,
+                        chatName: aChatName,
+                        systemPrompt: aSystemPrompt,
                         firstMessage: presetFallback,
-                        alternateGreetings: (a["alternateGreetings"] as? [String]) ?? [],
-                        scenario: a["scenario"] as? String,
-                        personality: a["personality"] as? String,
-                        exampleDialogue: a["exampleDialogue"] as? String,
-                        creatorNotes: a["creatorNotes"] as? String,
-                        creator: a["creator"] as? String,
-                        tags: (a["tags"] as? [String]) ?? [],
-                        temperature: (a["temperature"] as? NSNumber)?.doubleValue,
-                        topP: (a["topP"] as? NSNumber)?.doubleValue,
-                        maxTokens: (a["maxTokens"] as? NSNumber)?.intValue,
+                        alternateGreetings: aAltGreetings,
+                        scenario: aScenario,
+                        personality: aPersonality,
+                        exampleDialogue: aExampleDialogue,
+                        creatorNotes: aCreatorNotes,
+                        creator: aCreator,
+                        tags: aTags,
+                        temperature: aTemp,
+                        topP: aTopP,
+                        maxTokens: aMaxTokens,
                         enabledLorebookIds: lbIds,
-                        enableMemory: (a["enableMemory"] as? Bool) ?? false,
-                        enableSpontaneousMessages: (a["enableSpontaneousMessages"] as? Bool) ?? (a["enableSpontaneous"] as? Bool) ?? false,
-                        cycleGreetingsOnNewChat: (a["cycleGreetingsOnNewChat"] as? Bool) ?? false
+                        enableMemory: aEnableMemory,
+                        enableSpontaneousMessages: aEnableSpontaneous,
+                        cycleGreetingsOnNewChat: aCycleGreetings
                     )
                     settingsStore.assistants.append(profile)
                     importedAssistants += 1
