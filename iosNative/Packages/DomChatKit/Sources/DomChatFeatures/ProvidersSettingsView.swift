@@ -524,12 +524,12 @@ public struct CustomProviderSheet: View {
             ScrollView {
                 VStack(spacing: 14) {
                     DomChatSettingsGroup(title: "Protocol") {
-                        Picker("Protocol", selection: $kind) {
-                            ForEach(ProviderKind.allCases) { k in
-                                Text(k.displayName).tag(k)
-                            }
-                        }
-                        .pickerStyle(.segmented)
+                        DomChatSegmentedTabs(
+                            tabs: ProviderKind.allCases,
+                            selection: $kind,
+                            height: 38,
+                            label: { $0.displayName }
+                        )
                         .padding(12)
                     }
 
@@ -842,7 +842,7 @@ private struct ProviderDetailSheet: View {
                     DomChatSettingItem(
                         title: "Provider Enabled",
                         subtitle: "Include this provider in chat & model pickers",
-                        showDivider: true
+                        showDivider: false
                     ) {
                         DomChatGlassSwitch(isOn: $provider.enabled, accent: Color(rgbHex: 0x34C759))
                     }
@@ -850,7 +850,7 @@ private struct ProviderDetailSheet: View {
                     DomChatSettingItem(
                         title: "Provider Icon",
                         subtitle: provider.iconSlug ?? "Tap to pick LobeHub monochrome icon",
-                        showDivider: true,
+                        showDivider: false,
                         action: { showLobeHubPicker = true }
                     ) {
                         ProviderIconBadge(provider: provider, size: 28)
@@ -860,12 +860,12 @@ private struct ProviderDetailSheet: View {
                         Text("Protocol")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.white.opacity(0.65))
-                        Picker("Protocol", selection: $provider.kind) {
-                            ForEach(ProviderKind.allCases) { k in
-                                Text(k.displayName).tag(k)
-                            }
-                        }
-                        .pickerStyle(.segmented)
+                        DomChatSegmentedTabs(
+                            tabs: ProviderKind.allCases,
+                            selection: $provider.kind,
+                            height: 36,
+                            label: { $0.displayName }
+                        )
 
                         configTextField("Name", text: $provider.name)
                         configTextField("Base URL", text: $provider.baseURL)
@@ -1171,12 +1171,18 @@ private struct ApiKeyPoolBottomSheet: View {
             ScrollView {
                 VStack(spacing: 14) {
                     DomChatSettingsGroup(title: "Rotation Strategy") {
-                        Picker("Rotation", selection: $provider.keyRotationStrategy) {
-                            ForEach(ApiKeyRotationStrategy.allCases) { strat in
-                                Text(strat.displayName).tag(strat)
+                        DomChatSegmentedTabs(
+                            tabs: ApiKeyRotationStrategy.allCases,
+                            selection: $provider.keyRotationStrategy,
+                            height: 38,
+                            label: { strat in
+                                switch strat {
+                                case .sticky: "Sticky"
+                                case .priority: "Priority"
+                                case .roundRobin: "Round-robin"
+                                }
                             }
-                        }
-                        .pickerStyle(.segmented)
+                        )
                         .padding(12)
                     }
 
@@ -1484,6 +1490,23 @@ private enum EditModelTab: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+private enum ReasoningEffortTab: String, CaseIterable, Identifiable {
+    case defaultEffort = "default"
+    case low = "low"
+    case medium = "medium"
+    case high = "high"
+
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .defaultEffort: "Default"
+        case .low: "Low"
+        case .medium: "Medium"
+        case .high: "High"
+        }
+    }
+}
+
 private struct EditModelSheet: View {
     @Binding var model: AIModel
     let provider: AIProviderConfig
@@ -1509,25 +1532,25 @@ private struct EditModelSheet: View {
                             VStack(alignment: .leading, spacing: 12) {
                                 field("Model ID", text: $model.modelId)
                                 field("Display Name", text: $model.displayName)
-                                Picker("Model Type", selection: $model.type) {
-                                    ForEach(ModelType.allCases) { t in
-                                        Text(t.displayName).tag(t)
-                                    }
-                                }
-                                .pickerStyle(.segmented)
+                                DomChatSegmentedTabs(
+                                    tabs: ModelType.allCases,
+                                    selection: $model.type,
+                                    height: 36,
+                                    label: { $0.displayName }
+                                )
                             }
                             .padding(14)
 
-                            DomChatSettingItem(title: "Supports Vision", subtitle: "Accept image inputs", showDivider: true) {
+                            DomChatSettingItem(title: "Supports Vision", subtitle: "Accept image inputs", showDivider: false) {
                                 DomChatGlassSwitch(isOn: $model.supportsVision)
                             }
-                            DomChatSettingItem(title: "Supports Tools", subtitle: "Function / tool calling", showDivider: true) {
+                            DomChatSettingItem(title: "Supports Tools", subtitle: "Function / tool calling", showDivider: false) {
                                 DomChatGlassSwitch(isOn: $model.supportsTools)
                             }
-                            DomChatSettingItem(title: "Supports Reasoning", subtitle: "Thinking tokens / reasoning effort", showDivider: true) {
+                            DomChatSettingItem(title: "Supports Reasoning", subtitle: "Thinking tokens / reasoning effort", showDivider: false) {
                                 DomChatGlassSwitch(isOn: $model.supportsReasoning)
                             }
-                            DomChatSettingItem(title: "Backend Helper Model", subtitle: "Optimize for background tasks", showDivider: true) {
+                            DomChatSettingItem(title: "Backend Helper Model", subtitle: "Optimize for background tasks", showDivider: false) {
                                 DomChatGlassSwitch(isOn: $model.isBackendModel)
                             }
                             VStack(alignment: .leading, spacing: 8) {
@@ -1551,10 +1574,16 @@ private struct EditModelSheet: View {
                                         let active = model.contextWindowTokens == tokens
                                         Button(label) { model.contextWindowTokens = tokens }
                                             .font(.caption2.weight(.bold))
-                                            .foregroundStyle(active ? .black : .white.opacity(0.85))
+                                            .foregroundStyle(.white.opacity(active ? 1.0 : 0.72))
                                             .padding(.horizontal, 10)
                                             .padding(.vertical, 5)
-                                            .background(active ? Color.white : Color.white.opacity(0.08), in: Capsule())
+                                            .background(Color.black, in: Capsule())
+                                            .overlay(
+                                                Capsule().strokeBorder(
+                                                    active ? AnyShapeStyle(Color.white.opacity(0.75)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle),
+                                                    lineWidth: active ? 0.9 : 0.5
+                                                )
+                                            )
                                             .buttonStyle(.plain)
                                     }
                                     Spacer()
@@ -1567,30 +1596,30 @@ private struct EditModelSheet: View {
                             Task { await probeCapabilities() }
                         } label: {
                             HStack(spacing: 8) {
-                                if isProbing { ProgressView().tint(.black) }
+                                if isProbing { ProgressView().tint(.white) }
                                 else { Image(systemName: "waveform.path.ecg") }
                                 Text(isProbing ? "Probing Capabilities..." : "Probe Live Capabilities")
                                     .font(.system(size: 14.5, weight: .semibold))
                             }
-                            .foregroundStyle(.black)
+                            .foregroundStyle(.white)
                             .frame(maxWidth: .infinity).frame(height: 46)
-                            .background(Color.white, in: Capsule())
+                            .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.7))
                         }
                         .buttonStyle(.plain)
                         .disabled(isProbing)
                     } else {
                         DomChatSettingsGroup(title: "Reasoning Effort") {
                             VStack(alignment: .leading, spacing: 8) {
-                                Picker("Effort", selection: Binding(
-                                    get: { model.reasoningEffort ?? "default" },
-                                    set: { model.reasoningEffort = ($0 == "default" ? nil : $0) }
-                                )) {
-                                    Text("Default").tag("default")
-                                    Text("Low").tag("low")
-                                    Text("Medium").tag("medium")
-                                    Text("High").tag("high")
-                                }
-                                .pickerStyle(.segmented)
+                                DomChatSegmentedTabs(
+                                    tabs: [ReasoningEffortTab.defaultEffort, .low, .medium, .high],
+                                    selection: Binding(
+                                        get: { ReasoningEffortTab(rawValue: model.reasoningEffort ?? "default") ?? .defaultEffort },
+                                        set: { model.reasoningEffort = ($0 == .defaultEffort ? nil : $0.rawValue) }
+                                    ),
+                                    height: 36,
+                                    label: { $0.label }
+                                )
                             }
                             .padding(14)
                         }

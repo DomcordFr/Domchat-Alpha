@@ -290,7 +290,7 @@ public struct ContextBudgetSettingsView: View {
                 }
 
                 DomChatSettingsGroup(title: "Compaction & Overflow") {
-                    DomChatSettingItem(title: "Auto-Prune Overflow History", showDivider: true) {
+                    DomChatSettingItem(title: "Auto-Prune Overflow History", showDivider: false) {
                         DomChatGlassSwitch(isOn: Binding(
                             get: { budget.autoPruneOverflow },
                             set: { v in settingsStore.updateDisplaySetting { $0.contextBudgetConfig.autoPruneOverflow = v } }
@@ -376,7 +376,7 @@ public struct RpOptimizationsSettingsView: View {
 
                 // Assistant Prefill + Continue / Impersonate Prompts
                 DomChatSettingsGroup(title: "Roleplay Prompts") {
-                    DomChatSettingItem(title: "Enable Assistant Prefill", showDivider: true) {
+                    DomChatSettingItem(title: "Enable Assistant Prefill", showDivider: false) {
                         DomChatGlassSwitch(isOn: Binding(
                             get: { display.rpPrefillEnabled },
                             set: { v in settingsStore.updateDisplaySetting { $0.rpPrefillEnabled = v } }

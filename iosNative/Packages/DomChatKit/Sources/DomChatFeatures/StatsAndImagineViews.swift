@@ -590,7 +590,7 @@ public struct MemorySettingsView: View {
     }
 }
 
-// MARK: - 4. Backup, Selective Export (No Workspaces/Skills) & Storage Breakdown (`BackupPage`, Spec §8.10)
+// MARK: - 4. Backup & Restore (`BackupPage`, Spec §8.10)
 
 public struct BackupImportView: View {
     private let backupImporter: any BackupImporting
@@ -605,15 +605,7 @@ public struct BackupImportView: View {
     @State private var report: BackupImportReport? = nil
     @State private var exportOptions = BackupExportOptions()
     @State private var exportedZipURL: URL? = nil
-    @State private var storage = StorageUsageBreakdown()
     @State private var errorMessage: String? = nil
-    @State private var resolutionIdx: Double = 4
-    @State private var autoDeleteIdx: Double = 0
-
-    private let resolutionValues: [Int?] = [nil, 512, 640, 768, 960, 1024, 1280, 1600, 1920, 2048, 2560, 3072, 4096]
-    private let resolutionLabels = ["Original", "512px", "640px", "768px", "960px", "1024px", "1280px", "1600px", "1920px", "2048px", "2560px", "3072px", "4096px"]
-    private let autoDeleteValues: [Int?] = [nil, 7, 30, 90, 180]
-    private let autoDeleteLabels = ["Off", "7 days", "30 days", "90 days", "180 days"]
 
     public init(backupImporter: any BackupImporting, settingsStore: (any SettingsStoring)? = nil, haptics: any HapticPerforming, hapticsEnabled: Bool) {
         self.backupImporter = backupImporter
@@ -623,7 +615,7 @@ public struct BackupImportView: View {
     }
 
     public var body: some View {
-        DomChatOneUIScaffold(title: "Backup & Storage") {
+        DomChatOneUIScaffold(title: "Backup and Restore") {
             VStack(spacing: 16) {
                 DomChatSettingsGroup(title: "Backup & Restore", cornerRadius: 16) {
                     DomChatSettingItem(
@@ -662,18 +654,190 @@ public struct BackupImportView: View {
                 }
 
                 if let report {
-                    DomChatSettingsGroup(title: "Last Import Summary") {
-                        DomChatSettingItem(title: "Characters & Personas", subtitle: "\(report.importedAssistants) characters · \(report.importedPersonas) personas")
-                        DomChatSettingItem(title: "Chats & Messages", subtitle: "\(report.importedConversations) chats · \(report.importedMessages) messages")
+                    DomChatSettingsGroup(title: "Last Import Summary", cornerRadius: 16) {
+                        DomChatSettingItem(title: "Characters & Personas", subtitle: "\(report.importedAssistants) characters · \(report.importedPersonas) personas", showDivider: false)
+                        DomChatSettingItem(title: "Chats & Messages", subtitle: "\(report.importedConversations) chats · \(report.importedMessages) messages", showDivider: false)
                         DomChatSettingItem(title: "Presets, Lorebooks & Keys", subtitle: "\(report.importedPresets) presets · \(report.importedLorebooks) books · \(report.importedApiKeys) keys", showDivider: false)
                     }
                 }
 
-                // Storage & Cache Section (`SettingChatStoragePage`)
-                DomChatSettingsGroup(title: "Storage & Maintenance") {
-                    DomChatSettingItem(title: "App Storage Used", subtitle: ByteCountFormatter.string(fromByteCount: storage.totalBytes, countStyle: .file))
-                    DomChatSettingItem(title: "Database / Avatars / Wallpapers", subtitle: "\(fmt(storage.databaseBytes)) db · \(fmt(storage.avatarsBytes)) avatars · \(fmt(storage.wallpapersBytes)) wallpapers")
-                    VStack(spacing: 10) {
+                if let errorMessage {
+                    DomChatSettingsGroup {
+                        DomChatSettingItem(icon: "exclamationmark.triangle.fill", iconColor: .red, title: errorMessage, showDivider: false)
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+        .sheet(isPresented: $showCustomExportSheet) {
+            VStack(spacing: 0) {
+                DomChatSheetHeader(title: "Export Content Selection", subtitle: "Select items to include in archive", onClose: { showCustomExportSheet = false })
+                ScrollView {
+                    VStack(spacing: 14) {
+                        DomChatSettingsGroup(cornerRadius: 16) {
+                            DomChatSettingItem(title: "Characters", showDivider: false) { DomChatGlassSwitch(isOn: $exportOptions.includeAssistants) }
+                            DomChatSettingItem(title: "Chats & Messages", showDivider: false) { DomChatGlassSwitch(isOn: $exportOptions.includeConversations) }
+                            DomChatSettingItem(title: "Presets & Providers", showDivider: false) { DomChatGlassSwitch(isOn: $exportOptions.includePresets) }
+                            DomChatSettingItem(title: "Lorebooks & World Info", showDivider: false) { DomChatGlassSwitch(isOn: $exportOptions.includeLorebooks) }
+                            DomChatSettingItem(title: "App Settings & Personas", showDivider: false) { DomChatGlassSwitch(isOn: $exportOptions.includeSettings) }
+                            DomChatSettingItem(title: "API Keys (Sensitive)", showDivider: false) { DomChatGlassSwitch(isOn: $exportOptions.includeApiKeys) }
+                        }
+                    }
+                    .padding(16)
+                }
+                Button {
+                    showCustomExportSheet = false
+                    Task { await runExport() }
+                } label: {
+                    Text("Export Selected")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity).frame(height: 46)
+                        .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.7))
+                }
+                .buttonStyle(.plain)
+                .padding(16)
+            }
+            .background(Color.black.ignoresSafeArea())
+            .presentationDetents([.fraction(0.68), .large])
+            .presentationDragIndicator(.hidden)
+        }
+        .fileImporter(
+            isPresented: $showPicker,
+            allowedContentTypes: [.zip, .archive, .data],
+            allowsMultipleSelection: false
+        ) { result in
+            Task {
+                errorMessage = nil
+                report = nil
+                isImporting = true
+                defer { isImporting = false }
+                do {
+                    guard let url = try result.get().first else { return }
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                    let data = try Data(contentsOf: url)
+                    report = try await backupImporter.importAndroidBackupZip(data: data)
+                    haptics.perform(.success, enabled: hapticsEnabled)
+                    DomChatToastCenter.shared.show("Backup restored successfully", style: .success)
+                } catch {
+                    errorMessage = error.localizedDescription
+                    haptics.perform(.error, enabled: hapticsEnabled)
+                }
+            }
+        }
+    }
+
+    private func runExport() async {
+        isExporting = true
+        errorMessage = nil
+        defer { isExporting = false }
+        do {
+            let zipData = try await backupImporter.exportBackupZip(options: exportOptions)
+            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("DomChat_Backup.zip")
+            try zipData.write(to: tmp, options: .atomic)
+            exportedZipURL = tmp
+            haptics.perform(.success, enabled: hapticsEnabled)
+            DomChatToastCenter.shared.show("Generated DomChat_Backup.zip", style: .success)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - 5. Standalone Storage & Cache (`SettingChatStoragePage.kt`)
+
+public struct StorageCacheView: View {
+    private let backupImporter: any BackupImporting
+    private let settingsStore: (any SettingsStoring)?
+    private let haptics: any HapticPerforming
+    private let hapticsEnabled: Bool
+
+    @State private var storage = StorageUsageBreakdown()
+    @State private var resolutionIdx: Double = 4
+    @State private var autoDeleteIdx: Double = 0
+    @State private var showAllCategories = false
+
+    private let resolutionValues: [Int?] = [nil, 512, 640, 768, 960, 1024, 1280, 1600, 1920, 2048, 2560, 3072, 4096]
+    private let resolutionLabels = ["Original", "512px", "640px", "768px", "960px", "1024px", "1280px", "1600px", "1920px", "2048px", "2560px", "3072px", "4096px"]
+    private let autoDeleteValues: [Int?] = [nil, 7, 30, 90, 180]
+    private let autoDeleteLabels = ["Off", "7 days", "30 days", "90 days", "180 days"]
+
+    public init(
+        backupImporter: any BackupImporting,
+        settingsStore: (any SettingsStoring)? = nil,
+        haptics: any HapticPerforming,
+        hapticsEnabled: Bool
+    ) {
+        self.backupImporter = backupImporter
+        self.settingsStore = settingsStore
+        self.haptics = haptics
+        self.hapticsEnabled = hapticsEnabled
+    }
+
+    public var body: some View {
+        DomChatOneUIScaffold(title: "Storage & Cache") {
+            VStack(spacing: 16) {
+                // Hero Storage Card (matches AppStorageHeroCard in SettingChatStoragePage.kt)
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Image(systemName: "internaldrive")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(.white)
+                        Text("App Storage Used")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.75))
+                        Spacer()
+                    }
+                    Text(fmt(storage.totalBytes))
+                        .font(.system(size: 32, weight: .heavy).monospacedDigit())
+                        .foregroundStyle(.white)
+
+                    let total = max(Int64(1), storage.totalBytes)
+                    GeometryReader { geo in
+                        HStack(spacing: 2) {
+                            storageSegment(width: geo.size.width * CGFloat(storage.databaseBytes) / CGFloat(total), opacity: 0.92)
+                            storageSegment(width: geo.size.width * CGFloat(storage.avatarsBytes) / CGFloat(total), opacity: 0.62)
+                            storageSegment(width: geo.size.width * CGFloat(storage.wallpapersBytes) / CGFloat(total), opacity: 0.36)
+                            Spacer(minLength: 0)
+                        }
+                    }
+                    .frame(height: 6)
+                    .background(Color.white.opacity(0.10), in: Capsule())
+                    .clipShape(Capsule())
+
+                    Text("\(fmt(storage.databaseBytes)) db · \(fmt(storage.avatarsBytes)) avatars · \(fmt(storage.wallpapersBytes)) wallpapers")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.60))
+                }
+                .padding(16)
+                .background(Color.black, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.6))
+
+                DomChatSettingsGroup(title: "App Storage Breakdown", cornerRadius: 16) {
+                    DomChatSettingItem(icon: "cylinder", iconColor: .white, title: "Databases & Conversations", subtitle: fmt(storage.databaseBytes), showDivider: false)
+                    DomChatSettingItem(icon: "person.crop.circle", iconColor: .white, title: "Avatars & Card Art", subtitle: fmt(storage.avatarsBytes), showDivider: false)
+                    DomChatSettingItem(
+                        icon: showAllCategories ? "chevron.up" : "folder",
+                        iconColor: .white,
+                        title: showAllCategories ? "Hide more categories" : "Show more categories",
+                        subtitle: showAllCategories ? "Collapse secondary storage details" : "1 additional category",
+                        showDivider: false,
+                        action: {
+                            haptics.perform(.pop, enabled: hapticsEnabled)
+                            withAnimation(.spring(response: 0.30, dampingFraction: 0.85)) {
+                                showAllCategories.toggle()
+                            }
+                        }
+                    )
+                    if showAllCategories {
+                        DomChatSettingItem(icon: "photo", iconColor: .white, title: "Wallpapers & Backgrounds", subtitle: fmt(storage.wallpapersBytes), showDivider: false)
+                    }
+                }
+
+                DomChatSettingsGroup(title: "Chat Media Settings", cornerRadius: 16) {
+                    VStack(spacing: 12) {
                         DomChatSlider(
                             value: Binding(
                                 get: { resolutionIdx },
@@ -704,26 +868,26 @@ public struct BackupImportView: View {
                         )
                     }
                     .padding(14)
-
-                    DomChatSettingItem(
-                        icon: "trash.circle.fill",
-                        iconColor: .red,
-                        title: "Clear Temporary Attachment Cache",
-                        showDivider: false,
-                        action: {
-                            backupImporter.clearCachedMedia()
-                            storage = backupImporter.computeStorageBreakdown()
-                            haptics.perform(.pop, enabled: hapticsEnabled)
-                            DomChatToastCenter.shared.show("Cleared temporary cache", style: .success)
-                        }
-                    )
                 }
 
-                if let errorMessage {
-                    DomChatSettingsGroup {
-                        DomChatSettingItem(icon: "exclamationmark.triangle.fill", iconColor: .red, title: errorMessage, showDivider: false)
+                Button {
+                    backupImporter.clearCachedMedia()
+                    storage = backupImporter.computeStorageBreakdown()
+                    haptics.perform(.pop, enabled: hapticsEnabled)
+                    DomChatToastCenter.shared.show("Cleared temporary cache", style: .success)
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 14, weight: .semibold))
+                        Text("Clear Temporary Attachment Cache")
+                            .font(.subheadline.weight(.semibold))
                     }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity).frame(height: 44)
+                    .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.6))
                 }
+                .buttonStyle(.plain)
             }
             .padding(.horizontal, 16)
         }
@@ -742,83 +906,15 @@ public struct BackupImportView: View {
                 autoDeleteIdx = 0
             }
         }
-        .sheet(isPresented: $showCustomExportSheet) {
-            VStack(spacing: 0) {
-                DomChatSheetHeader(title: "Export Content Selection", subtitle: "Select items to include in archive", onClose: { showCustomExportSheet = false })
-                ScrollView {
-                    VStack(spacing: 14) {
-                        DomChatSettingsGroup {
-                            DomChatSettingItem(title: "Characters") { DomChatGlassSwitch(isOn: $exportOptions.includeAssistants) }
-                            DomChatSettingItem(title: "Chats & Messages") { DomChatGlassSwitch(isOn: $exportOptions.includeConversations) }
-                            DomChatSettingItem(title: "Presets & Providers") { DomChatGlassSwitch(isOn: $exportOptions.includePresets) }
-                            DomChatSettingItem(title: "Lorebooks & World Info") { DomChatGlassSwitch(isOn: $exportOptions.includeLorebooks) }
-                            DomChatSettingItem(title: "App Settings & Personas") { DomChatGlassSwitch(isOn: $exportOptions.includeSettings) }
-                            DomChatSettingItem(title: "API Keys (Sensitive)", showDivider: false) { DomChatGlassSwitch(isOn: $exportOptions.includeApiKeys) }
-                        }
-                    }
-                    .padding(16)
-                }
-                Button {
-                    showCustomExportSheet = false
-                    Task { await runExport() }
-                } label: {
-                    Text("Export Selected")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity).frame(height: 46)
-                        .background(Color.white, in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .padding(16)
-            }
-            .background(Color.black.ignoresSafeArea())
-            .presentationDetents([.fraction(0.68), .large])
-            .presentationDragIndicator(.hidden)
-        }
-        .fileImporter(
-            isPresented: $showPicker,
-            allowedContentTypes: [.zip, .archive, .data],
-            allowsMultipleSelection: false
-        ) { result in
-            Task {
-                errorMessage = nil
-                report = nil
-                isImporting = true
-                defer { isImporting = false }
-                do {
-                    guard let url = try result.get().first else { return }
-                    let scoped = url.startAccessingSecurityScopedResource()
-                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                    let data = try Data(contentsOf: url)
-                    report = try await backupImporter.importAndroidBackupZip(data: data)
-                    storage = backupImporter.computeStorageBreakdown()
-                    haptics.perform(.success, enabled: hapticsEnabled)
-                    DomChatToastCenter.shared.show("Backup restored successfully", style: .success)
-                } catch {
-                    errorMessage = error.localizedDescription
-                    haptics.perform(.error, enabled: hapticsEnabled)
-                }
-            }
-        }
+    }
+
+    private func storageSegment(width: CGFloat, opacity: Double) -> some View {
+        Rectangle()
+            .fill(Color.white.opacity(opacity))
+            .frame(width: max(width > 0 ? 3 : 0, width))
     }
 
     private func fmt(_ bytes: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-    }
-
-    private func runExport() async {
-        isExporting = true
-        errorMessage = nil
-        defer { isExporting = false }
-        do {
-            let zipData = try await backupImporter.exportBackupZip(options: exportOptions)
-            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("DomChat_Backup.zip")
-            try zipData.write(to: tmp, options: .atomic)
-            exportedZipURL = tmp
-            haptics.perform(.success, enabled: hapticsEnabled)
-            DomChatToastCenter.shared.show("Generated DomChat_Backup.zip", style: .success)
-        } catch {
-            errorMessage = error.localizedDescription
-        }
     }
 }

@@ -729,17 +729,29 @@ private struct PresetBlockEditorSheet: View {
                                 TextField("Block Name", text: $block.name)
                                     .padding(10).foregroundStyle(.white)
                                     .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
-                                Picker("Role", selection: $block.role) {
-                                    Text("System").tag(PresetBlockRole.system)
-                                    Text("User").tag(PresetBlockRole.user)
-                                    Text("Assistant").tag(PresetBlockRole.assistant)
-                                }
-                                .pickerStyle(.segmented)
-                                Picker("Placement", selection: $block.injectionPosition) {
-                                    Text("In Stack Order").tag(PresetBlockPosition.relative)
-                                    Text("In-Chat @ Depth").tag(PresetBlockPosition.depth)
-                                }
-                                .pickerStyle(.segmented)
+                                DomChatSegmentedTabs(
+                                    tabs: [PresetBlockRole.system, .user, .assistant],
+                                    selection: $block.role,
+                                    height: 36,
+                                    label: { role in
+                                        switch role {
+                                        case .system: "System"
+                                        case .user: "User"
+                                        case .assistant: "Assistant"
+                                        }
+                                    }
+                                )
+                                DomChatSegmentedTabs(
+                                    tabs: [PresetBlockPosition.relative, .depth],
+                                    selection: $block.injectionPosition,
+                                    height: 36,
+                                    label: { pos in
+                                        switch pos {
+                                        case .relative: "In Stack Order"
+                                        case .depth: "In-Chat @ Depth"
+                                        }
+                                    }
+                                )
                                 if block.injectionPosition == .depth {
                                     Stepper("Depth: \(block.injectionDepth)", value: $block.injectionDepth, in: 0...25)
                                         .foregroundStyle(.white)
@@ -758,8 +770,11 @@ private struct PresetBlockEditorSheet: View {
                 .padding(16)
             }
             Button("Done", action: onClose)
-                .font(.subheadline.weight(.bold)).foregroundStyle(.black)
-                .frame(maxWidth: .infinity).frame(height: 46).background(Color.white, in: Capsule())
+                .font(.subheadline.weight(.bold)).foregroundStyle(.white)
+                .frame(maxWidth: .infinity).frame(height: 46)
+                .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.7))
+                .buttonStyle(.plain)
                 .padding(16)
         }
         .background(Color.black.ignoresSafeArea())

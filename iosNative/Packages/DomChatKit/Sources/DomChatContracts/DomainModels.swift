@@ -1267,15 +1267,19 @@ public struct UserPersona: Codable, Equatable, Sendable, Identifiable {
 
 // MARK: - SillyTavern & Tavo Presets + Regexes
 
-public enum PresetBlockRole: String, Codable, Sendable {
+public enum PresetBlockRole: String, Codable, Sendable, Identifiable {
     case system
     case user
     case assistant
+
+    public var id: String { rawValue }
 }
 
-public enum PresetBlockPosition: String, Codable, Sendable {
+public enum PresetBlockPosition: String, Codable, Sendable, Identifiable {
     case relative
     case depth
+
+    public var id: String { rawValue }
 }
 
 public struct PresetPromptBlock: Codable, Equatable, Sendable, Identifiable {

@@ -318,9 +318,9 @@ public final class ChatService: ChatServiceProtocol {
     }
 
     public func impersonateUserDraft() async -> String? {
-        guard let (provider, model) = settingsStore.activeModel() else { return nil }
-        let keys = resolveApiKeys(for: provider)
         let assistant = settingsStore.activeAssistant(for: activeConversation)
+        guard let (provider, model) = resolveActiveModel(for: assistant) else { return nil }
+        let keys = resolveApiKeys(for: provider)
         let activePreset = resolveActivePreset(for: activeConversation)
         let effSamplers = effectiveSamplers(for: activeConversation, preset: activePreset)
         let directive = expandSimpleMacros(settingsStore.displaySetting.rpImpersonatePrompt, assistant: assistant)
@@ -387,7 +387,9 @@ public final class ChatService: ChatServiceProtocol {
         activeConversation.messageNodes[idx].selectIndex = next
         activeConversation.updatedAt = Date()
         displayCache.removeAll()
-        persistActiveConversation()
+        if !isEphemeralConversation {
+            persistActiveConversation()
+        }
         haptics.perform(.tick, enabled: settingsStore.displaySetting.enableUIHaptics)
     }
 
@@ -461,7 +463,9 @@ public final class ChatService: ChatServiceProtocol {
         activeConversation.messageNodes[idx].messages[sel] = msg
         activeConversation.updatedAt = Date()
         displayCache.removeAll()
-        persistActiveConversation()
+        if !isEphemeralConversation {
+            persistActiveConversation()
+        }
     }
 
     // MARK: - Display Regex Rendering (Vexa/Sola Flightdeck HTML)
@@ -903,14 +907,7 @@ public final class ChatService: ChatServiceProtocol {
     }
 
     public static func applyTtsTextFilters(_ text: String, rules: [TtsFilterRule]) -> String {
-        var result = text
-        for rule in rules where rule.enabled && !rule.pattern.isEmpty {
-            if let regex = try? NSRegularExpression(pattern: rule.pattern, options: [.dotMatchesLineSeparators]) {
-                let range = NSRange(result.startIndex..., in: result)
-                result = regex.stringByReplacingMatches(in: result, range: range, withTemplate: rule.replacement)
-            }
-        }
-        return result.trimmingCharacters(in: .whitespacesAndNewlines)
+        TtsFilterRule.apply(to: text, rules: rules)
     }
 
     func assemblePrompt(

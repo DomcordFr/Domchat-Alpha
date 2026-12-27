@@ -306,21 +306,22 @@ public struct LorebookDetailSheet: View {
                 }
                 .buttonStyle(.plain)
 
-                Button {
-                    let created = LorebookEntry(name: "New Entry", prompt: "", activationType: .keywords, keywords: ["keyword"])
-                    lorebook.entries.append(created)
-                    editingEntryId = created.id
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "plus").font(.system(size: 14, weight: .bold))
-                        Text("Add Entry").font(.subheadline.weight(.bold))
+                    Button {
+                        let created = LorebookEntry(name: "New Entry", prompt: "", activationType: .keywords, keywords: ["keyword"])
+                        lorebook.entries.append(created)
+                        editingEntryId = created.id
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "plus").font(.system(size: 14, weight: .bold))
+                            Text("Add Entry").font(.subheadline.weight(.bold))
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .frame(height: 46)
+                        .background(Color.black, in: Capsule())
+                        .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.7))
                     }
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 14)
-                    .frame(height: 46)
-                    .background(Color.white, in: Capsule())
-                }
-                .buttonStyle(.plain)
+                    .buttonStyle(.plain)
             }
             .padding(20)
         }
@@ -485,12 +486,18 @@ private struct LorebookEntryEditorSheet: View {
                     }
 
                     DomChatSettingsGroup(title: "Activation Mode") {
-                        Picker("Activation", selection: $entry.activationType) {
-                            Text("Keywords").tag(LorebookActivationType.keywords)
-                            Text("Always").tag(LorebookActivationType.always)
-                            Text("RAG").tag(LorebookActivationType.rag)
-                        }
-                        .pickerStyle(.segmented)
+                        DomChatSegmentedTabs(
+                            tabs: [LorebookActivationType.keywords, .always, .rag],
+                            selection: $entry.activationType,
+                            height: 38,
+                            label: { mode in
+                                switch mode {
+                                case .keywords: "Keywords"
+                                case .always: "Always"
+                                case .rag: "RAG"
+                                }
+                            }
+                        )
                         .padding(12)
 
                         if entry.activationType == .keywords {
@@ -626,9 +633,10 @@ private struct LorebookEntryEditorSheet: View {
 
                 Button("Save", action: onClose)
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(.black)
+                    .foregroundStyle(.white)
                     .frame(maxWidth: .infinity).frame(height: 46)
-                    .background(Color.white, in: Capsule())
+                    .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.7))
                     .buttonStyle(.plain)
             }
             .padding(16)

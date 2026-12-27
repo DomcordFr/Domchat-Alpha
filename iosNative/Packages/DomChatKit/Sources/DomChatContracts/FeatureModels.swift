@@ -2,10 +2,12 @@ import Foundation
 
 // MARK: - Lorebooks (SillyTavern World Info & Tavern CharacterBook compatible)
 
-public enum LorebookActivationType: String, Codable, Sendable, CaseIterable {
+public enum LorebookActivationType: String, Codable, Sendable, CaseIterable, Identifiable {
     case always
     case keywords
     case rag
+
+    public var id: String { rawValue }
 }
 
 public enum LorebookSelectiveLogic: String, Codable, Sendable, CaseIterable {
@@ -605,6 +607,17 @@ public struct TtsFilterRule: Codable, Equatable, Sendable, Identifiable {
         self.replacement = replacement
         self.isReadOnlyScope = isReadOnlyScope
         self.enabled = enabled
+    }
+
+    public static func apply(to text: String, rules: [TtsFilterRule]) -> String {
+        var result = text
+        for rule in rules where rule.enabled && !rule.pattern.isEmpty {
+            if let regex = try? NSRegularExpression(pattern: rule.pattern, options: [.dotMatchesLineSeparators]) {
+                let range = NSRange(result.startIndex..., in: result)
+                result = regex.stringByReplacingMatches(in: result, range: range, withTemplate: rule.replacement)
+            }
+        }
+        return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 

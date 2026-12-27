@@ -30,6 +30,7 @@ public enum AppScreenRoute: Hashable, Sendable {
     case stats
     case imagine
     case backup
+    case storageCache
     case about
 }
 
@@ -363,6 +364,13 @@ public struct DomChatRootView: View {
                             haptics: container.haptics,
                             hapticsEnabled: display.enableUIHaptics
                         )
+                    case .storageCache:
+                        StorageCacheView(
+                            backupImporter: container.backupImporter,
+                            settingsStore: container.settingsStore,
+                            haptics: container.haptics,
+                            hapticsEnabled: display.enableUIHaptics
+                        )
                     case .about:
                         AboutSettingsView(
                             settingsStore: container.settingsStore,
@@ -503,7 +511,8 @@ public struct SettingsHubView: View {
             ]),
             ("Data & Storage", [
                 HubRowSpec(id: "allchats", icon: "tray.full", title: "All Chats & History", subtitle: "Browse, search, pin & export conversations", keywords: "search import batch history", route: .allChats),
-                HubRowSpec(id: "backup", icon: "archivebox", title: "Backup, Restore & Storage", subtitle: "Portable .zip & storage maintenance", keywords: "zip cache resolution storage", route: .backup),
+                HubRowSpec(id: "backup", icon: "archivebox", title: "Backup and Restore", subtitle: "Export and restore chats, characters, and settings", keywords: "backup sync restore export import zip", route: .backup),
+                HubRowSpec(id: "storage", icon: "internaldrive", title: "Storage & Cache", subtitle: "Manage local database, image cache, and files", keywords: "storage cache clear images database disk", route: .storageCache),
             ]),
             ("System & About", [
                 HubRowSpec(id: "about", icon: "info.circle", title: "About Domchat", subtitle: "Version \(ver) (\(build))", keywords: "version update onboarding github", route: .about),

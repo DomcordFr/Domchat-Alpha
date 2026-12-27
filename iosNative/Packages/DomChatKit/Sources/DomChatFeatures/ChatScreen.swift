@@ -517,10 +517,20 @@ public struct ChatScreen: View {
             confirmLabel: "Delete"
         ) {
             if let nid = nodePendingDelete {
+                if editingNode?.id == nid {
+                    editingNode = nil
+                    inputText = ""
+                }
                 haptics.perform(.thud, enabled: display.enableUIHaptics)
                 Task { await chatService.deleteMessageVersion(nodeId: nid) }
             }
             nodePendingDelete = nil
+        }
+        .onChange(of: chatService.activeConversation.id) { _, _ in
+            editingNode = nil
+            editDraftText = ""
+            dismissedError = nil
+            speakingMessageId = nil
         }
     }
 
@@ -624,6 +634,9 @@ public struct ChatScreen: View {
                         Button {
                             DomChatKeyboard.dismiss()
                             haptics.perform(.pop, enabled: display.enableUIHaptics)
+                            isTemporaryChat = false
+                            editingNode = nil
+                            inputText = ""
                             Task {
                                 _ = await chatService.createNewConversation(assistantId: activeAssistant.id)
                             }
@@ -1197,10 +1210,15 @@ public struct ChatScreen: View {
             speakingMessageId = nil
         } else {
             speakingMessageId = message.id
+            let filtered = TtsFilterRule.apply(to: message.plainText, rules: settingsStore.ttsTextFilters)
+            guard !filtered.isEmpty else {
+                speakingMessageId = nil
+                return
+            }
             let ttsProv = settingsStore.activeTTSProvider()
             let ttsKey = ttsProv.flatMap { keychain?.loadSecret(forKey: "tts.\($0.id.uuidString)") }
             speechSynthesizer?.speak(
-                message.plainText,
+                filtered,
                 provider: ttsProv,
                 apiKey: ttsKey,
                 rate: display.ttsSpeechRate,
