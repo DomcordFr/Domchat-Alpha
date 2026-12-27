@@ -257,7 +257,7 @@ public struct CharacterHubView: View {
                 VStack(spacing: 10) {
                     Text(errorMessage).font(.caption).foregroundStyle(.white.opacity(0.75))
                     Button("Retry") { Task { await loadCharacters(reset: true) } }
-                        .buttonStyle(.borderedProminent)
+                        .domChatOledButtonStyle(emphasized: true, compact: false)
                 }
                 .padding(20)
                 .frame(maxWidth: .infinity)
@@ -407,7 +407,16 @@ public struct CharacterHubView: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2.5)
-                    .background(Color(rgbHex: 0xE53935).opacity(0.88), in: Capsule())
+                    .background(Color(rgbHex: 0xE53935), in: Capsule())
+                    .padding(8)
+            } else {
+                Text("Limited")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(Color(rgbHex: 0x6EE7B7))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2.5)
+                    .background(Color(rgbHex: 0x0E2C23).opacity(0.92), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color(rgbHex: 0x2DD4BF), lineWidth: 0.6))
                     .padding(8)
             }
         }
@@ -467,9 +476,7 @@ public struct CharacterHubView: View {
                                             d.blockedJanitorCreators.removeAll { $0.id == creator.id }
                                         }
                                     }
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.white)
-                                    .buttonStyle(.bordered)
+                                    .domChatOledButtonStyle()
                                 }
                             }
                         }
@@ -509,9 +516,7 @@ public struct CharacterHubView: View {
                                     d.followedJanitorCreators.removeAll { $0.id == creator.id }
                                 }
                             }
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.75))
-                            .buttonStyle(.bordered)
+                            .domChatOledButtonStyle()
                         }
                     }
                 }
@@ -1263,22 +1268,26 @@ private struct CharacterActionPopoverOverlay: View {
                             withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) { showingExport = true }
                         }
                         if !groups.isEmpty {
-                            Menu {
-                                Button("Unassigned") { onMoveToGroup(nil) }
-                                ForEach(groups, id: \.self) { g in
-                                    Button(g) { onMoveToGroup(g) }
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("Group")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.white.opacity(0.55))
+                                    .padding(.leading, 4)
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 6) {
+                                        popoverGroupChip("Unassigned", selected: assistant.groupName == nil) {
+                                            onMoveToGroup(nil)
+                                        }
+                                        ForEach(groups, id: \.self) { g in
+                                            popoverGroupChip(g, selected: assistant.groupName == g) {
+                                                onMoveToGroup(g)
+                                            }
+                                        }
+                                    }
                                 }
-                            } label: {
-                                HStack(spacing: 10) {
-                                    Image(systemName: "folder").frame(width: 20)
-                                    Text("Move to Group").font(.subheadline.weight(.semibold))
-                                    Spacer()
-                                    Image(systemName: "chevron.right").font(.caption2).opacity(0.6)
-                                }
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 14).frame(height: 44)
-                                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+                                .domChatHorizontalFadeEdges(width: 18)
                             }
+                            .padding(.top, 4)
                         }
                         if !assistant.isDefault {
                             actionButton("Delete Character", icon: "trash", tint: Color(rgbHex: 0xE53935), action: onDelete)
@@ -1292,6 +1301,24 @@ private struct CharacterActionPopoverOverlay: View {
             .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
             .padding(.horizontal, 24)
         }
+    }
+
+    private func popoverGroupChip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.caption2.weight(selected ? .bold : .medium))
+                .foregroundStyle(.white.opacity(selected ? 1.0 : 0.72))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.black, in: Capsule())
+                .overlay(
+                    Capsule().strokeBorder(
+                        selected ? AnyShapeStyle(Color.white.opacity(0.80)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle),
+                        lineWidth: selected ? 0.9 : 0.5
+                    )
+                )
+        }
+        .buttonStyle(.plain)
     }
 
     private func actionButton(_ title: String, icon: String, tint: Color = .white, action: @escaping () -> Void) -> some View {
@@ -1437,22 +1464,29 @@ private struct JanitorCharacterInspectorSheet: View {
 
                         HStack(spacing: 10) {
                             Button(action: onQuickImport) {
-                                Text(isImporting ? "Importing..." : "Import to Character Hub")
-                                    .font(.subheadline.weight(.bold))
-                                    .foregroundStyle(.black)
-                                    .frame(maxWidth: .infinity).frame(height: 46)
-                                    .background(Color.white, in: Capsule())
+                                HStack(spacing: 8) {
+                                    if isImporting {
+                                        OrbitalStatusRing(lineWidth: 1.6, color: .white, duration: 1.0)
+                                            .frame(width: 16, height: 16)
+                                    }
+                                    Text(isImporting ? "Importing..." : "Import to Character Hub")
+                                        .font(.subheadline.weight(.bold))
+                                        .foregroundStyle(.white)
+                                }
+                                .frame(maxWidth: .infinity).frame(height: 46)
+                                .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderGradient, lineWidth: 0.7))
                             }
                             .buttonStyle(.plain)
                             .disabled(isImporting)
 
                             Button("Configure", action: onConfigureImport)
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.white.opacity(0.88))
                                 .padding(.horizontal, 16)
                                 .frame(height: 46)
-                                .background(Color.black, in: Capsule())
-                                .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.6))
+                                .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.6))
                                 .buttonStyle(.plain)
                         }
 
@@ -1549,23 +1583,27 @@ private struct ImportConfigSheet: View {
             DomChatSheetHeader(title: "Import Configuration", subtitle: character.name, onClose: { dismiss() })
             ScrollView {
                 VStack(spacing: 14) {
-                    DomChatSettingsGroup {
-                        DomChatSettingItem(title: "Import First Greeting") { DomChatGlassSwitch(isOn: $options.importGreetings) }
-                        DomChatSettingItem(title: "Import Alternate Greetings (\(character.alternateGreetings.count))") { DomChatGlassSwitch(isOn: $options.importAlternateGreetings) }
-                        DomChatSettingItem(title: "Import Scenario") { DomChatGlassSwitch(isOn: $options.importScenario) }
-                        DomChatSettingItem(title: "Import Example Dialogue") { DomChatGlassSwitch(isOn: $options.importExampleDialogue) }
-                        DomChatSettingItem(title: "Download & Save Avatar") { DomChatGlassSwitch(isOn: $options.importAvatar) }
+                    DomChatSettingsGroup(cornerRadius: 16) {
+                        DomChatSettingItem(title: "Import First Greeting", showDivider: false) { DomChatGlassSwitch(isOn: $options.importGreetings) }
+                        DomChatSettingItem(title: "Import Alternate Greetings (\(character.alternateGreetings.count))", showDivider: false) { DomChatGlassSwitch(isOn: $options.importAlternateGreetings) }
+                        DomChatSettingItem(title: "Import Scenario", showDivider: false) { DomChatGlassSwitch(isOn: $options.importScenario) }
+                        DomChatSettingItem(title: "Import Example Dialogue", showDivider: false) { DomChatGlassSwitch(isOn: $options.importExampleDialogue) }
+                        DomChatSettingItem(title: "Download & Save Avatar", showDivider: false) { DomChatGlassSwitch(isOn: $options.importAvatar) }
                         DomChatSettingItem(title: "Start New Chat Immediately", showDivider: false) { DomChatGlassSwitch(isOn: $options.startChatImmediately) }
                     }
                 }
                 .padding(16)
             }
-            Button("Import", action: onConfirm)
-                .font(.subheadline.weight(.bold))
-                .foregroundStyle(.black)
-                .frame(maxWidth: .infinity).frame(height: 46)
-                .background(Color.white, in: Capsule())
-                .padding(16)
+            Button(action: onConfirm) {
+                Text("Import")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity).frame(height: 46)
+                    .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderGradient, lineWidth: 0.7))
+            }
+            .buttonStyle(.plain)
+            .padding(16)
         }
         .background(Color.black.ignoresSafeArea())
     }
@@ -1576,54 +1614,157 @@ private struct CreatorProfileSheet: View {
     let settingsStore: any SettingsStoring
     let onSelectBot: (HubCharacter) -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var followPulse = 0
 
     private var isFollowed: Bool {
         settingsStore.displaySetting.followedJanitorCreators.contains { $0.id == profile.id || $0.name == profile.name }
     }
 
+    private func compact(_ n: Int) -> String {
+        if n >= 1_000_000 { return String(format: "%.1fM", Double(n) / 1_000_000.0) }
+        if n >= 1_000 { return String(format: "%.1fK", Double(n) / 1_000.0) }
+        return "\(n)"
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            DomChatSheetHeader(title: profile.name, subtitle: "\(profile.botCount) bots · \(profile.followersCount) followers", onClose: { dismiss() })
+            DomChatSheetHeader(title: profile.name, subtitle: "\(profile.botCount) bots · \(compact(profile.followersCount)) followers", onClose: { dismiss() })
             ScrollView {
                 VStack(spacing: 14) {
-                    DomChatSettingsGroup {
-                        VStack(alignment: .leading, spacing: 10) {
-                            if !profile.aboutMe.isEmpty {
-                                Text(profile.aboutMe).font(.subheadline).foregroundStyle(.white.opacity(0.85))
-                            }
-                            HStack(spacing: 10) {
-                                Button(isFollowed ? "Unfollow" : "Follow") {
-                                    settingsStore.updateDisplaySetting { d in
-                                        if isFollowed {
-                                            d.followedJanitorCreators.removeAll { $0.id == profile.id || $0.name == profile.name }
-                                        } else {
-                                            d.followedJanitorCreators.append(SavedJanitorCreator(id: profile.id, name: profile.name, avatarURL: profile.avatarURL, isVerified: profile.isVerified))
-                                        }
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 12) {
+                            DomChatLocalImageView(pathOrURL: profile.avatarURL, maxPixelDimension: 200, contentMode: .fill)
+                                .frame(width: 56, height: 56)
+                                .background(Color.white.opacity(0.06))
+                                .clipShape(Circle())
+                                .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.6))
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 5) {
+                                    Text("@\(profile.name)")
+                                        .font(.headline.weight(.bold))
+                                        .foregroundStyle(.white)
+                                    if profile.isVerified {
+                                        Image(systemName: "checkmark.seal.fill")
+                                            .font(.caption)
+                                            .foregroundStyle(Color(rgbHex: 0x60A5FA))
                                     }
                                 }
-                                .buttonStyle(.borderedProminent)
-                                Button("Block Creator", role: .destructive) {
-                                    settingsStore.updateDisplaySetting { d in
-                                        if !d.blockedJanitorCreators.contains(where: { $0.id == profile.id || $0.name == profile.name }) {
-                                            d.blockedJanitorCreators.append(SavedJanitorCreator(id: profile.id, name: profile.name, avatarURL: profile.avatarURL, isVerified: profile.isVerified))
-                                        }
-                                    }
-                                    dismiss()
+                                HStack(spacing: 10) {
+                                    Text("\(profile.botCount) bots")
+                                    Text("\(compact(profile.followersCount)) followers")
                                 }
-                                .buttonStyle(.bordered)
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.white.opacity(0.62))
                             }
+                            Spacer()
                         }
-                        .padding(14)
-                    }
 
-                    DomChatSettingsGroup(title: "Published Bots (\(profile.bots.count))") {
-                        ForEach(Array(profile.bots.enumerated()), id: \.element.id) { idx, bot in
-                            DomChatSettingItem(
-                                title: bot.name,
-                                subtitle: "\(bot.totalTokens) tokens",
-                                showDivider: idx < profile.bots.count - 1,
-                                action: { onSelectBot(bot) }
-                            )
+                        if !profile.aboutMe.isEmpty {
+                            Text(profile.aboutMe)
+                                .font(.subheadline)
+                                .foregroundStyle(.white.opacity(0.84))
+                        }
+
+                        HStack(spacing: 10) {
+                            Button {
+                                followPulse &+= 1
+                                settingsStore.updateDisplaySetting { d in
+                                    if isFollowed {
+                                        d.followedJanitorCreators.removeAll { $0.id == profile.id || $0.name == profile.name }
+                                    } else {
+                                        d.followedJanitorCreators.append(SavedJanitorCreator(id: profile.id, name: profile.name, avatarURL: profile.avatarURL, isVerified: profile.isVerified))
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    if isFollowed {
+                                        AnimatedCheckmarkPath(color: .white, lineWidth: 2.0, duration: 0.42)
+                                            .frame(width: 14, height: 14)
+                                    } else {
+                                        Image(systemName: "person.badge.plus")
+                                            .font(.caption.weight(.bold))
+                                    }
+                                    Text(isFollowed ? "Following" : "Follow")
+                                        .font(.subheadline.weight(.bold))
+                                }
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity).frame(height: 44)
+                                .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(
+                                        isFollowed ? AnyShapeStyle(Color.white.opacity(0.75)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle),
+                                        lineWidth: isFollowed ? 0.9 : 0.6
+                                    )
+                                )
+                                .specularSweepOnTrigger(followPulse, tint: .white, peakAlpha: 0.18, duration: 0.72)
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                settingsStore.updateDisplaySetting { d in
+                                    if !d.blockedJanitorCreators.contains(where: { $0.id == profile.id || $0.name == profile.name }) {
+                                        d.blockedJanitorCreators.append(SavedJanitorCreator(id: profile.id, name: profile.name, avatarURL: profile.avatarURL, isVerified: profile.isVerified))
+                                    }
+                                }
+                                dismiss()
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "hand.raised.slash")
+                                        .font(.caption.weight(.bold))
+                                    Text("Block")
+                                        .font(.subheadline.weight(.bold))
+                                }
+                                .foregroundStyle(Color(rgbHex: 0xFF6B6B))
+                                .padding(.horizontal, 18)
+                                .frame(height: 44)
+                                .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color(rgbHex: 0xE53935).opacity(0.45), lineWidth: 0.6))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(16)
+                    .background(Color.black, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+
+                    if !profile.bots.isEmpty {
+                        Text("Published Bots (\(profile.bots.count))")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.white.opacity(0.75))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.leading, 4)
+
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                            ForEach(profile.bots) { bot in
+                                let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                Button { onSelectBot(bot) } label: {
+                                    ZStack(alignment: .bottomLeading) {
+                                        Color.black
+                                        if let avatarURL = bot.avatarURL, !avatarURL.isEmpty {
+                                            GeometryReader { geo in
+                                                DomChatLocalImageView(pathOrURL: avatarURL, maxPixelDimension: 420, contentMode: .fill)
+                                                    .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                                                    .clipped()
+                                            }
+                                        }
+                                        LinearGradient(colors: [.clear, .black.opacity(0.92)], startPoint: .center, endPoint: .bottom)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(bot.name)
+                                                .font(.caption.weight(.bold))
+                                                .foregroundStyle(.white)
+                                                .lineLimit(2)
+                                            Text("\(compact(bot.totalTokens)) tok")
+                                                .font(.caption2.monospacedDigit())
+                                                .foregroundStyle(.white.opacity(0.68))
+                                        }
+                                        .padding(10)
+                                    }
+                                    .aspectRatio(0.70, contentMode: .fit)
+                                    .clipShape(shape)
+                                    .overlay(shape.strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
                     }
                 }

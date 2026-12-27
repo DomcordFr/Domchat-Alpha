@@ -1422,3 +1422,21 @@ public struct DomChatGlassButton: View {
         .buttonStyle(.plain)
     }
 }
+
+public extension View {
+    func domChatOledButtonStyle(emphasized: Bool = false, compact: Bool = true) -> some View {
+        self
+            .font(compact ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
+            .foregroundStyle(.white.opacity(emphasized ? 1.0 : 0.85))
+            .padding(.horizontal, compact ? 14 : 18)
+            .frame(minHeight: compact ? 36 : 44)
+            .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(
+                    emphasized ? AnyShapeStyle(DomChatTokens.specularBorderGradient) : AnyShapeStyle(DomChatTokens.specularBorderSubtle),
+                    lineWidth: emphasized ? 0.8 : 0.5
+                )
+            )
+            .buttonStyle(.plain)
+    }
+}

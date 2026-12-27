@@ -133,10 +133,11 @@ public struct ProvidersSettingsView: View {
                             Text("Add Provider")
                                 .font(.system(size: 14, weight: .semibold))
                         }
-                        .foregroundStyle(.black)
+                        .foregroundStyle(.white)
                         .padding(.horizontal, 16)
                         .frame(height: 44)
-                        .background(Color.white, in: Capsule())
+                        .background(Color.black, in: Capsule())
+                        .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderGradient, lineWidth: 0.7))
                     }
                     .buttonStyle(.plain)
                 }
@@ -901,7 +902,7 @@ private struct ProviderDetailSheet: View {
                                     savePrimaryKey()
                                     DomChatToastCenter.shared.show("API key saved to Keychain", style: .success)
                                 }
-                                .buttonStyle(.borderedProminent)
+                                .domChatOledButtonStyle(emphasized: true)
                             }
                         }
                     }
@@ -970,7 +971,7 @@ private struct ProviderDetailSheet: View {
                                 if !t.isEmpty && !provider.tags.contains(t) { provider.tags.append(t) }
                                 tagInput = ""
                             }
-                            .buttonStyle(.bordered)
+                            .domChatOledButtonStyle()
                         }
 
                         Divider().opacity(0.15)
@@ -1002,7 +1003,7 @@ private struct ProviderDetailSheet: View {
                                 provider.customHeaders[k] = headerValueInput
                                 headerKeyInput = ""; headerValueInput = ""
                             }
-                            .buttonStyle(.bordered)
+                            .domChatOledButtonStyle()
                         }
                     }
                     .padding(14)
@@ -1231,7 +1232,7 @@ private struct ApiKeyPoolBottomSheet: View {
                             provider.keyPool.append(kid)
                             newKeyInput = ""
                         }
-                        .buttonStyle(.borderedProminent)
+                        .domChatOledButtonStyle(emphasized: true)
                     }
                 }
                 .padding(16)
@@ -1623,7 +1624,7 @@ private struct EditModelSheet: View {
                                         model.customHeaders[trimmedKey] = headerV.trimmingCharacters(in: .whitespacesAndNewlines)
                                         headerK = ""; headerV = ""
                                     }
-                                    .buttonStyle(.bordered)
+                                    .domChatOledButtonStyle()
                                 }
                             }
                             .padding(14)

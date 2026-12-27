@@ -1033,7 +1033,7 @@ private struct TtsTextFilterSettingsSheet: View {
                                 )
                                 pattern = ""; replacement = ""
                             }
-                            .buttonStyle(.borderedProminent)
+                            .domChatOledButtonStyle(emphasized: true)
                         }
                         .padding(14)
                     }

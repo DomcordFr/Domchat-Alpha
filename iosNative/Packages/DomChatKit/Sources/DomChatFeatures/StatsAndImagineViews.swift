@@ -520,7 +520,7 @@ public struct MemorySettingsView: View {
                                 newMemoryText = ""
                             }
                         }
-                        .buttonStyle(.borderedProminent)
+                        .domChatOledButtonStyle(emphasized: true)
                     }
                     .padding(14)
 

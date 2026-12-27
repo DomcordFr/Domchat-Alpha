@@ -1527,7 +1527,7 @@ private struct AssistantProfileSubPage: View {
                                 if !t.isEmpty && !assistant.tags.contains(t) { assistant.tags.append(t) }
                                 tagInput = ""
                             }
-                            .buttonStyle(.bordered)
+                            .domChatOledButtonStyle()
                         }
                     }
                     .padding(14)
@@ -1550,7 +1550,7 @@ private struct AssistantProfileSubPage: View {
                                 UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
                                 DomChatToastCenter.shared.show("Scheduled check-in test queued", style: .info)
                             }
-                            .buttonStyle(.borderedProminent)
+                            .domChatOledButtonStyle(emphasized: true, compact: false)
                         }
                         .padding(14)
                     }
@@ -1689,7 +1689,7 @@ private struct AssistantGreetingsSubPage: View {
                                 assistant.alternateGreetings.append(t)
                                 newGreeting = ""
                             }
-                            .buttonStyle(.borderedProminent)
+                            .domChatOledButtonStyle(emphasized: true)
                         }
                     }
                     .padding(14)
