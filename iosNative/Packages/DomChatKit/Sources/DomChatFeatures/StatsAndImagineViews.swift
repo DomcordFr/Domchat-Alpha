@@ -43,7 +43,7 @@ public struct StatsDashboardView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         ScrollViewReader { proxy in
                             ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(alignment: .top, spacing: 4) {
+                                HStack(alignment: .bottom, spacing: 4) {
                                     ForEach(Array(weeks.enumerated()), id: \.offset) { wIdx, week in
                                         VStack(spacing: 4) {
                                             ForEach(week) { day in
@@ -62,7 +62,13 @@ public struct StatsDashboardView: View {
                                         .id(wIdx)
                                     }
                                 }
+                                .padding(.horizontal, 2)
                                 .padding(.vertical, 2)
+                            }
+                            .onAppear {
+                                if let last = weeks.indices.last {
+                                    proxy.scrollTo(last, anchor: .trailing)
+                                }
                             }
                             .onChange(of: summary.dailyActivity.count) { _, _ in
                                 if let last = weeks.indices.last {

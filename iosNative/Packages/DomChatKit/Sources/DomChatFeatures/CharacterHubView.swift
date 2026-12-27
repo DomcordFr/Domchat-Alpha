@@ -303,9 +303,13 @@ public struct CharacterHubView: View {
         let cardBg = colorScheme == .dark ? Color.black : Color(rgbHex: 0xF2F2F7)
         return cardBg
             .aspectRatio(0.68, contentMode: .fit)
-            .overlay(alignment: .top) {
+            .overlay {
                 if let avatarURL = char.avatarURL, !avatarURL.isEmpty {
-                    DomChatLocalImageView(pathOrURL: avatarURL, maxPixelDimension: 520, contentMode: .fill)
+                    GeometryReader { geo in
+                        DomChatLocalImageView(pathOrURL: avatarURL, maxPixelDimension: 520, contentMode: .fill)
+                            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                            .clipped()
+                    }
                 }
             }
             .overlay(alignment: .bottom) {
@@ -1060,19 +1064,26 @@ public struct LocalCharacterHubView: View {
     private func portraitCard(_ assistant: AssistantProfile) -> some View {
         Color.black
             .aspectRatio(0.68, contentMode: .fit)
-            .overlay(alignment: .top) {
-                switch assistant.avatar {
-                case .asset(let name):
-                    Image(name, bundle: .main)
-                        .resizable()
-                        .scaledToFill()
-                case .file(let path):
-                    DomChatLocalImageView(pathOrURL: path, maxPixelDimension: 520, contentMode: .fill)
-                default:
-                    Text(String(assistant.effectiveDisplayName.prefix(1)).uppercased())
-                        .font(.system(size: 46, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.28))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay {
+                GeometryReader { geo in
+                    Group {
+                        switch assistant.avatar {
+                        case .asset(let name):
+                            Image(name, bundle: .main)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                        case .file(let path):
+                            DomChatLocalImageView(pathOrURL: path, maxPixelDimension: 520, contentMode: .fill)
+                                .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                        default:
+                            Text(String(assistant.effectiveDisplayName.prefix(1)).uppercased())
+                                .font(.system(size: 46, weight: .bold))
+                                .foregroundStyle(.white.opacity(0.28))
+                                .frame(width: geo.size.width, height: geo.size.height)
+                        }
+                    }
+                    .clipped()
                 }
             }
             .overlay(alignment: .bottom) {

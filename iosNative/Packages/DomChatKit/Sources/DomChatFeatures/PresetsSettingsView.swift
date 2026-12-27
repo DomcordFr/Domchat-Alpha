@@ -73,17 +73,37 @@ public struct PresetsSettingsView: View {
                                 Text("ST").font(.system(size: 9, weight: .bold)).foregroundStyle(.black)
                                     .padding(.horizontal, 6).padding(.vertical, 2).background(Color.white, in: Capsule())
                             }
-                            Picker("", selection: Binding(
-                                get: { display.activeChatPresetId ?? "" },
-                                set: { newId in
-                                    settingsStore.updateDisplaySetting { $0.activeChatPresetId = newId.isEmpty ? nil : newId }
+                            Menu {
+                                Button {
+                                    settingsStore.updateDisplaySetting { $0.activeChatPresetId = nil }
+                                } label: {
+                                    HStack {
+                                        Text("Default")
+                                        if display.activeChatPresetId == nil { Image(systemName: "checkmark") }
+                                    }
                                 }
-                            )) {
-                                Text("Default").tag("")
-                                ForEach(settingsStore.chatPresets) { p in Text(p.name).tag(p.id) }
+                                ForEach(settingsStore.chatPresets) { p in
+                                    Button {
+                                        settingsStore.updateDisplaySetting { $0.activeChatPresetId = p.id }
+                                    } label: {
+                                        HStack {
+                                            Text(p.name)
+                                            if display.activeChatPresetId == p.id { Image(systemName: "checkmark") }
+                                        }
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text("Switch")
+                                        .font(.caption.weight(.semibold))
+                                    Image(systemName: "chevron.up.chevron.down")
+                                        .font(.system(size: 9, weight: .bold))
+                                }
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 6)
+                                .background(Color.white.opacity(0.10), in: Capsule())
                             }
-                            .labelsHidden()
-                            .tint(.white)
                         }
                     }
 

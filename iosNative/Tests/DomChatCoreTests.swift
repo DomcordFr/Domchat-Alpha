@@ -325,7 +325,7 @@ final class DomChatCoreTests: XCTestCase {
         XCTAssertEqual(stats.totalConversations, 1)
         XCTAssertEqual(stats.totalMessages, 1)
         XCTAssertEqual(stats.activeStreakDays, 1)
-        XCTAssertEqual(stats.dailyActivity.count, 84)
+        XCTAssertEqual(stats.dailyActivity.count, 365)
     }
 
     @MainActor
