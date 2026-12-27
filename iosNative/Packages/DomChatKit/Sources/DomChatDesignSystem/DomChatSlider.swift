@@ -128,12 +128,17 @@ public struct DomChatSlider: View {
                             for p in 0..<24 {
                                 let seed1 = Double((p * 73 + 19) % 100) / 100.0
                                 let seed2 = Double((p * 41 + 53) % 100) / 100.0
-                                let py = CGFloat((1.0 - (seed2 + t * (isDragging ? 0.16 : 0.055)).truncatingRemainder(dividingBy: 1.0))) * h
+                                let driftRate = isDragging ? 0.16 : 0.055
+                                let fracY = (seed2 + t * driftRate).truncatingRemainder(dividingBy: 1.0)
+                                let py = CGFloat(1.0 - fracY) * h
                                 let px = CGFloat(seed1) * clampedW
-                                let r: CGFloat = CGFloat(0.65 + ((p * 29) % 10) * 0.08)
+                                let rBucket = Double((p * 29) % 10)
+                                let r = CGFloat(0.65 + rBucket * 0.08)
+                                let dotRect = CGRect(x: px - r, y: py - r, width: r * 2.0, height: r * 2.0)
+                                let dotAlpha = 0.28 + seed2 * 0.35
                                 ctx.fill(
-                                    Path(ellipseIn: CGRect(x: px - r, y: py - r, width: r * 2, height: r * 2)),
-                                    with: .color(Color.white.opacity(0.28 + seed2 * 0.35))
+                                    Path(ellipseIn: dotRect),
+                                    with: .color(Color.white.opacity(dotAlpha))
                                 )
                             }
 

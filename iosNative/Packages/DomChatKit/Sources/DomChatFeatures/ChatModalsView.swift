@@ -544,8 +544,9 @@ public struct AuthorsNoteSheet: View {
                     onClose()
                 }
                 .frame(maxWidth: .infinity).frame(height: 46)
-                .background(Color.white, in: Capsule())
-                .foregroundStyle(.black)
+                .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.7))
+                .foregroundStyle(.white)
                 .fontWeight(.bold)
                 .buttonStyle(.plain)
             }
@@ -627,10 +628,11 @@ public struct ChatSamplersSheet: View {
                     onClose()
                 }
                 .font(.subheadline.weight(.bold))
-                .foregroundStyle(.black)
+                .foregroundStyle(.white)
                 .padding(.horizontal, 18)
                 .frame(height: 44)
-                .background(Color.white, in: Capsule())
+                .background(Color.black, in: Capsule())
+                .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.7))
                 .buttonStyle(.plain)
             }
             .padding(16)
@@ -686,10 +688,11 @@ public struct PerChatWallpaperSheet: View {
                             Spacer()
                             Button(path == nil ? "Choose" : "Change") { showPicker = true }
                                 .font(.caption.weight(.bold))
-                                .foregroundStyle(.black)
+                                .foregroundStyle(.white)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 7)
-                                .background(Color.white, in: Capsule())
+                                .background(Color.black, in: Capsule())
+                                .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.7))
                                 .buttonStyle(.plain)
                             if path != nil {
                                 Button("Reset") { path = nil }
@@ -737,10 +740,11 @@ public struct PerChatWallpaperSheet: View {
                 } label: {
                     Text("Apply to This Chat")
                         .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(.black)
+                        .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
                         .frame(height: 48)
-                        .background(Color.white, in: Capsule())
+                        .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.7))
                 }
                 .buttonStyle(.plain)
                 .padding(.horizontal, 16)
@@ -810,10 +814,11 @@ public struct StreamingAnimationSheet: View {
             } label: {
                 Text("Apply")
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(.black)
+                    .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
                     .frame(height: 40)
-                    .background(Color.white, in: Capsule())
+                    .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.7))
             }
             .buttonStyle(.plain)
             .padding(16)

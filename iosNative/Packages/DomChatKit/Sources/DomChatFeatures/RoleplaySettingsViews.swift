@@ -598,9 +598,10 @@ private struct RpStyleRuleDialogSheet: View {
                     onSave(updated)
                 }
                 .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(.black)
+                .foregroundStyle(.white)
                 .frame(maxWidth: .infinity).frame(height: 46)
-                .background(Color.white, in: Capsule())
+                .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.7))
                 .buttonStyle(.plain)
             }
             .padding(16)
@@ -1171,9 +1172,10 @@ private struct TTSProviderDetailSheet: View {
                                 editingVoice = TTSVoiceItem(name: "New Voice", providerVoiceId: provider.voiceId)
                             }
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.black)
+                            .foregroundStyle(.white)
                             .frame(maxWidth: .infinity).frame(height: 46)
-                            .background(Color.white, in: Capsule())
+                            .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.7))
                             .buttonStyle(.plain)
                         }
                         .padding(16)
@@ -1268,8 +1270,9 @@ private struct VoiceEditorSheet: View {
                     .buttonStyle(.plain)
                 Button("Save") { onSave(draft) }
                     .frame(maxWidth: .infinity).frame(height: 46)
-                    .background(Color.white, in: Capsule())
-                    .foregroundStyle(.black)
+                    .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.7))
+                    .foregroundStyle(.white)
                     .fontWeight(.bold)
                     .buttonStyle(.plain)
             }

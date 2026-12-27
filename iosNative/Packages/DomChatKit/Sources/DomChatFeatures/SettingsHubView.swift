@@ -976,10 +976,11 @@ private struct PersonaTwoStepDialogSheet: View {
                             PhotosPicker(selection: $pickedAvatar, matching: .images) {
                                 Text("Pick & Crop Avatar")
                                     .font(.caption.weight(.bold))
-                                    .foregroundStyle(.black)
+                                    .foregroundStyle(.white)
                                     .padding(.horizontal, 14)
                                     .padding(.vertical, 8)
-                                    .background(Color.white, in: Capsule())
+                                    .background(Color.black, in: Capsule())
+                                    .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.7))
                             }
                             Spacer()
                         }
@@ -1056,8 +1057,11 @@ private struct PersonaTwoStepDialogSheet: View {
                     if draft.name.trimmingCharacters(in: .whitespaces).isEmpty { draft.name = "User" }
                     onSave(draft)
                 }
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(.white)
                 .frame(maxWidth: .infinity).frame(height: 46)
-                .background(Color.white, in: Capsule())
+                .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.7))
                 .foregroundStyle(.black)
                 .fontWeight(.bold)
                 .buttonStyle(.plain)

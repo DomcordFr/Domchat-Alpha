@@ -543,9 +543,10 @@ public struct PresetsSettingsView: View {
                     ShareLink(item: exported, preview: SharePreview("\(preset.name).json")) {
                         Text("Export SillyTavern JSON")
                             .font(.subheadline.weight(.bold))
-                            .foregroundStyle(.black)
+                            .foregroundStyle(.white)
                             .frame(maxWidth: .infinity).frame(height: 46)
-                            .background(Color.white, in: Capsule())
+                            .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.7))
                     }
                 }
 
@@ -904,8 +905,11 @@ private struct RegexRuleEditorSheet: View {
                 .padding(16)
             }
             Button("Save", action: onClose)
-                .font(.subheadline.weight(.bold)).foregroundStyle(.black)
-                .frame(maxWidth: .infinity).frame(height: 46).background(Color.white, in: Capsule())
+                .font(.subheadline.weight(.bold)).foregroundStyle(.white)
+                .frame(maxWidth: .infinity).frame(height: 46)
+                .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.7))
+                .buttonStyle(.plain)
                 .padding(16)
         }
         .background(Color.black.ignoresSafeArea())

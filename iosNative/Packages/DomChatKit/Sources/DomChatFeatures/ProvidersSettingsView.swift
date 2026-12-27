@@ -592,6 +592,12 @@ public struct CustomProviderSheet: View {
 
                 Button {
                     DomChatKeyboard.dismiss()
+                    let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let cleanBase = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !cleanBase.isEmpty else {
+                        DomChatToastCenter.shared.show("Enter a valid Base URL first", style: .warning)
+                        return
+                    }
                     let providerId = UUID()
                     let cleanKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !cleanKey.isEmpty {
@@ -600,18 +606,19 @@ public struct CustomProviderSheet: View {
                     let created = AIProviderConfig(
                         id: providerId,
                         kind: kind,
-                        name: name.trimmingCharacters(in: .whitespaces).isEmpty ? kind.displayName : name,
+                        name: cleanName.isEmpty ? kind.displayName : cleanName,
                         enabled: true,
-                        baseURL: baseURL.trimmingCharacters(in: .whitespacesAndNewlines),
+                        baseURL: cleanBase,
                         chatPath: chatPath.trimmingCharacters(in: .whitespacesAndNewlines)
                     )
                     onAdd(created)
                 } label: {
                     Text("Add")
                         .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(.black)
+                        .foregroundStyle(.white)
                         .frame(maxWidth: .infinity).frame(height: 46)
-                        .background(Color.white, in: Capsule())
+                        .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.7))
                 }
                 .buttonStyle(.plain)
             }
@@ -1454,9 +1461,10 @@ private struct RemoteModelDiscoverSheet: View {
                 } label: {
                     Text("Add Selected (\(selectedIds.count))")
                         .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(.black)
+                        .foregroundStyle(.white)
                         .frame(maxWidth: .infinity).frame(height: 46)
-                        .background(Color.white, in: Capsule())
+                        .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.7))
                 }
                 .buttonStyle(.plain)
             }
@@ -1678,9 +1686,10 @@ private struct EditModelSheet: View {
                     onDone()
                 }
                 .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(.black)
+                .foregroundStyle(.white)
                 .frame(maxWidth: .infinity).frame(height: 46)
-                .background(Color.white, in: Capsule())
+                .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.7))
                 .buttonStyle(.plain)
             }
             .padding(16)
@@ -2322,9 +2331,11 @@ private struct HelperModelPromptModal: View {
                 onClose()
             }
             .font(.system(size: 15, weight: .bold))
-            .foregroundStyle(.black)
+            .foregroundStyle(.white)
             .frame(maxWidth: .infinity).frame(height: 46)
-            .background(Color.white, in: Capsule())
+            .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.7))
+            .buttonStyle(.plain)
             .padding(16)
         }
         .background(Color.black.ignoresSafeArea())

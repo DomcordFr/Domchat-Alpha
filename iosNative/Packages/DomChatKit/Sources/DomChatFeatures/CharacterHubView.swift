@@ -619,6 +619,7 @@ public struct CharacterHubView: View {
                 pendingImportChar = extracted
             } catch {
                 errorMessage = error.localizedDescription
+                DomChatToastCenter.shared.show(error.localizedDescription, style: .error)
             }
         } else {
             await performSearch(reset: true)
