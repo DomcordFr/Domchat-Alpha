@@ -404,7 +404,7 @@ public struct DomChatSettingsGroup<Content: View>: View {
                 Text(title)
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(palette.onSurface.opacity(0.88))
-                    .padding(.leading, 18)
+                    .padding(.leading, 4)
             }
 
             VStack(spacing: 0) {
@@ -646,7 +646,7 @@ public struct DomChatGlassSwitch: View {
 
                 Capsule()
                     .fill(.white)
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.60), lineWidth: 0.6))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.28), lineWidth: 0.6))
                     .frame(width: stretching ? 36 : 30, height: stretching ? 19 : 22)
                     .shadow(color: .black.opacity(dark ? 0.30 : 0.18), radius: 2, y: 1)
                     .padding(.horizontal, 3)
@@ -740,12 +740,12 @@ public struct DomChatSegmentedTabs<Tab: Hashable & Identifiable>: View {
                     .background {
                         if isSelected {
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(dark ? Color.white.opacity(0.14) : palette.surface)
+                                .fill(dark ? Color(rgbHex: 0x0E0E10) : palette.surface)
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                                         .strokeBorder(
-                                            dark ? DomChatTokens.specularBorderGradient : DomChatTokens.lightSpecularBorder,
-                                            lineWidth: 0.85
+                                            dark ? DomChatTokens.specularBorderSubtle : DomChatTokens.lightSpecularBorder,
+                                            lineWidth: 0.6
                                         )
                                 )
                                 .matchedGeometryEffect(id: "seg-thumb", in: namespace)

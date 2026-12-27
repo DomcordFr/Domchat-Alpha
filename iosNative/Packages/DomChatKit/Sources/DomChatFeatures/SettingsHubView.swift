@@ -685,8 +685,8 @@ private struct AssistantPickerSheet: View {
                                     .background(Color.black, in: Capsule())
                                     .overlay(
                                         Capsule().strokeBorder(
-                                            sel ? AnyShapeStyle(Color.white.opacity(0.75)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle),
-                                            lineWidth: sel ? 0.9 : 0.5
+                                            sel ? AnyShapeStyle(Color.white.opacity(0.28)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle),
+                                            lineWidth: sel ? 0.65 : 0.5
                                         )
                                     )
                             }
@@ -761,11 +761,11 @@ private struct AssistantPickerSheet: View {
                             }
                             .padding(.horizontal, 16)
                             .padding(.vertical, 12)
-                            .background(isSelected ? Color(rgbHex: 0x161616) : Color.black, in: rowShape)
+                            .background(Color.black, in: rowShape)
                             .overlay(
                                 rowShape.strokeBorder(
-                                    isSelected ? AnyShapeStyle(Color.white.opacity(0.85)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle),
-                                    lineWidth: isSelected ? 1.0 : 0.5
+                                    isSelected ? AnyShapeStyle(Color.white.opacity(0.32)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle),
+                                    lineWidth: isSelected ? 0.7 : 0.5
                                 )
                             )
                         }
@@ -1203,8 +1203,8 @@ public struct AllChatsHistoryView: View {
                             .background(Color.black, in: Capsule())
                             .overlay(
                                 Capsule().strokeBorder(
-                                    selectedAssistantFilter == nil ? AnyShapeStyle(Color.white.opacity(0.75)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle),
-                                    lineWidth: selectedAssistantFilter == nil ? 0.9 : 0.5
+                                    selectedAssistantFilter == nil ? AnyShapeStyle(Color.white.opacity(0.28)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle),
+                                    lineWidth: selectedAssistantFilter == nil ? 0.65 : 0.5
                                 )
                             )
                             .buttonStyle(.plain)
@@ -1218,8 +1218,8 @@ public struct AllChatsHistoryView: View {
                                 .background(Color.black, in: Capsule())
                                 .overlay(
                                     Capsule().strokeBorder(
-                                        sel ? AnyShapeStyle(Color.white.opacity(0.75)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle),
-                                        lineWidth: sel ? 0.9 : 0.5
+                                        sel ? AnyShapeStyle(Color.white.opacity(0.28)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle),
+                                        lineWidth: sel ? 0.65 : 0.5
                                     )
                                 )
                                 .buttonStyle(.plain)
@@ -1270,7 +1270,8 @@ public struct AllChatsHistoryView: View {
                                                 .font(.system(size: 10, weight: .semibold))
                                                 .foregroundStyle(.white.opacity(0.78))
                                                 .padding(.horizontal, 7).padding(.vertical, 2)
-                                                .background(Color.white.opacity(0.10), in: Capsule())
+                                                .background(Color.black, in: Capsule())
+                                                .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                                         }
                                         Text(conv.updatedAt.formatted(date: .abbreviated, time: .shortened))
                                             .font(.caption2)

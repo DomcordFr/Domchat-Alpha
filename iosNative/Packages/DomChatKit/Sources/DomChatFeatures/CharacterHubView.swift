@@ -212,7 +212,7 @@ public struct CharacterHubView: View {
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
                         .background(Color.black, in: Capsule())
-                        .overlay(Capsule().strokeBorder(includeNsfw ? AnyShapeStyle(Color.white.opacity(0.65)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle), lineWidth: includeNsfw ? 0.9 : 0.5))
+                        .overlay(Capsule().strokeBorder(includeNsfw ? AnyShapeStyle(Color.white.opacity(0.28)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle), lineWidth: includeNsfw ? 0.65 : 0.5))
                 }
                 .buttonStyle(.plain)
 
@@ -228,7 +228,7 @@ public struct CharacterHubView: View {
                             .padding(.horizontal, 12)
                             .padding(.vertical, 7)
                             .background(Color.black, in: Capsule())
-                            .overlay(Capsule().strokeBorder(selected ? AnyShapeStyle(Color.white.opacity(0.65)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle), lineWidth: selected ? 0.9 : 0.5))
+                            .overlay(Capsule().strokeBorder(selected ? AnyShapeStyle(Color.white.opacity(0.28)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle), lineWidth: selected ? 0.65 : 0.5))
                     }
                     .buttonStyle(.plain)
                 }
@@ -850,8 +850,8 @@ public struct LocalCharacterHubView: View {
                                         .background(Color.black, in: Capsule())
                                         .overlay(
                                             Capsule().strokeBorder(
-                                                selected ? AnyShapeStyle(Color.white.opacity(0.75)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle),
-                                                lineWidth: selected ? 0.9 : 0.5
+                                                selected ? AnyShapeStyle(Color.white.opacity(0.28)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle),
+                                                lineWidth: selected ? 0.65 : 0.5
                                             )
                                         )
                                 }
@@ -1316,8 +1316,8 @@ private struct CharacterActionPopoverOverlay: View {
                 .background(Color.black, in: Capsule())
                 .overlay(
                     Capsule().strokeBorder(
-                        selected ? AnyShapeStyle(Color.white.opacity(0.80)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle),
-                        lineWidth: selected ? 0.9 : 0.5
+                        selected ? AnyShapeStyle(Color.white.opacity(0.28)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle),
+                        lineWidth: selected ? 0.65 : 0.5
                     )
                 )
         }
@@ -1436,7 +1436,8 @@ private struct JanitorCharacterInspectorSheet: View {
                                         Text(creatorStatusBadge)
                                             .font(.caption2.bold())
                                             .padding(.horizontal, 6).padding(.vertical, 2)
-                                            .background(Color.white.opacity(0.14), in: Capsule())
+                                            .background(Color.black, in: Capsule())
+                                            .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                                     }
                                 }
                                 .font(.caption.weight(.semibold))
@@ -1459,7 +1460,8 @@ private struct JanitorCharacterInspectorSheet: View {
                                             .font(.caption2.weight(.semibold))
                                             .foregroundStyle(.white.opacity(0.85))
                                             .padding(.horizontal, 9).padding(.vertical, 4)
-                                            .background(Color.white.opacity(0.10), in: Capsule())
+                                            .background(Color.black, in: Capsule())
+                                            .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                                     }
                                 }
                             }
@@ -1695,8 +1697,8 @@ private struct CreatorProfileSheet: View {
                                 .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(
-                                        isFollowed ? AnyShapeStyle(Color.white.opacity(0.75)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle),
-                                        lineWidth: isFollowed ? 0.9 : 0.6
+                                        isFollowed ? AnyShapeStyle(Color.white.opacity(0.28)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle),
+                                        lineWidth: isFollowed ? 0.65 : 0.6
                                     )
                                 )
                                 .specularSweepOnTrigger(followPulse, tint: .white, peakAlpha: 0.18, duration: 0.72)

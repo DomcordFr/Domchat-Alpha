@@ -586,7 +586,8 @@ public struct CustomProviderSheet: View {
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity).frame(height: 46)
-                        .background(Color.white.opacity(0.10), in: Capsule())
+                        .background(Color.black, in: Capsule())
+                        .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                 }
                 .buttonStyle(.plain)
 
@@ -1383,7 +1384,8 @@ private struct RemoteModelDiscoverSheet: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 12)
                 .frame(height: 46)
-                .background(Color.white.opacity(0.10), in: Capsule())
+                .background(Color.black, in: Capsule())
+                .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                 .buttonStyle(.plain)
             }
             .padding(16)
@@ -1588,8 +1590,8 @@ private struct EditModelSheet: View {
                                             .background(Color.black, in: Capsule())
                                             .overlay(
                                                 Capsule().strokeBorder(
-                                                    active ? AnyShapeStyle(Color.white.opacity(0.75)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle),
-                                                    lineWidth: active ? 0.9 : 0.5
+                                                    active ? AnyShapeStyle(Color.white.opacity(0.28)) : AnyShapeStyle(DomChatTokens.specularBorderSubtle),
+                                                    lineWidth: active ? 0.65 : 0.5
                                                 )
                                             )
                                             .buttonStyle(.plain)

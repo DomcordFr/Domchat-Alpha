@@ -312,7 +312,8 @@ public struct ContextUsagePopupSheet: View {
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(width: 26, height: 26)
-                        .background(Color.white.opacity(0.12), in: Circle())
+                        .background(Color.black, in: Circle())
+                        .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                 }
                 .buttonStyle(.plain)
                 .simultaneousGesture(
@@ -535,7 +536,8 @@ public struct AuthorsNoteSheet: View {
             HStack(spacing: 12) {
                 Button("Cancel", action: onClose)
                     .frame(maxWidth: .infinity).frame(height: 46)
-                    .background(Color.white.opacity(0.10), in: Capsule())
+                    .background(Color.black, in: Capsule())
+                    .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                     .foregroundStyle(.white)
                     .buttonStyle(.plain)
                 Button("Save") {
@@ -620,7 +622,8 @@ public struct ChatSamplersSheet: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 16)
                     .frame(height: 44)
-                    .background(Color.white.opacity(0.10), in: Capsule())
+                    .background(Color.black, in: Capsule())
+                    .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                     .buttonStyle(.plain)
 
                 Button("Apply") {

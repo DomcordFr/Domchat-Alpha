@@ -228,7 +228,8 @@ public struct LorebookDetailSheet: View {
                             .foregroundStyle(.white)
                             .padding(.horizontal, 12)
                             .frame(height: 36)
-                            .background(Color.white.opacity(0.10), in: Capsule())
+                            .background(Color.black, in: Capsule())
+                            .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                             .buttonStyle(.plain)
 
                         if let exported = try? lorebookCodec.exportLorebookJSON(lorebook) {
@@ -237,7 +238,8 @@ public struct LorebookDetailSheet: View {
                                     .font(.system(size: 14, weight: .semibold))
                                     .foregroundStyle(.white)
                                     .frame(width: 36, height: 36)
-                                    .background(Color.white.opacity(0.10), in: Circle())
+                                    .background(Color.black, in: Circle())
+                                    .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                             }
                         }
 
@@ -246,7 +248,8 @@ public struct LorebookDetailSheet: View {
                                 .font(.caption.weight(.bold))
                                 .foregroundStyle(.white)
                                 .frame(width: 36, height: 36)
-                                .background(Color.white.opacity(0.10), in: Circle())
+                                .background(Color.black, in: Circle())
+                                .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                         }
                         .buttonStyle(.plain)
                     }

@@ -102,7 +102,8 @@ public struct PresetsSettingsView: View {
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 11)
                                 .padding(.vertical, 6)
-                                .background(Color.white.opacity(0.10), in: Capsule())
+                                .background(Color.black, in: Capsule())
+                                .overlay(Capsule().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                             }
                         }
                     }
@@ -142,7 +143,8 @@ public struct PresetsSettingsView: View {
                                     .font(.caption.weight(.bold))
                                     .foregroundStyle(.white)
                                     .frame(width: 36, height: 36)
-                                    .background(Color.white.opacity(0.08), in: Circle())
+                                    .background(Color.black, in: Circle())
+                                    .overlay(Circle().strokeBorder(DomChatTokens.specularBorderSubtle, lineWidth: 0.5))
                             }
                         }
                     }

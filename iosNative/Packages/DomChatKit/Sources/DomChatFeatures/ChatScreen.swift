@@ -1069,6 +1069,7 @@ public struct ChatScreen: View {
                                 .contentShape(Circle())
                         }
                         .buttonStyle(.plain)
+                        .padding(.bottom, 11)
                         .accessibilityLabel("Expand Composer")
                     }
 
@@ -1104,6 +1105,7 @@ public struct ChatScreen: View {
                         .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
+                    .padding(.bottom, 10)
                     .accessibilityLabel("Context Usage")
 
                     if chatService.isGenerating {
@@ -1347,7 +1349,7 @@ private struct MessageNodeBubbleView: View {
     private var isUser: Bool { message.role == .user }
 
     private var shouldShowActions: Bool {
-        actionsExpanded || (!isUser && (renderedText.isEmpty || isFirstMessage))
+        actionsExpanded || (!isUser && renderedText.isEmpty)
     }
 
     private func truncatedSpeakerName(_ raw: String) -> String {
@@ -1655,24 +1657,7 @@ private struct MessageNodeBubbleView: View {
                 )
             }
 
-            if display.showTokenUsage, let usage = message.usage, !isUser {
-                HStack(spacing: 10) {
-                    Label(usage.promptTokens.formatted(), systemImage: "arrow.up")
-                    Label(usage.completionTokens.formatted(), systemImage: "arrow.down")
-                    if let cached = usage.cachedTokens, cached > 0 {
-                        Label("\(cached.formatted())", systemImage: "memorychip")
-                    }
-                    if let ms = message.generationDurationMs, ms > 0 {
-                        let tps = Double(usage.completionTokens) / (Double(ms) / 1000.0)
-                        Label(String(format: "%.1f tok/s", tps), systemImage: "bolt.fill")
-                    }
-                }
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(palette.onSurfaceVariant.opacity(0.62))
-                .padding(.horizontal, 4)
-            }
-
-            // Action Toolbar (Exact Order: [ContextStack] -> Copy -> Regen -> Edit -> More -> Branch -> Delete -> Fork)
+            // Action Toolbar (hidden until user taps bubble, or when empty/error)
             if shouldShowActions {
                 HStack(spacing: 12) {
                     if !isUser && display.showContextStacks && (!message.usedLorebookNames.isEmpty || message.usedMemoryCount > 0) {
